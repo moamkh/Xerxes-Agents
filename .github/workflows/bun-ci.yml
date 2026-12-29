@@ -116,24 +116,29 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
-      # The Windows-specific branches are platform-injected, so the POSIX job
-      # already exercises their logic. What only this job can prove is that the
-      # code compiles, builds, and runs on a real Windows host.
-      #
-      # Scoped to the Windows suite on purpose, NOT to the full suite: ~53 test
-      # files build fixtures from POSIX-absolute paths ('/tmp/...', '/project')
-      # and assert on '/'-joined results. Those are test-harness assumptions
-      # rather than product defects, and porting them is tracked separately.
-      # Widening this step before that work lands would only produce a red job
-      # that says nothing about Windows support.
-      # `bun test` resolves its filter relative to the working directory, and the
-      # suite lives in the xerxes workspace rather than at the repository root.
+      # Exercise the native APIs and the platform-injected desktop paths
+      # without requiring a signed-in session or a running Docker engine.
       - name: Run the Windows host suite
         working-directory: xerxes
-        run: bun test ./test/windowsSupport.test.ts
+        run: >-
+          bun test --timeout 30000 ./test/windowsSupport.test.ts
+          ./test/windowsPackaging.test.ts ./test/regularFile.test.ts
+          ./test/desktopAdaptivePlatform.test.tsx ./test/desktopWindowsSettings.test.tsx
+          ./test/desktopWindowsSpeech.test.ts ./test/desktopWindowsAppUpdate.test.ts
+          ./test/computerUseWin32.test.ts ./test/windowsCommandSandbox.test.ts
+          ./test/remoteProviderAccounts.test.ts ./test/hybridPlan.test.ts
 
       - name: Build the runtime and TUI on a Windows host
         run: bun run build
+
+      - name: Install the Electron binary
+        run: bun ./node_modules/electron/install.js
+
+      - name: Build the experimental Windows x64 desktop package
+        run: bun run --cwd xerxes build:desktop
+
+      - name: Smoke the packaged Windows desktop daemon
+        run: bun xerxes/scripts/smokeDesktopDaemon.ts './xerxes/dist/Xerxes Agents-win32-x64'
 
       - name: Verify the PowerShell installer parses and exposes its entry points
         shell: pwsh

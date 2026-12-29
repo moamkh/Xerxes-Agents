@@ -8,6 +8,7 @@
  */
 
 import { rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 import { toolEnv } from './runner.js'
@@ -39,7 +40,7 @@ export async function createBaselineWorktree(options: BaselineOptions): Promise<
   const directory = resolve(options.directory)
   const ref = options.ref ?? 'HEAD'
   if (ref.startsWith('-')) throw new Error(`baseline ref must not start with "-": ${ref}`)
-  const env = toolEnv(options.homeDir ?? process.env.HOME ?? '/tmp')
+  const env = toolEnv(options.homeDir ?? process.env.HOME ?? (process.platform === 'win32' ? tmpdir() : '/tmp'))
   const run = async (argv: readonly string[], cwd: string, timeoutMs: number): Promise<void> => {
     const result = await options.runCommand({ argv, cwd, env, timeoutMs })
     if (result.exitCode !== 0) throw new Error(`${argv.slice(0, 4).join(' ')} failed (exit ${result.exitCode}): ${result.stderr.trim().slice(0, 400)}`)
@@ -59,7 +60,7 @@ export async function createBaselineWorktree(options: BaselineOptions): Promise<
 export async function removeBaselineWorktree(options: { readonly repoRoot: string; readonly directory: string; readonly runCommand: CommandRunner; readonly homeDir?: string }): Promise<void> {
   const repoRoot = resolve(options.repoRoot)
   const directory = resolve(options.directory)
-  const env = toolEnv(options.homeDir ?? process.env.HOME ?? '/tmp')
+  const env = toolEnv(options.homeDir ?? process.env.HOME ?? (process.platform === 'win32' ? tmpdir() : '/tmp'))
   try {
     const result = await options.runCommand({ argv: [...GIT, '-C', repoRoot, 'worktree', 'remove', '--force', directory], cwd: repoRoot, env, timeoutMs: 120_000 })
     if (result.exitCode !== 0 && !/not a working tree|is not a working tree/i.test(result.stderr)) {

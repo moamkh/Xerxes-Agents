@@ -103,16 +103,25 @@ test('durable recall databases stay outside AgentMemory scopes and the memory wi
 test('a memory wipe under a live resolver reopens the recall store instead of writing to the deleted file', () => withTempDir(async root => {
   const projectA = join(root, 'project-a'), opts = { directory: join(root, 'recall'), defaultProjectRoot: projectA }
   const ctx = { agentId: 'default', sessionId: 'session-1', metadata: { project_root: projectA } }
-  const makeReg = () => { const r = new ToolRegistry(); registerMemoryTools(r, { resolveContext: createMemoryToolContextResolver(opts).resolve }); return r }
+  const stores: ReturnType<typeof createMemoryToolContextResolver>[] = []
+  const makeReg = () => {
+    const resolver = createMemoryToolContextResolver(opts)
+    stores.push(resolver)
+    const r = new ToolRegistry()
+    registerMemoryTools(r, { resolveContext: resolver.resolve })
+    return r
+  }
   const searchCount = async (r: ToolRegistry, query: string) => (await runTool(r, 'search_memory', { query }, ctx) as { count: number }).count
 
   const r = makeReg()
   await runTool(r, 'save_memory', { content: 'before the wipe uses yarn', memory_type: 'long_term' }, ctx)
   expect(await searchCount(r, 'yarn')).toBe(1)
+  if (process.platform === 'win32') stores[0]!.close?.()
   await rm(opts.directory, { recursive: true, force: true })
   expect(await searchCount(r, 'yarn')).toBe(0)
   await runTool(r, 'save_memory', { content: 'after the wipe uses bun', memory_type: 'long_term' }, ctx)
   const restarted = makeReg()
   expect(await searchCount(restarted, 'bun')).toBe(1)
   expect(await searchCount(restarted, 'yarn')).toBe(0)
+  for (const store of stores) store.close?.()
 }, 'xerxes-recall-wipe-'))

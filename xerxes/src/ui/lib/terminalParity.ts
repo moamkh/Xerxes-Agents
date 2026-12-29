@@ -14,11 +14,12 @@ export const detectMacTerminalContext = (env: NodeJS.ProcessEnv = process.env): 
 
 export async function terminalParityHints(
   env: NodeJS.ProcessEnv = process.env,
-  options?: { fileOps?: Partial<FileOps>; homeDir?: string },
+  options?: { fileOps?: Partial<FileOps>; homeDir?: string; platform?: NodeJS.Platform },
 ): Promise<MacTerminalHint[]> {
-  const ctx = detectMacTerminalContext(env), hints: MacTerminalHint[] = []
-  if (ctx.vscodeLike && (await shouldPromptForTerminalSetup({ env, fileOps: options?.fileOps, homeDir: options?.homeDir }))) {
-    hints.push({ key: 'ide-setup', tone: 'info', message: `Detected ${ctx.vscodeLike} terminal · run /terminal-setup for best Cmd+Enter / undo parity` })
+  const ctx = detectMacTerminalContext(env), hints: MacTerminalHint[] = [], platform = options?.platform ?? process.platform
+  if (ctx.vscodeLike && (await shouldPromptForTerminalSetup({ env, fileOps: options?.fileOps, homeDir: options?.homeDir, platform }))) {
+    const bindingHint = platform === 'win32' ? 'Ctrl+Enter / Ctrl+Z undo' : 'Cmd+Enter / undo'
+    hints.push({ key: 'ide-setup', tone: 'info', message: `Detected ${ctx.vscodeLike} terminal · run /terminal-setup for best ${bindingHint} parity` })
   }
   if (ctx.isAppleTerminal) {
     hints.push({ key: 'apple-terminal', tone: 'warn', message: 'Apple Terminal detected · use /paste for image-only clipboard fallback, and try Ctrl+A / Ctrl+E / Ctrl+U if Cmd+←/→/⌫ gets rewritten' })

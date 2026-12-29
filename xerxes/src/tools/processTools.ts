@@ -13,7 +13,7 @@ import { parseTerminalOutputCursor } from '../runtime/terminalOutput.js'
 import type { TerminalRegistry } from '../runtime/terminalRegistry.js'
 import type { BoundCommandSandbox, CommandSandboxRunner } from '../security/commandSandbox.js'
 import type { JsonObject, ToolDefinition } from '../types/toolCalls.js'
-import { BackgroundCommandManager, type BackgroundStartResult, MAX_CHECK_WAIT_MS } from './backgroundCommands.js'
+import { BackgroundCommandManager, LEGACY_PRIVATE_BACKGROUND_SCOPE, type BackgroundStartResult, MAX_CHECK_WAIT_MS } from './backgroundCommands.js'
 import { optionalBoolean, optionalInteger, optionalString, optionalStringArray, requireRange, requiredString } from './inputs.js'
 import type { WorkspacePathResolver } from './pathSafety.js'
 import { BoundedOutputBuffer, drainStream, PROCESS_GROUPS_AVAILABLE, raceBounded, type StreamDrain } from './processOutput.js'
@@ -34,7 +34,7 @@ export const EXEC_COMMAND_GUIDANCE = 'Pass a command name and an args array, nev
 
 export const EXEC_COMMAND_DEFINITION: ToolDefinition = toolDef(
   'exec_command',
-  `Run one executable directly from an argv list. There is no shell: \`cmd\` is rejected if it contains whitespace or any of ;&|\`$<>` + `, and each \`args\` entry reaches the program literally, so pipes, redirection, &&, globs, ~ and $VAR do not exist ("*.ts" arrives unexpanded). Filter with the program's own flags; when shell semantics are truly needed, run the interpreter as cmd (the approval gate then sees only that interpreter). Pass a script as \`stdin\` to its interpreter (python3 with ["-"], sh with ["-s"]). Without \`stdin\` the program reads empty input, so a prompting command waits out the timeout: pass non-interactive flags (--yes, --no-pager, CI mode). A non-zero exitCode is a normal successful call, not an exception: read stderr. The call itself fails only for shell syntax in \`cmd\`, a workdir outside the workspace, or cancellation. timeout_ms (default ${DEFAULT_TIMEOUT_MS}, ceiling 120000) does NOT kill the command where the host supports backgrounding: it keeps running and the call returns backgrounded:true with a proc_id for check_command; where no background host exists it kills and returns timedOut:true. Use run_in_background:true for work you know is long, and never \`&\` or nohup. stdout and stderr are each capped at max_output_chars (default ${DEFAULT_MAX_OUTPUT_CHARS}), keeping start and end around a "…[N chars omitted]…" marker with truncated:true. No cwd, env or shell state carries between calls; for a live session (SSH, REPL) use pty_open/pty_write where enabled. Under a command sandbox there is no network, writes go only to the working folder and temp, and pre-existing files cannot change; unsandboxed:true asks the user to run it outside.`,
+  `Run one executable directly from an argv list. There is no shell: \`cmd\` is rejected if it contains whitespace or any of ;&|\`$<>` + `, and each \`args\` entry reaches the program literally, so pipes, redirection, &&, globs, ~ and $VAR do not exist ("*.ts" arrives unexpanded). Filter with the program's own flags; when shell semantics are truly needed, run the interpreter as cmd (the approval gate then sees only that interpreter). Pass a script as \`stdin\` to its interpreter (python3 with ["-"], sh with ["-s"]). Without \`stdin\` the program reads empty input, so a prompting command waits out the timeout: pass non-interactive flags (--yes, --no-pager, CI mode). A non-zero exitCode is a normal successful call, not an exception: read stderr. The call itself fails only for shell syntax in \`cmd\`, a workdir outside the workspace, or cancellation. timeout_ms (default ${DEFAULT_TIMEOUT_MS}, ceiling 120000) does NOT kill the command where the host supports backgrounding: it keeps running and the call returns backgrounded:true with a proc_id for check_command; where no background host exists it kills and returns timedOut:true. Use run_in_background:true for work you know is long, and never \`&\` or nohup. stdout and stderr are each capped at max_output_chars (default ${DEFAULT_MAX_OUTPUT_CHARS}), keeping start and end around a "…[N chars omitted]…" marker with truncated:true. No cwd, env or shell state carries between calls; for a live session (SSH, REPL) use pty_open/pty_write where enabled. Under a command sandbox there is no network. On Linux/macOS writes go only to the working folder and temp, and pre-existing files cannot change. On Windows the workspace is read-only and only container /tmp is writable; use file tools for workspace writes. unsandboxed:true asks the user to run it outside.`,
   {
     cmd: sStr('Executable name or path, without shell syntax.'),
     args: sArr(sStr(), 'Arguments passed directly to the executable.', { default: [] }),
@@ -188,7 +188,8 @@ export async function executeCommand(
   if (optionalBoolean(inputs, 'run_in_background', false)) {
     if (background === undefined) throw new ValidationError('run_in_background', 'is not enabled by this host', true)
     if (stdin !== undefined) throw new ValidationError('stdin', 'cannot be combined with run_in_background; write the input to a file and pass its path', true)
-    const [startCommand = command, ...startArgs] = sandbox ? sandbox.wrap(argv) : argv
+    if (sandbox?.isolateEnv === true) return startIsolatedBackground(background, sandbox, argv, cwd, taskName, ownerSessionId)
+    const [startCommand = command, ...startArgs] = sandbox ? sandbox.wrap(argv, cwd) : argv
     const startOptions = { command: startCommand, args: startArgs, cwd, name: taskName, ...(sandbox ? { env: sandbox.env } : {}) }
     return ownerSessionId === undefined ? background.start(startOptions) : background.startForOwner(ownerSessionId, startOptions)
   }
@@ -220,10 +221,10 @@ export async function executeCommand(
 
   try {
     childStartedAt = Date.now()
-    const proc = Bun.spawn(sandbox ? sandbox.wrap(argv) : argv, {
-      cwd, ...(sandbox ? { env: { ...process.env, ...sandbox.env } } : {}),
+    const proc = Bun.spawn(sandbox ? sandbox.wrap(argv, cwd) : argv, {
+      cwd, ...(sandbox ? { env: sandbox.isolateEnv === true ? { ...sandbox.env } : { ...process.env, ...sandbox.env } } : {}),
       stdin: stdin === undefined ? 'ignore' : new TextEncoder().encode(stdin),
-      stdout: 'pipe', stderr: 'pipe', ...(PROCESS_GROUPS_AVAILABLE ? { detached: true } : {}),
+      stdout: 'pipe', stderr: 'pipe', windowsHide: true, ...(PROCESS_GROUPS_AVAILABLE ? { detached: true } : {}),
     })
     child = proc
     if (timedOut || cancelRequested || signal?.aborted) { cancelRequested = true; requestTermination('SIGTERM') }
@@ -273,6 +274,37 @@ export async function executeCommand(
     signal?.removeEventListener('abort', cancel)
     if (!adoptedByBackground) { stdoutDrain?.cancel(); stderrDrain?.cancel() }
     mirror?.close(observedExit)
+  }
+}
+
+async function startIsolatedBackground(
+  background: BackgroundCommandManager,
+  sandbox: BoundCommandSandbox,
+  argv: readonly string[],
+  cwd: string,
+  name: string,
+  ownerSessionId: string | undefined,
+): Promise<BackgroundStartResult> {
+  const child = Bun.spawn(sandbox.wrap(argv, cwd), {
+    cwd, env: { ...sandbox.env }, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true,
+    ...(PROCESS_GROUPS_AVAILABLE ? { detached: true } : {}),
+  })
+  const stdout = new BoundedOutputBuffer(), stderr = new BoundedOutputBuffer()
+  const drains: StreamDrain[] = []
+  let appendSink: (text: string) => void = () => {}
+  try {
+    const started = background.adoptForOwner(ownerSessionId ?? LEGACY_PRIVATE_BACKGROUND_SCOPE, {
+      child, command: argv, cwd, drains, name, stdout, stderr, startedAt: Date.now(),
+    }, terminal => { appendSink = text => terminal.append(text) })
+    drains.push(
+      drainStream(child.stdout, stdout, text => appendSink(text)),
+      drainStream(child.stderr, stderr, text => appendSink(text)),
+    )
+    return started
+  } catch (error) {
+    for (const drain of drains) drain.cancel()
+    await terminateProcessSubtree(child, { initialSignal: 'SIGKILL', processGroupLeader: PROCESS_GROUPS_AVAILABLE })
+    throw error
   }
 }
 

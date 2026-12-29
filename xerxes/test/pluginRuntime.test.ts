@@ -63,7 +63,7 @@ test('plugin changes always ask for approval, even in accept-all; list and inspe
 test('temporary installs are never saved, reach registries filled earlier, and can be kept permanently', () => withTempDir(async root => {
   const manifest = join(root, 'plugins.json')
   await writeFile(join(root, 'hello.ts'), plugin('hello'))
-  const mgr = new ManagedPlugins(manifest), tools = new ToolRegistry()
+  using mgr = new ManagedPlugins(manifest); const tools = new ToolRegistry()
   await mgr.load()
   mgr.registerTools(tools)
   let changes = 0
@@ -78,7 +78,7 @@ test('temporary installs are never saved, reach registries filled earlier, and c
   await writeFile(join(root, 'other.ts'), plugin('other'))
   await mgr.change('install', join(root, 'other.ts'))
   expect(mgr.inventory().map(e => e.name).sort()).toEqual(['hello', 'other'])
-  const restarted = new ManagedPlugins(manifest)
+  using restarted = new ManagedPlugins(manifest)
   await restarted.load()
   expect(restarted.inventory().map(e => e.name)).toEqual(['other'])
   await expect(mgr.change('install', join(root, 'hello.ts'))).resolves.toContain('permanently')
@@ -90,7 +90,7 @@ test('temporary installs are never saved, reach registries filled earlier, and c
 test('within one turn the model installs a plugin with approval and calls its tool at the next step', () => withTempDir(async root => {
   await writeFile(join(root, 'greet.ts'), plugin('greet', 'hi from the new plugin'))
   await writeFile(join(root, 'greet.test.ts'), `import { expect, test } from 'bun:test'\ntest('greets', () => expect(1).toBe(1))`)
-  const mgr = new ManagedPlugins(join(root, 'plugins.json')), tools = new ToolRegistry()
+  using mgr = new ManagedPlugins(join(root, 'plugins.json')); const tools = new ToolRegistry()
   await mgr.load()
   mgr.registerTools(tools)
   registerPluginManageTool(tools, mgr, () => root)

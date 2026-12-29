@@ -7,6 +7,7 @@ import { useDesktopNavigation } from './DesktopPanels.js'
 import { desktopCall } from './desktopRpc.js'
 import { Icon, type IconName } from './Icon.js'
 import { useOutsideDismiss } from './panelPrimitives.js'
+import { finalPathSegment } from './platform.js'
 import { artifactRowsOf, compactAge, type ArtifactRow } from './RailSections.js'
 import { showsImmortalsForSession, store, type Snapshot } from './store.js'
 import { swarmMemberCounts, type SwarmStatusSnapshot } from './swarmState.js'
@@ -20,7 +21,7 @@ export const MENU_SECTIONS: readonly MenuEntry[] = (
   [['subagents', 'Subagents', 'agents', true], ['btw', 'Side question', 'chat', false], ['docs', 'Artifacts', 'stack', true], ['review', 'Changes', 'changes', true], ['files', 'Files', 'folder', true], ['terminal', 'Terminal', 'terminal', false]] as const
 ).map(([id, label, icon, preview]) => ({ id, label, icon, preview }))
 const SWARM_MENU_SECTION: MenuEntry = { id: 'swarm', label: 'Immortals', icon: 'tree', preview: true }
-const baseName = (path: string): string => path.split('/').filter(Boolean).at(-1) ?? path
+const baseName = finalPathSegment
 export const filterChanges = (changes: readonly DiffFile[], needle: string): readonly DiffFile[] => { const q = needle.trim().toLowerCase(); return q ? changes.filter(c => c.path.toLowerCase().includes(q)) : changes }
 
 export interface SectionsMenuPanelProps {

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -16,6 +16,7 @@ import {
   daemonBuildDecision,
   daemonCommandMatches,
   daemonPaths,
+  legacyProjectDaemonPaths,
   formatBunDaemonStartupFailure,
   GatewayClient,
   NativeDaemonUnsupportedError,
@@ -69,28 +70,39 @@ describe('daemonPaths', () => {
     if (prevSock === undefined) delete process.env.XERXES_DAEMON_SOCKET; else process.env.XERXES_DAEMON_SOCKET = prevSock
   })
 
-  it('derives the per-user digest socket under $XERXES_HOME/daemon', () => {
-    delete process.env.XERXES_DAEMON_SOCKET; process.env.XERXES_HOME = '/tmp/xh'
-    const digest = 'global-' + createHash('sha256').update('/tmp/xh', 'utf8').digest('hex').slice(0, 16)
-    expect(daemonPaths('/workspace/proj')).toEqual({ socketPath: `/tmp/xh/daemon/${digest}.sock`, pidPath: `/tmp/xh/daemon/${digest}.pid` })
+  it('derives the per-user digest control channel and pid path', () => {
+    delete process.env.XERXES_DAEMON_SOCKET
+    const home = resolve('/tmp/xh'), base = join(home, 'daemon')
+    process.env.XERXES_HOME = home
+    const digest = 'global-' + createHash('sha256').update(home, 'utf8').digest('hex').slice(0, 16)
+    const socketPath = process.platform === 'win32' ? `\\\\.\\pipe\\xerxes-${digest}` : `${base}/${digest}.sock`
+    expect(daemonPaths('/workspace/proj')).toEqual({ socketPath, pidPath: join(base, `${digest}.pid`) })
   })
 
   it('defaults $XERXES_HOME to ~/.xerxes', () => {
     delete process.env.XERXES_HOME; delete process.env.XERXES_DAEMON_SOCKET
-    const { socketPath } = daemonPaths('/x')
-    expect(socketPath.startsWith(join(homedir(), '.xerxes', 'daemon'))).toBe(true)
-    expect(socketPath.endsWith('.sock')).toBe(true)
+    const { socketPath, pidPath } = daemonPaths('/x'), base = join(homedir(), '.xerxes', 'daemon')
+    expect(pidPath.startsWith(base)).toBe(true)
+    if (process.platform === 'win32') expect(socketPath.startsWith('\\\\.\\pipe\\xerxes-global-')).toBe(true)
+    else {
+      expect(socketPath.startsWith(base)).toBe(true)
+      expect(socketPath.endsWith('.sock')).toBe(true)
+    }
   })
 
   it('honors XERXES_DAEMON_SOCKET override for the socket, keeps digest pid', () => {
-    process.env.XERXES_HOME = '/tmp/xh'; process.env.XERXES_DAEMON_SOCKET = '/run/custom.sock'
+    const home = resolve('/tmp/xh')
+    process.env.XERXES_HOME = home; process.env.XERXES_DAEMON_SOCKET = '/run/custom.sock'
     const { socketPath, pidPath } = daemonPaths('/x')
-    expect(socketPath).toBe('/run/custom.sock'); expect(pidPath).toContain('/tmp/xh/daemon/')
+    expect(socketPath).toBe('/run/custom.sock'); expect(pidPath.startsWith(join(home, 'daemon'))).toBe(true)
   })
 
   it('produces a 16-hex-char digest', () => {
-    delete process.env.XERXES_DAEMON_SOCKET; process.env.XERXES_HOME = '/tmp/xh'
-    expect(daemonPaths('/any/where').socketPath.split('/').pop() ?? '').toMatch(/^global-[0-9a-f]{16}\.sock$/)
+    delete process.env.XERXES_DAEMON_SOCKET; process.env.XERXES_HOME = resolve('/tmp/xh')
+    const { socketPath, pidPath } = daemonPaths('/any/where'), digest = basename(pidPath, '.pid')
+    expect(digest).toMatch(/^global-[0-9a-f]{16}$/)
+    if (process.platform === 'win32') expect(socketPath).toBe(`\\\\.\\pipe\\xerxes-${digest}`)
+    else expect(basename(socketPath)).toBe(`${digest}.sock`)
   })
 
   it('canonicalizes subdirectories to the git repository root', () => {
@@ -146,12 +158,12 @@ describe('Bun daemon launcher', () => {
       const client = new GatewayClient({ projectDir: PROJ })
       const priv = client as unknown as StartPriv
       let attempts = 0, spawns = 0
-      priv.tryConnect = async () => ++attempts === 3
+      priv.tryConnect = async path => path !== legacyProjectDaemonPaths(resolve(PROJ)).socketPath && ++attempts === 3
       priv.spawnBunDaemon = () => { spawns += 1 }
       priv.ensureConnectedDaemonCurrent = async () => true
 
       const starting = client.start()
-      await Promise.resolve(); await Promise.resolve()
+      await vi.advanceTimersByTimeAsync(0)
       expect(DAEMON_CONNECT_RETRY_MS).toBe(25); expect(attempts).toBe(2); expect(spawns).toBe(1)
 
       vi.advanceTimersByTime(DAEMON_CONNECT_RETRY_MS - 1); await Promise.resolve()
@@ -167,7 +179,7 @@ describe('Bun daemon launcher', () => {
     const priv = client as unknown as StartPriv
     let attempts = 0
     const spawn = vi.fn()
-    priv.tryConnect = async () => ++attempts >= 2
+    priv.tryConnect = async path => path !== legacyProjectDaemonPaths(resolve(PROJ)).socketPath && ++attempts >= 2
     priv.ensureConnectedDaemonCurrent = async () => true
     priv.spawnBunDaemon = spawn
 
@@ -181,7 +193,7 @@ describe('Bun daemon launcher', () => {
     const client = new GatewayClient({ expectedDaemonBuildId: 'expected-build', projectDir: PROJ })
     const priv = client as unknown as StartPriv
     let checks = 0, spawns = 0
-    priv.tryConnect = async () => true
+    priv.tryConnect = async path => path !== legacyProjectDaemonPaths(resolve(PROJ)).socketPath
     priv.ensureConnectedDaemonCurrent = async () => ++checks > 1
     priv.spawnBunDaemon = () => { spawns += 1 }
 
@@ -209,7 +221,7 @@ describe('source daemon build compatibility', () => {
       ['grep /checkout/src/cli.ts daemon --project-dir /work/project --socket /run/xerxes.sock --pid-file /run/xerxes.pid', false],
       ['bun /checkout/src/cli.ts daemon --project-dir /work/project --socket /run/xerxes.sock --pid-file /run/xerxes.pid.extra', false],
     ]
-    for (const [cmd, expected] of cases) expect(daemonCommandMatches(cmd, launch)).toBe(expected)
+    for (const [cmd, expected] of cases) expect(daemonCommandMatches(cmd, launch, 'linux')).toBe(expected)
   })
 
   it('distinguishes Desktop-bundled daemons with spaces from source checkouts while matching their own install', () => {
@@ -229,10 +241,13 @@ describe('source daemon build compatibility', () => {
     withTempDir('xerxes-daemon-match-', root => {
       const srcDir = join(root, 'pkg', 'src'), distDir = join(root, 'pkg', 'dist')
       mkdirSync(srcDir, { recursive: true }); mkdirSync(distDir, { recursive: true })
-      const srcEntry = join(srcDir, 'cli.ts'), distEntry = join(distDir, 'cli.js'), linkEntry = join(root, 'xerxes-bin')
-      writeFileSync(srcEntry, ''); writeFileSync(distEntry, ''); symlinkSync(distEntry, linkEntry)
+      const srcEntry = join(srcDir, 'cli.ts'), distEntry = join(distDir, 'cli.js')
+      writeFileSync(srcEntry, ''); writeFileSync(distEntry, '')
+      const linkedEntry = process.platform === 'win32' ? join(root, 'linked-pkg', 'dist', 'cli.js') : join(root, 'xerxes-bin')
+      if (process.platform === 'win32') symlinkSync(join(root, 'pkg'), join(root, 'linked-pkg'), 'junction')
+      else symlinkSync(distEntry, linkedEntry)
       const symlinkLaunch = { binary: 'bun', entryPath: srcEntry, args: [srcEntry, 'daemon', '--project-dir', root, '--socket', '/run/xerxes.sock', '--pid-file', '/run/xerxes.pid'] } as const
-      expect(daemonCommandMatches(`bun ${linkEntry} daemon --project-dir ${root} --socket /run/xerxes.sock --pid-file /run/xerxes.pid`, symlinkLaunch)).toBe(true)
+      expect(daemonCommandMatches(`bun ${linkedEntry} daemon --project-dir ${root} --socket /run/xerxes.sock --pid-file /run/xerxes.pid`, symlinkLaunch)).toBe(true)
     })
 
     const winLaunch = {
@@ -254,10 +269,11 @@ describe('source daemon build compatibility', () => {
 
   it('derives deterministic build-scoped fallback socket and pid paths on POSIX and Windows', async () => {
     await withDaemonHome('xerxes-scoped-', undefined, async () => {
-      process.env.XERXES_HOME = '/tmp/xh-fallback'
-      const d = 'global-' + createHash('sha256').update('/tmp/xh-fallback', 'utf8').digest('hex').slice(0, 16)
-      expect(buildScopedDaemonPaths('058142acb7131513', 'darwin')).toEqual({ socketPath: `/tmp/xh-fallback/daemon/${d}-058142ac.sock`, pidPath: `/tmp/xh-fallback/daemon/${d}-058142ac.pid` })
-      expect(buildScopedDaemonPaths('058142acb7131513', 'win32')).toEqual({ socketPath: `\\\\.\\pipe\\xerxes-${d}-058142ac`, pidPath: `/tmp/xh-fallback/daemon/${d}-058142ac.pid` })
+      const home = resolve('/tmp/xh-fallback'), base = join(home, 'daemon')
+      process.env.XERXES_HOME = home
+      const d = 'global-' + createHash('sha256').update(home, 'utf8').digest('hex').slice(0, 16)
+      expect(buildScopedDaemonPaths('058142acb7131513', 'darwin')).toEqual({ socketPath: `${base}/${d}-058142ac.sock`, pidPath: join(base, `${d}-058142ac.pid`) })
+      expect(buildScopedDaemonPaths('058142acb7131513', 'win32')).toEqual({ socketPath: `\\\\.\\pipe\\xerxes-${d}-058142ac`, pidPath: join(base, `${d}-058142ac.pid`) })
     })
   })
 

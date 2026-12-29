@@ -5,8 +5,9 @@ import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
 const CLIPBOARD_MAX_BUFFER = 4 * 1024 * 1024
-const PS_GET_ARGS = ['-NoProfile', '-NonInteractive', '-Command', 'Get-Clipboard -Raw'] as const
 const PS_BASE_ARGS = ['-NoProfile', '-NonInteractive'] as const
+const PS_UTF8 = '[Console]::InputEncoding = [System.Text.Encoding]::UTF8; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8'
+const PS_GET_ARGS = [...PS_BASE_ARGS, '-Command', `${PS_UTF8}; Get-Clipboard -Raw`] as const
 
 type ClipboardRun = typeof execFileAsync
 type WriteCmd = { args: readonly string[]; cmd: string; stdin: boolean }
@@ -67,7 +68,7 @@ export async function writeClipboardText(
       const ok = await new Promise<boolean>(resolve => {
         const args = entry.stdin
           ? [...entry.args]
-          : [...entry.args, '-Command', `Set-Clipboard -Value ([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('${Buffer.from(text, 'utf8').toString('base64')}')))`]
+          : [...entry.args, '-Command', `${PS_UTF8}; Set-Clipboard -Value ([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('${Buffer.from(text, 'utf8').toString('base64')}')))`]
         const child = start(entry.cmd, args, { stdio: [entry.stdin ? 'pipe' : 'ignore', 'ignore', 'ignore'], windowsHide: true })
         child.once('error', () => resolve(false))
         child.once('close', (code: number | null) => resolve(code === 0))

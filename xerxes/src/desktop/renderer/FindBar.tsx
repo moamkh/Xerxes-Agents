@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { Icon } from './Icon.js'
+import { shortcutKeys } from './platform.js'
 
 type Finder = (text: string, caseSensitive: boolean, backwards: boolean, wrap: boolean) => boolean
 
@@ -52,8 +53,8 @@ export function FindBar(): ReactElement | null {
           if (next.trim() !== lastQuery.current) { lastQuery.current = ''; window.getSelection()?.removeAllRanges() }
         }}
         onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey) } }} />
-      <button type="button" aria-label="Previous match" title="Previous match (⇧⏎)" onClick={() => step(true)}><Icon name="arrowUp" size={13} /></button>
-      <button type="button" aria-label="Next match" title="Next match (⏎)" onClick={() => step(false)}><Icon name="arrowDown" size={13} /></button>
+      <button type="button" aria-label="Previous match" title={`Previous match (${shortcutKeys('⇧⏎')})`} onClick={() => step(true)}><Icon name="arrowUp" size={13} /></button>
+      <button type="button" aria-label="Next match" title={`Next match (${shortcutKeys('⏎')})`} onClick={() => step(false)}><Icon name="arrowDown" size={13} /></button>
       {missed ? <span className="findbar__miss" role="status" aria-live="polite">Not in view</span>
         : searched && needle.trim() ? <span className="findbar__miss" role="status" aria-live="polite" data-found="true">Match found</span> : null}
       <button type="button" aria-label="Close find" title="Close (Esc)" onClick={close}><Icon name="close" size={13} /></button>

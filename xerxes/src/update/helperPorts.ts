@@ -4,7 +4,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, rm } from 'node:fs/promises'
 import { connect } from 'node:net'
-import { dirname } from 'node:path'
+import { dirname } from 'node:path/posix'
 import { daemonPaths } from '../daemon/paths.js'
 import { UPDATE_SPACE_MARGIN_BYTES, type BundleProbe } from './appUpdate.js'
 import { authorizeLayout, trustedBundle } from './updateAuthority.js'

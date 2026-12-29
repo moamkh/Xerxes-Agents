@@ -179,7 +179,7 @@ export function InboxTab(): ReactElement {
       {state.inboxError !== undefined ? <ErrorBanner message={`Could not load tasks: ${state.inboxError}`} onRetry={() => { void controller.refreshInbox() }} /> : null}
       {!state.inboxLoaded && state.inboxError === undefined ? <p role="status" aria-busy="true">Loading tasks…</p> : null}
       {state.inboxLoaded && tasks.length === 0 && state.workspaceOrder.length === 0 ? (
-        <div className="empty-state"><h2>No workspaces connected</h2><p>The Hub is running, but no machine is linked to it yet, so there are no tasks to show. In the Xerxes desktop app, open Settings → Hub &amp; phone and choose “Link this Mac”. Its projects then appear here on their own.</p></div>
+        <div className="empty-state"><h2>No workspaces connected</h2><p>The Hub is running, but no machine is linked to it yet, so there are no tasks to show. In the Xerxes desktop app, open Settings → Hub &amp; phone and choose “Link your computer”. Its projects then appear here on their own.</p></div>
       ) : null}
       {state.inboxLoaded && tasks.length === 0 && state.workspaceOrder.length > 0 ? (
         status === 'all' && workspaceId === undefined && needle === ''

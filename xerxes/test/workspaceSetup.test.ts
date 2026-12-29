@@ -10,8 +10,10 @@ import { nativeSubagentWorktrees } from '../src/runtime/subagentWorktrees.js'
 import { loadWorkspaceSetup, runWorkspaceSetup, type WorkspaceSetupResult } from '../src/runtime/workspaceSetup.js'
 import { waitUntil, withTempDir, withTempGitRepo } from './support/tempWorkspace.js'
 
-const writePolicy = (config: string, root: string, script: string) =>
-  Bun.write(config, JSON.stringify({ workspaces: { [root]: { command: [process.execPath, '-e', script] } } }))
+const writePolicy = (config: string, root: string, script: string) => {
+  const repository = process.platform === 'win32' ? root.replaceAll('\\', '/') : root
+  return Bun.write(config, JSON.stringify({ workspaces: { [repository]: { command: [process.execPath, '-e', script] } } }))
+}
 
 test('configured setup runs in its checkout and retained failure output is inspectable', () => withTempGitRepo(async ({ dir }) => {
   const root = await realpath(dir), config = join(root, 'setup-policy.json')

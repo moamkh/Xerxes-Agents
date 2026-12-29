@@ -1,6 +1,10 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+// A remote workspace may use a different path convention than the Hub host.
+export const absoluteProjectPath = (path: string): boolean =>
+  (path.startsWith('/') || /^[a-z]:[\\/]/i.test(path)) && !/[\0\r\n]/.test(path)
+
 /** Normalized daemon journal event. Private provider traffic is never journal traffic. */
 export interface UpstreamEvent {
   readonly event_id: string
@@ -59,7 +63,7 @@ export function parseUpstreamEvent(value: unknown): UpstreamEvent | undefined {
   const event_id = text('event_id'), cursor = text('cursor'), runtime_id = text('runtime_id')
   const instance_id = text('instance_id'), project_dir = text('project_dir'), type = text('type'), occurred_at = text('occurred_at')
   if (!event_id || !cursor || !runtime_id || !instance_id || !project_dir || !type || !occurred_at || !Number.isFinite(Date.parse(occurred_at)) || isPrivateProviderType(type)
-    || !project_dir.startsWith('/') || /[\0\r\n]/.test(project_dir)
+    || !absoluteProjectPath(project_dir)
     || !Number.isSafeInteger(row.sequence) || Number(row.sequence) < 0
     || typeof row.payload !== 'object' || row.payload === null || Array.isArray(row.payload)) return undefined
   if (row.session_id !== undefined && typeof row.session_id !== 'string') return undefined

@@ -26,6 +26,7 @@ import { useVibesStyle } from './DesktopPanels.js'
 import { Dictation, voiceHint, type DictationControl, type VoicePhase } from './Dictation.js'
 import { RefineDraft } from './RefineDraft.js'
 import { isVscodeHost } from './host.js'
+import { shortcutKeys } from './platform.js'
 import { HUB_CHANGED_EVENT, cockpitCall, cockpitEnsureSession, createCockpitSockets, windowCockpitApi, type CockpitApi } from './hubClient.js'
 import { clearLegacyHubUrl, hubLabelFor } from './hubPrefs.js'
 import { Icon } from './Icon.js'
@@ -474,7 +475,7 @@ export function SupervisorView(props: SupervisorViewProps): ReactElement {
             </>}
             <span className="supervisor__hint" title={autopilotChip === undefined ? DEFAULT_COMPOSER_HINT : AUTOPILOT_COMPOSER_HINT}>{autopilotChip !== undefined ? 'Autopilot is on' : isLocal ? 'Voice and background work ask first' : 'Asks first when others are in the thread'}</span>
             <span className="composer__flex" />
-            {thinking && canSend && props.onCancel !== undefined && <button type="button" className="cchip composer__text composer__steer" disabled={voicePhase === 'starting' || voicePhase === 'transcribing'} title="Stop the running turn and answer this message now (⌘⏎)" onClick={() => { void submit('steer') }}>Steer now</button>}
+            {thinking && canSend && props.onCancel !== undefined && <button type="button" className="cchip composer__text composer__steer" disabled={voicePhase === 'starting' || voicePhase === 'transcribing'} title={`Stop the running turn and answer this message now (${shortcutKeys('⌘⏎')})`} onClick={() => { void submit('steer') }}>Steer now</button>}
             <button type="button" className={`cchip composer__text supervisor__model-btn${unconfigured ? ' is-custom' : ''}`} title={unconfigured ? 'Choose a model for Superagent' : `Model: ${modelChipText(config)}`} onClick={() => openTab('model')}><span>{modelChipText(config)}</span><Icon name="caretDown" size={10} /></button>
             {canType && !isVscodeHost() && <Dictation compact control={dictation} input={inputRef} onPhase={setVoicePhase} onText={onSpeech} onSettings={() => store.openSettings('voice')} />}
             {canType && !isVscodeHost() && isLocal && !activeDot && !store.getSnapshot().storageScope?.startsWith('ssh:') && config.config && text.trim() && !pending && voicePhase === 'idle' &&

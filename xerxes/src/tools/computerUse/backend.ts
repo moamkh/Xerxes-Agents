@@ -7,7 +7,7 @@ import { ClientError, ConfigurationError } from '../../core/errors.js'
 import { sniffImageMediaType } from '../../core/multimodal.js'
 import { isRecord } from '../../core/parse.js'
 import type { JsonObject, JsonValue } from '../../types/toolCalls.js'
-import { appKey, assertLiveElements, ForegroundRequired, InputRefused, inputOutcome, matchesLocalConfirm, targetRefusal, type InputBinding, type InputTarget } from './inputSafety.js'
+import { appKey, assertLiveElements, ForegroundRequired, InputRefused, inputOutcome, matchesLocalConfirm, targetRefusal, windowsAppKey, type InputBinding, type InputTarget } from './inputSafety.js'
 import { ScrollProgress, scrollStep } from './scrollProgress.js'
 
 const MAX_CAPTURE_DIMENSION = 100_000, MAX_CAPTURE_ELEMENTS = 10_000, MAX_PNG_BASE64_CHARACTERS = 32 * 1024 * 1024
@@ -40,7 +40,7 @@ export interface ClickRequest { readonly button: ComputerMouseButton; readonly c
 export interface DragRequest { readonly captureAfter: boolean; readonly endElement?: number; readonly endX?: number; readonly endY?: number; readonly startElement?: number; readonly startX?: number; readonly startY?: number }
 export interface ScrollRequest { readonly captureAfter: boolean; readonly dx: number; readonly dy: number; readonly element?: number; readonly x?: number; readonly y?: number }
 export interface TextRequest { readonly captureAfter: boolean; readonly element?: number; readonly text: string }
-export interface KeyRequest { readonly captureAfter: boolean; readonly key: string }
+export interface KeyRequest { readonly captureAfter: boolean; readonly key: string; readonly element?: number }
 export interface SetValueRequest { readonly captureAfter: boolean; readonly element?: number; readonly value: string }
 export interface MouseMoveRequest { readonly captureAfter: boolean; readonly x: number; readonly y: number }
 export interface ComputerUseSessionOptions { readonly port?: ComputerUsePort; readonly inputActivity?: () => string; readonly lastHidEventAt?: (type: number) => number }
@@ -51,11 +51,14 @@ export interface ComputerUsePort {
   preflight?(request: InputTarget, signal?: AbortSignal): Promise<CaptureResult | undefined>
   /** Recheck the exact recipient after a local Confirm or before a foreground attempt. */
   prepareDelivery?(action: string, request: InputTarget, reason: 'confirm' | 'foreground', signal?: AbortSignal): Promise<CaptureResult>
+  /** A local confirmation on a separately shared, exact UIA target still needs full preflight. */
+  allowsSharedConfirmation?(action: string, request: InputTarget): boolean
   /** Checked against the original observation AND the preflighted target, never a tool argument. */
   allowsConcurrentInput?(action: string, request: InputTarget): boolean
   windowStamp?(signal?: AbortSignal): Promise<string>
   capture(request: CaptureRequest, signal?: AbortSignal, consentEpoch?: number): CaptureResult | Promise<CaptureResult>
   click(request: ClickRequest, signal?: AbortSignal): ActionResult | Promise<ActionResult>
+  readonly cursorNeedsCapture?: true
   cursorPosition?(signal?: AbortSignal): ActionResult | Promise<ActionResult>
   doubleClick(request: SecondaryClick, signal?: AbortSignal): ActionResult | Promise<ActionResult>
   drag(request: DragRequest, signal?: AbortSignal): ActionResult | Promise<ActionResult>
@@ -137,7 +140,12 @@ export class ComputerUseSession {
   middleClick(request: SecondaryClick, signal?: AbortSignal, binding?: InputBinding): Promise<ActionResult> { return this.input('middle_click', request, signal, (p, s) => p.middleClick(request, s), binding) }
   tripleClick(request: SecondaryClick, signal?: AbortSignal, binding?: InputBinding): Promise<ActionResult> { return this.input('triple_click', { ...request, clickCount: 3 }, signal, (p, s) => p.tripleClick?.(request, s), binding) }
   mouseMove(request: MouseMoveRequest, signal?: AbortSignal, binding?: InputBinding): Promise<ActionResult> { return this.input('mouse_move', request, signal, (p, s) => p.mouseMove?.(request, s), binding) }
-  cursorPosition(signal?: AbortSignal): Promise<ActionResult> { return this.optAction('cursor_position', signal, p => p.cursorPosition?.(signal)) }
+  cursorPosition(signal?: AbortSignal): Promise<ActionResult> {
+    return this.optAction('cursor_position', signal, p => {
+      if (p.cursorNeedsCapture && !this.observed) throw new InputRefused('Capture the shared window again')
+      return p.cursorPosition?.(signal)
+    })
+  }
   drag(request: DragRequest, signal?: AbortSignal, binding?: InputBinding): Promise<ActionResult> { return this.input('drag', request, signal, (p, s) => p.drag(request, s), binding) }
   scroll(request: ScrollRequest, signal?: AbortSignal, binding?: InputBinding): Promise<ActionResult> { return this.input('scroll', request, signal, (p, s) => p.scroll(request, s), binding) }
   type(request: TextRequest, signal?: AbortSignal, binding?: InputBinding): Promise<ActionResult> { return this.input('type', request, signal, (p, s) => p.type(request, s), binding) }
@@ -159,6 +167,14 @@ export class ComputerUseSession {
   }
 
   /** True while an observation is available for the next input. */
+  /** A repeated Windows process name can only narrow the existing observation. */
+  assertWindowsApp(app: string): void {
+    const capture = this.decision?.capture
+    if (capture?.backend !== 'win32-uia' || !capture.app || windowsAppKey(app) !== windowsAppKey(capture.app)) {
+      throw new InputRefused('Windows app does not match the current capture')
+    }
+  }
+
   get observed(): boolean { return this.decision !== undefined }
 
   /** Compare user-visible observations only, before stripping the image. Never count private preflight reads. */
@@ -208,8 +224,8 @@ export class ComputerUseSession {
           active.throwIfAborted(); binding?.check()
           const activity = this.sampleActivity()
           const native = !binding || binding.source === 'native-confirmation'
-          const concurrent = !foreground && native && !!port.preflight
-            && port.allowsConcurrentInput?.(action, request) === true
+          const shared = binding?.localConfirmAt !== undefined && port.allowsSharedConfirmation?.(action, request) === true
+          const concurrent = !foreground && !!port.preflight && (shared || (native && port.allowsConcurrentInput?.(action, request) === true))
           // A single Confirm click is not permission for concurrent input. With no AX handle,
           // the port must recheck the original recipient even if delivery stays in the background.
           const changed = !concurrent && activity !== prior.activity
@@ -231,7 +247,8 @@ export class ComputerUseSession {
           // Always sample: a failed read or revoked authority must still stop background delivery.
           const latest = this.sampleActivity()
           if (concurrent) {
-            if (!port.allowsConcurrentInput?.(action, request)) throw new InputRefused('Background target changed')
+            if (shared && latest !== activity) throw new InputRefused('Native input changed during the Windows target check. Keep the mouse and keyboard still during delivery')
+            if (shared ? !port.allowsSharedConfirmation?.(action, request) : !port.allowsConcurrentInput?.(action, request)) throw new InputRefused('Background target changed')
           } else if (latest !== activity) throw new InputRefused('Native mouse or keyboard activity changed')
         } catch (error) {
           if (binding && active.aborted) throw new InputRefused('Cancelled during preflight')

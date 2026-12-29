@@ -146,7 +146,7 @@ test('project commands and specialists are listed after normal context, not load
 
 test('a command-only catalog omits hidden, unsafe, nested-repo and symlink paths', () => inDir(async (root, write) => {
   await write('.agents/commands/safe.md', 'PATH ONLY')
-  for (const rel of ['.hidden.md', '.hidden-dir/hidden-child.md', 'injected`label.md', 'newline\n/newline-child.md', 'binary.json', 'node_modules/pack.md']) {
+  for (const rel of ['.hidden.md', '.hidden-dir/hidden-child.md', 'injected`label.md', ...(process.platform === 'win32' ? [] : ['newline\n/newline-child.md']), 'binary.json', 'node_modules/pack.md']) {
     await write(`.agents/commands/${rel}`, 'not a catalog entry')
   }
   await write('.agents/commands/vendor/repo/.git', 'gitdir: submodule')

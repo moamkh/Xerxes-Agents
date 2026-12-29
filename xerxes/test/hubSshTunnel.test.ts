@@ -21,7 +21,7 @@ function fakeSsh(failure?: string) {
       else void writeFile(args[args.indexOf('-S') + 1]!, '').catch(() => finish(1))
     } else {
       const fwd = args[args.indexOf('-L') + 1]!
-      void writeFile(fwd.slice(0, fwd.indexOf(':')), '').then(() => finish(0), () => finish(1))
+      void writeFile(fwd.slice(0, fwd.lastIndexOf(':/')), '').then(() => finish(0), () => finish(1))
     }
     return { stderr, exited, kill() { call.killed = true; finish(0) } }
   } }

@@ -41,6 +41,7 @@ export function installerLayoutScript(mount: string): string {
 const run = (command: string[]): Promise<void> => runCommand(command, { label: `Installer command (${command[0]})` })
 
 export async function buildDesktopInstaller(): Promise<string> {
+  if (process.platform === 'win32') return (await import('./packageDesktopWindows.js')).zipDesktopWindows()
   if (process.platform !== 'darwin') throw new Error('The macOS installer must be built on macOS')
   const version = await readPackageVersion(PACKAGE_DIR, 'installer build')
   const pkgDir = process.env.XERXES_DESKTOP_PACKAGE_DIR?.trim() ? resolve(process.env.XERXES_DESKTOP_PACKAGE_DIR.trim()) : join(PACKAGE_DIR, 'dist')

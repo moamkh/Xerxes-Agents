@@ -6,6 +6,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { connect, type Socket } from 'node:net'
 import { join } from 'node:path'
 
+import { daemonPaths } from '../src/daemon/paths.js'
 import { mcpRuntimeToolName } from '../src/tools/mcpTools.js'
 import { withTempDir } from './support/tempWorkspace.js'
 
@@ -17,7 +18,10 @@ function bounded<T>(p: Promise<T>, ms = 10000): Promise<T> {
 async function waitUntil(pred: () => boolean, maxAttempts = 500, sleepMs = 10) { for (let i = 0; i < maxAttempts && !pred(); i++) await Bun.sleep(sleepMs) }
 
 test.each(['daemon', 'oneshot', 'acp'] as const)('normal CLI %s publishes and executes configured MCP tools', mode => withTempDir(async root => {
-  const home = join(root, 'home'), socketPath = join(root, 's.sock'), marker = join(root, 'called'), toolName = mcpRuntimeToolName('fixture', 'echo')
+  const win = process.platform === 'win32'
+  const home = join(root, 'home')
+  const socketPath = win ? daemonPaths(root, { XERXES_HOME: home }).socketPath : join(root, 's.sock')
+  const marker = join(root, 'called'), toolName = mcpRuntimeToolName('fixture', 'echo')
   let sawSchema = false, searchedForTool = false
   const provider = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req) {
     const body = await req.json() as { tools?: Array<{ function?: { name?: string } }>; messages?: Array<{ role?: string; content?: unknown; tool_call_id?: string }> }
@@ -53,7 +57,7 @@ for await (const chunk of Bun.stdin.stream()) { buffer += decoder.decode(chunk, 
 }`)
     await writeFile(join(home, 'mcp.json'), JSON.stringify({ fixture: { command: process.execPath, args: [script] } }))
     const args = mode === 'daemon' ? ['daemon', '--project-dir', root, '--socket', socketPath] : mode === 'acp' ? ['acp', '--project-dir', root] : ['Use the MCP fixture echo with value wired.']
-    const sub = Bun.spawn([process.execPath, join(import.meta.dir, '../src/cli.ts'), ...args], { cwd: root, env: { ...process.env, XERXES_HOME: home, XERXES_DEFERRED_TOOL_LOADING: '0' }, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' })
+    const sub = Bun.spawn([process.execPath, join(import.meta.dir, '../src/cli.ts'), ...args], { cwd: root, windowsHide: true, env: { ...process.env, XERXES_HOME: home, XERXES_DEFERRED_TOOL_LOADING: '0' }, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' })
     child = sub; stderr = new Response(sub.stderr).text()
 
     if (mode === 'oneshot') {
@@ -76,7 +80,8 @@ for await (const chunk of Bun.stdin.stream()) { buffer += decoder.decode(chunk, 
       await rpc('shutdown'); sub.stdin.end(); expect(await bounded(sub.exited)).toBe(0); await reading
       return
     }
-    for (let i = 0; i < 200; i++) {
+    const readyBy = Date.now() + (win ? 20_000 : 5_000)
+    while (Date.now() < readyBy) {
       try { socket = await new Promise<Socket>((res, rej) => { const c = connect(socketPath); c.once('error', rej); c.once('connect', () => res(c)) }); break }
       catch { if (child.exitCode !== null) throw new Error(await stderr); await Bun.sleep(25) }
     }
@@ -132,7 +137,7 @@ for await (const chunk of Bun.stdin.stream()) { buffer += decoder.decode(chunk, 
     await update({ remove: true }, false)
     await update({ create: true, changes: { command: process.execPath, args: [script] } }, true)
     socket.destroy(); sub.kill('SIGTERM'); await bounded(sub.exited); await rm(marker)
-    const resumed = Bun.spawn([process.execPath, join(import.meta.dir, '../src/cli.ts'), '--resume', String(saved.result?.session_id), 'Use the MCP fixture after resuming.'], { cwd: root, env: { ...process.env, XERXES_HOME: home, XERXES_DEFERRED_TOOL_LOADING: '0' }, stdout: 'pipe', stderr: 'pipe' })
+    const resumed = Bun.spawn([process.execPath, join(import.meta.dir, '../src/cli.ts'), '--resume', String(saved.result?.session_id), 'Use the MCP fixture after resuming.'], { cwd: root, windowsHide: true, env: { ...process.env, XERXES_HOME: home, XERXES_DEFERRED_TOOL_LOADING: '0' }, stdout: 'pipe', stderr: 'pipe' })
     child = resumed
     const out = new Response(resumed.stdout).text(), err = new Response(resumed.stderr).text()
     expect(await bounded(resumed.exited)).toBe(0); expect(await out).toContain('MCP verified'); expect(await err).toBe(''); expect(await Bun.file(marker).text()).toBe('wired')
@@ -140,7 +145,7 @@ for await (const chunk of Bun.stdin.stream()) { buffer += decoder.decode(chunk, 
     // Default deferred loading: the configured MCP tool stays reachable through an exact-name ToolSearchTool load.
     await rm(marker)
     const { XERXES_DEFERRED_TOOL_LOADING: _optOut, ...defaultEnv } = process.env
-    const deferred = Bun.spawn([process.execPath, join(import.meta.dir, '../src/cli.ts'), '--resume', String(saved.result?.session_id), 'Use the MCP fixture with deferred loading.'], { cwd: root, env: { ...defaultEnv, XERXES_HOME: home }, stdout: 'pipe', stderr: 'pipe' })
+    const deferred = Bun.spawn([process.execPath, join(import.meta.dir, '../src/cli.ts'), '--resume', String(saved.result?.session_id), 'Use the MCP fixture with deferred loading.'], { cwd: root, windowsHide: true, env: { ...defaultEnv, XERXES_HOME: home }, stdout: 'pipe', stderr: 'pipe' })
     child = deferred
     const dOut = new Response(deferred.stdout).text(), dErr = new Response(deferred.stderr).text()
     expect(await bounded(deferred.exited)).toBe(0); expect(await dOut).toContain('MCP verified'); expect(await dErr).toBe('')
@@ -150,4 +155,4 @@ for await (const chunk of Bun.stdin.stream()) { buffer += decoder.decode(chunk, 
     if (child) { try { await bounded(child.exited) } catch { child.kill('SIGKILL'); await child.exited } }
     provider.stop(true)
   }
-}, 'xm-'), 30000)
+}, 'xm-'), process.platform === 'win32' ? 60_000 : 30_000)

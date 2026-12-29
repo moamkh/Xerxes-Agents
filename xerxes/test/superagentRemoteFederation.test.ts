@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { removeTestDirectory } from './support/tempWorkspace.js'
 import { expect, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -75,7 +76,7 @@ test('LocalSuperagent federates Desktop SSH remote workspaces, routes remote com
     expect(agent.syncRemoteWorkspaces({ workspaces: [] })).toEqual({ ok: true, count: 0 }); const afterClear = agent.open({})
     expect((afterClear.workspaces as Array<Record<string, unknown>>).some(w => w.id === 'ssh:demo-remote:abc123')).toBe(false)
   } finally {
-    agent.close(); await rm(root, { recursive: true, force: true })
+    agent.close(); await removeTestDirectory(root)
   }
 })
 
@@ -205,6 +206,6 @@ test('LocalSuperagent blocks driving open or saved Antigravity sessions on remot
     expect([...internal.knownAntigravitySessions].some(k => k.startsWith('ssh:demo-remote:agy1\0'))).toBe(true); agent.syncRemoteWorkspaces({ workspaces: [] })
     expect([...internal.knownAntigravitySessions].some(k => k.startsWith('ssh:demo-remote:agy1\0'))).toBe(false)
   } finally {
-    agent.close(); await rm(root, { recursive: true, force: true })
+    agent.close(); await removeTestDirectory(root)
   }
 })

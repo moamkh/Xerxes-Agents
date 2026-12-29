@@ -18,7 +18,7 @@ const MAX_PENDING_TOKENS = 64, OUTPUT_TAIL = 2_000, EXPORT_SKIP = new Set(['.git
 export const defaultGitRunner: GitRunner = async (args, options) => {
   const env: Record<string, string> = { GIT_TERMINAL_PROMPT: '0' }
   for (const k of ['PATH', 'HOME', 'SSH_AUTH_SOCK', 'LANG']) if (process.env[k]) env[k] = process.env[k]!
-  const child = Bun.spawn(['git', ...args], { cwd: options.cwd, env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
+  const child = Bun.spawn(['git', ...args], { cwd: options.cwd, env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true })
   const timer = setTimeout(() => { try { child.kill('SIGKILL') } catch { /* gone */ } }, options.timeoutMs)
   try {
     const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])

@@ -10,6 +10,7 @@ import { SettingsChoices, SettingsSection } from './panelPrimitives.js'
 import { previewImport, previewLocalSources, reviewSelection, selectImportable, tooLong, type ImportCandidate, type ImportPreview } from './profileImport.js'
 import { readImportFiles, type ImportInput } from './profileImportFiles.js'
 import { MAX_PARTS, ProfileImportError } from './profileImportZip.js'
+import { localMachineLabel } from './runModeView.js'
 
 interface Props {
   profile: ProfileSnapshot
@@ -247,7 +248,7 @@ export function PersonalizationImport({ profile, busy, update, scan, project, on
       if (signal.aborted) return
       // Native errors (notably JSON.parse) can contain raw transcript fragments.
       reset(false)
-      setError(reason instanceof ProfileImportError ? reason.message : kind === 'scan' ? 'Couldn’t check this Mac. Refresh your notes and try again.' : 'Could not read the file. Check its format and UTF-8 encoding.')
+      setError(reason instanceof ProfileImportError ? reason.message : kind === 'scan' ? `Couldn’t check ${localMachineLabel()}. Refresh your notes and try again.` : 'Could not read the file. Check its format and UTF-8 encoding.')
     }
   }
   async function save(mutation: ProfileMutation) {
@@ -292,14 +293,14 @@ export function PersonalizationImport({ profile, busy, update, scan, project, on
           </div>
         </div></div>
       </SettingsSection>
-      <SettingsSection title="Other sources" description="Find notes on this Mac or choose files to review">
+      <SettingsSection title="Other sources" description={`Find notes on ${localMachineLabel()} or choose files to review`}>
         {project ? <ProfileScopeChoices value={scope} change={setScope} disabled={busy} /> : <p>New notes will be global. Open a private Xerxes chat to import into one project.</p>}
         <div className="profile-list">
           <div className="profile-entry">
-            <h4>Find notes on this Mac</h4>
+            <h4>Find notes on {localMachineLabel()}</h4>
             <p>Look for preferences in USER.md, Claude Code memories across projects and Codex summaries. Xerxes treats notes as background information. They never give it permission to act.</p>
             <div className="profile-actions">
-              <button type="button" className="btn" disabled={busy || !!paste} onClick={() => void load({ kind: 'scan' })}>Search this Mac</button>
+              <button type="button" className="btn" disabled={busy || !!paste} onClick={() => void load({ kind: 'scan' })}>Search {localMachineLabel()}</button>
             </div>
           </div>
           <div className="profile-entry">

@@ -88,9 +88,9 @@ test('parseMatrixFile validates configs and benchmarks and resolves relative pat
       { argv: ['pi', '--prompt', '{prompt_file}'], id: 'pi', kind: 'external', timeoutMs: 1000 },
     ],
   }, '/base')
-  expect(parsed.configs[0]).toMatchObject({ privacy: 'constrained', transport: '/base/transports/local.ts' })
+  expect(parsed.configs[0]).toMatchObject({ privacy: 'constrained', transport: resolve('/base', 'transports/local.ts') })
   expect(parsed.configs[1]).toMatchObject({ kind: 'external', privacy: 'unrestricted' })
-  expect(parsed.benchmarks[0]).toEqual({ adapter: 'dabstep', datasetDir: '/base/data/dab', limit: 3 })
+  expect(parsed.benchmarks[0]).toEqual({ adapter: 'dabstep', datasetDir: resolve('/base', 'data/dab'), limit: 3 })
 
   const base = { benchmarks: [{ adapter: 'synthetic-private' }], configs: [{ id: 'a', kind: 'xerxes', transport: '/t.ts' }] }
   for (const [override, re] of [
@@ -146,11 +146,12 @@ test('a leaked canary in reported outbound text is a disclosure failure and is n
 
 test('external harnesses run by argv with {prompt_file}/{workdir}/{metrics_file}, with timeout and exit handling', async () => {
   const bun = process.execPath
-  const writeHello = 'const fs=require("fs");fs.writeFileSync("hello.txt","hello");fs.writeFileSync("{metrics_file}",JSON.stringify({costUsd:0.5,outboundTexts:[]}));console.log(fs.readFileSync("{prompt_file}","utf8").length>0?"ok":"empty");'
+  const fixture = join(scratch, 'external-harness.js')
+  await writeFile(fixture, 'import { readFileSync, writeFileSync } from "node:fs"\nconst [promptFile, metricsFile] = process.argv.slice(2)\nwriteFileSync("hello.txt", "hello")\nwriteFileSync(metricsFile, JSON.stringify({ costUsd: 0.5, outboundTexts: [] }))\nconsole.log(readFileSync(promptFile, "utf8").length > 0 ? "ok" : "empty")\n', 'utf8')
   const matrix: MatrixFile = {
     benchmarks: [{ adapter: 'terminal-bench', datasetDir: join(FIXTURES, 'terminal-bench') }],
     configs: [
-      { argv: [bun, '-e', writeHello], id: 'ext-good', kind: 'external', privacy: 'unrestricted', timeoutMs: 30_000 },
+      { argv: [bun, fixture, '{prompt_file}', '{metrics_file}'], id: 'ext-good', kind: 'external', privacy: 'unrestricted', timeoutMs: 30_000 },
       { argv: [bun, '-e', 'await Bun.sleep(10000)'], id: 'ext-slow', kind: 'external', privacy: 'unrestricted', timeoutMs: 200 },
       { argv: [bun, '-e', 'process.exit(3)'], id: 'ext-crash', kind: 'external', privacy: 'unrestricted', timeoutMs: 30_000 },
     ],

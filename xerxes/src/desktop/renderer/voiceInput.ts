@@ -2,14 +2,14 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { captureLive, releaseTailMs } from './liveDictation.js'
-import { isMacPlatform } from './runModeView.js'
+import { isMacPlatform, isWindowsPlatform } from './platform.js'
 import type { WakeName } from '../wake.js'
 import { cleanTranscript, defaultNames, dictionaryText, wordRows } from './speechText.js'
 export { cleanTranscript } from './speechText.js'
 
 export interface VoicePreferences {
-  engine: 'apple' | 'parakeet' | 'provider' | 'off'; language: string; dictionary: string; rules?: string; wake?: boolean
-  backgroundWake?: boolean; wakeName?: WakeName; screenLook?: boolean; overlayCaptions?: boolean; defaultsVersion?: number
+  engine: 'apple' | 'windows' | 'parakeet' | 'provider' | 'off'; language: string; dictionary: string; rules?: string; wake?: boolean
+  windowsWakeOptIn?: boolean; backgroundWake?: boolean; wakeName?: WakeName; screenLook?: boolean; overlayCaptions?: boolean; defaultsVersion?: number
   microphone: string; removeFillers: boolean; shortcut: 'auto' | 'hold' | 'toggle'
 }
 
@@ -17,7 +17,7 @@ export const preferencesKey = 'xerxes.voice.v1'
 export const voiceChange = 'xerxes:voice-settings'
 export const recordingLimitMs = 300_000
 export const holdThresholdMs = 350
-/** Settings saved before this version stored the old "off" hands-free defaults rather than a choice. */
+/** macOS settings saved before this version stored the old "off" hands-free defaults rather than a choice. */
 const VOICE_DEFAULTS_VERSION = 2
 
 // Previous versions saved the full factory dictionary even on unrelated settings changes.
@@ -35,18 +35,21 @@ export function readVoicePreferences(): VoicePreferences {
   const saved = typeof prefs.dictionary === 'string' && (prefs.rules !== undefined || prefs.dictionary.trim()) && !isFactorySnapshot(prefs.dictionary)
     ? prefs.dictionary : defaultNames
   const legacy = typeof prefs.rules === 'string' ? prefs.rules : ''
-  // Hands-free switches default on. Older saves recorded the previous off defaults, so turn them on once;
-  // anything saved from now on carries the version and is respected as the owner's choice.
+  // macOS migrates its former defaults once. Windows wake and background wake require separate explicit opt-in.
+  const mac = isMacPlatform(), windows = isWindowsPlatform()
   const current = prefs.defaultsVersion === VOICE_DEFAULTS_VERSION
   const enabled = (value: unknown): boolean => !current || value !== false
-  const wake = enabled(prefs.wake)
+  const wake = windows ? current && prefs.windowsWakeOptIn === true && prefs.wake === true && prefs.engine !== 'apple' : mac && enabled(prefs.wake)
+  const engine = prefs.engine === 'apple' || prefs.engine === 'windows'
+    ? (prefs.engine === 'apple' ? mac : windows) ? prefs.engine : 'off'
+    : prefs.engine === 'off' || prefs.engine === 'provider' || prefs.engine === 'parakeet' ? prefs.engine : mac ? 'apple' : windows ? 'windows' : 'provider'
   return {
-    engine: prefs.engine === 'off' || prefs.engine === 'provider' || prefs.engine === 'apple' || prefs.engine === 'parakeet' ? prefs.engine : isMacPlatform() ? 'apple' : 'provider',
+    engine,
     language: typeof prefs.language === 'string' ? prefs.language : '',
     dictionary: legacy ? dictionaryText(wordRows(saved, legacy)) : saved,
     rules: '', // Retain the marker for an intentionally emptied list.
     wake,
-    backgroundWake: wake && enabled(prefs.backgroundWake),
+    backgroundWake: wake && (windows ? prefs.backgroundWake === true : enabled(prefs.backgroundWake)),
     wakeName: prefs.wakeName === 'Xerxes' || prefs.wakeName === 'both' ? prefs.wakeName : 'Artemis',
     screenLook: enabled(prefs.screenLook),
     overlayCaptions: enabled(prefs.overlayCaptions),
@@ -58,7 +61,7 @@ export function readVoicePreferences(): VoicePreferences {
 }
 
 export function saveVoicePreferences(prefs: VoicePreferences): void {
-  localStorage.setItem(preferencesKey, JSON.stringify(prefs))
+  localStorage.setItem(preferencesKey, JSON.stringify(isWindowsPlatform() ? { ...prefs, windowsWakeOptIn: prefs.wake === true } : prefs))
   window.dispatchEvent(new Event(voiceChange))
 }
 
@@ -125,7 +128,7 @@ export async function dictate(
 ): Promise<string> {
   const { engine, language, microphone } = prefs
   if (engine === 'off') throw new Error('Voice input is off.')
-  const local = engine !== 'provider'
+  const local = engine !== 'provider', streaming = engine === 'apple' || engine === 'parakeet'
   const request = async (action: string, audio?: { mediaType: string; bytes: Uint8Array }) => {
     signal.throwIfAborted()
     const cancel = () => { void invoke('cancel').catch(() => {}) }
@@ -139,7 +142,7 @@ export async function dictate(
   let captured
   try {
     signal.throwIfAborted()
-    captured = (local && onPreview
+    captured = (streaming && onPreview
       ? await captureLive(stream, signal, show, (action, payload) => invoke(action, { engine, ...payload }), language, onPreview, recordingLimitMs) : null)
       ?? await recordAudio(stream, signal, show)
   } finally { stream.getTracks().forEach(t => t.stop()) }

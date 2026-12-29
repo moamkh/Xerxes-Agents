@@ -15,7 +15,7 @@ import type { SubagentInterruptResponse } from '../gatewayTypes.js'
 import { AGENT_GROUP_LABEL, AGENT_GROUP_STATE, agentGroup, agentHeading, orderAgentRecords, type AgentGroup } from '../lib/agentGroups.js'
 import { retrySubagent, subagentFailed, subagentRetryable } from '../lib/agentRetry.js'
 import { isAcceptKey } from '../lib/keyHints.js'
-import { isPageDownKey, isPageUpKey } from '../lib/pageKeys.js'
+import { isPageDownKey, isPageUpKey, PAGE_KEY_LABEL } from '../lib/pageKeys.js'
 import { fmtDuration, fmtTokens, subagentElapsedSeconds } from '../lib/subagentElapsed.js'
 import { summarizeToolStartDisplay } from '../lib/toolStartDisplay.js'
 import type { Theme } from '../theme.js'
@@ -470,8 +470,8 @@ export function AgentPanelOverlay({ history, initialInspectId, liveAgents, onClo
   const footerHints: { optional: KeyboardHintItem[]; pinned: KeyboardHintItem[] } = !records.length
     ? { optional: [], pinned: [{ key: 'F6 / Esc', action: 'close' }] }
     : openRecord
-      ? { optional: retryEnabled ? [{ key: '↑↓', action: 'scroll' }, subagentRetryable(openRecord.item.status) ? { key: 'r', action: subagentFailed(openRecord.item.status) ? 'retry' : 'run again' } : { key: 'c', action: 'cancel' }] : [{ key: '⌃b/⌃f', action: 'page' }, { key: '↑↓', action: 'scroll' }], pinned: [{ key: 'Esc', action: 'back' }] }
-      : { optional: [retryEnabled && selectedRecord && subagentRetryable(selectedRecord.item.status) ? { key: 'r', action: subagentFailed(selectedRecord.item.status) ? 'retry' : 'run again' } : { key: '⌃b/⌃f', action: 'page' }, { key: '↑↓', action: 'select' }, { key: 'Enter', action: twoPane ? 'pin' : 'inspect' }], pinned: [{ key: 'Esc', action: 'close' }] }
+      ? { optional: retryEnabled ? [{ key: '↑↓', action: 'scroll' }, subagentRetryable(openRecord.item.status) ? { key: 'r', action: subagentFailed(openRecord.item.status) ? 'retry' : 'run again' } : { key: 'c', action: 'cancel' }] : [{ key: PAGE_KEY_LABEL, action: 'page' }, { key: '↑↓', action: 'scroll' }], pinned: [{ key: 'Esc', action: 'back' }] }
+      : { optional: [retryEnabled && selectedRecord && subagentRetryable(selectedRecord.item.status) ? { key: 'r', action: subagentFailed(selectedRecord.item.status) ? 'retry' : 'run again' } : { key: PAGE_KEY_LABEL, action: 'page' }, { key: '↑↓', action: 'select' }, { key: 'Enter', action: twoPane ? 'pin' : 'inspect' }], pinned: [{ key: 'Esc', action: 'close' }] }
   const openNote = openRecord ? retryNotes.get(openRecord.item.id) : undefined
   const inspectNote = inspectRecord ? retryNotes.get(inspectRecord.item.id) : undefined
 

@@ -1,7 +1,8 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
-export const GIT_NO_HOOKS_ARGS = ['-c', 'core.hooksPath=/dev/null'] as const
+export const GIT_NULL_DEVICE = typeof process !== 'undefined' && process.platform === 'win32' ? 'NUL' : '/dev/null'
+export const GIT_NO_HOOKS_ARGS = ['-c', `core.hooksPath=${GIT_NULL_DEVICE}`] as const
 
 export interface GitRunOptions { readonly allowNonZero?: boolean; readonly cwd: string; readonly env?: Readonly<Record<string, string>>; readonly timeoutMs?: number }
 export interface GitRunResult { readonly exitCode: number; readonly stderr: string; readonly stdout: string }
@@ -15,7 +16,7 @@ export function sanitizedGitEnv(base: NodeJS.ProcessEnv = process.env, extra?: R
 }
 
 export async function runGit(args: readonly string[], options: GitRunOptions): Promise<GitRunResult> {
-  const proc = Bun.spawn(['git', ...GIT_NO_HOOKS_ARGS, ...args], { cwd: options.cwd, env: sanitizedGitEnv(process.env, options.env), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
+  const proc = Bun.spawn(['git', ...GIT_NO_HOOKS_ARGS, ...args], { cwd: options.cwd, env: sanitizedGitEnv(process.env, options.env), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true })
   let timer: ReturnType<typeof setTimeout> | undefined, timedOut = false
   if (options.timeoutMs !== undefined && options.timeoutMs > 0) {
     timer = setTimeout(() => { timedOut = true; try { proc.kill() } catch { /* ignore */ } }, options.timeoutMs)
@@ -31,7 +32,7 @@ export async function runGit(args: readonly string[], options: GitRunOptions): P
 
 export function runGitSync(args: readonly string[], options: GitRunOptions): GitRunResult {
   const res = Bun.spawnSync(['git', ...GIT_NO_HOOKS_ARGS, ...args], {
-    cwd: options.cwd, env: sanitizedGitEnv(process.env, options.env), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe',
+    cwd: options.cwd, env: sanitizedGitEnv(process.env, options.env), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true,
     ...(options.timeoutMs !== undefined && options.timeoutMs > 0 ? { timeout: options.timeoutMs } : {}),
   })
   const stdout = Buffer.from(res.stdout).toString('utf8'), stderr = Buffer.from(res.stderr).toString('utf8')

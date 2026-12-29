@@ -2,18 +2,24 @@
 // Licensed under the Apache License, Version 2.0.
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { planSpawn } from '../core/windowsSpawn.js'
 import { WorkspacePathResolver } from '../tools/pathSafety.js'
 
 export interface FormatRequest { readonly filePath: string; readonly text: string }
 export interface FormatResult { readonly text: string; readonly formatter: string }
 export const isRegularFile = async (p: string): Promise<boolean> => { try { return (await stat(p)).isFile() } catch { return false } }
 export async function findVenvBin(root: string, name: string): Promise<string | undefined> {
-  for (const c of [`.venv/bin/${name}`, `venv/bin/${name}`, `.venv/Scripts/${name}.exe`, `venv/Scripts/${name}.exe`]) { const p = join(root, c); if (await isRegularFile(p)) return p }
+  const candidates = process.platform === 'win32'
+    ? [`.venv/Scripts/${name}.exe`, `venv/Scripts/${name}.exe`, `.venv/bin/${name}`, `venv/bin/${name}`]
+    : [`.venv/bin/${name}`, `venv/bin/${name}`, `.venv/Scripts/${name}.exe`, `venv/Scripts/${name}.exe`]
+  for (const c of candidates) { const p = join(root, c); if (await isRegularFile(p)) return p }
   return undefined
 }
 export async function findRuff(root: string, which: (name: string) => string | null = Bun.which): Promise<string | undefined> {
   const local = await findVenvBin(root, 'ruff'); if (local) return local
-  const user = process.env.HOME ? join(process.env.HOME, '.local', 'bin', 'ruff') : undefined
+  const windows = process.platform === 'win32'
+  const home = windows ? process.env.USERPROFILE?.trim() || process.env.HOME?.trim() : process.env.HOME
+  const user = home ? join(home, '.local', 'bin', windows ? 'ruff.exe' : 'ruff') : undefined
   return user && await isRegularFile(user) ? user : which('ruff') ?? undefined
 }
 export async function ruffFormat(root: string, request: FormatRequest, signal?: AbortSignal, ruffPath?: string): Promise<FormatResult> {
@@ -23,7 +29,21 @@ export async function ruffFormat(root: string, request: FormatRequest, signal?: 
   const ruff = ruffPath ?? await findRuff(root)
   if (!ruff) throw new Error('Ruff is not installed for this project. Install it in the project venv (pip install ruff) or on PATH, then format again.')
   signal?.throwIfAborted()
-  const child = Bun.spawn([ruff, 'format', '--stdin-filename', path, '-'], { cwd: root, stdin: new Blob([request.text]), stdout: 'pipe', stderr: 'pipe', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? '' } })
+  const windows = process.platform === 'win32'
+  const envValue = (name: string): string | undefined => {
+    const key = Object.keys(process.env).find(candidate => candidate.toLowerCase() === name)
+    return key === undefined ? undefined : process.env[key]
+  }
+  const comSpec = windows ? envValue('comspec')?.trim() || 'cmd.exe' : ''
+  const env: Record<string, string> = windows ? {
+    PATH: envValue('path') ?? '', HOME: process.env.HOME ?? '', USERPROFILE: process.env.USERPROFILE ?? '',
+    SystemRoot: envValue('systemroot') ?? '', ComSpec: comSpec,
+  } : { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? '' }
+  const plan = planSpawn(ruff, ['format', '--stdin-filename', path, '-'], windows ? { env: { COMSPEC: comSpec } } : {})
+  const child = Bun.spawn(plan.argv, {
+    cwd: root, stdin: new Blob([request.text]), stdout: 'pipe', stderr: 'pipe', env,
+    ...(windows ? { windowsHide: true } : {}), ...(plan.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
+  })
   const kill = () => child.kill(), timer = setTimeout(kill, 20_000); signal?.addEventListener('abort', kill, { once: true })
   try {
     const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])

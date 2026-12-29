@@ -117,11 +117,13 @@ export class RunSafety implements RunSafetyPort {
   readonly #untracked: ReadonlySet<string> | undefined
   readonly #writable = new Set<string>()
   readonly #tempFolder: string
+  readonly #workspaceFolder: string
   readonly #sandbox: CommandSandbox | undefined
   #bound: BoundCommandSandbox | undefined
 
-  private constructor(outputFolder: string, snapshot: InputSnapshot, tempFolder: string, options: RunSafetyOptions) {
+  private constructor(outputFolder: string, workspaceFolder: string, snapshot: InputSnapshot, tempFolder: string, options: RunSafetyOptions) {
     this.outputFolder = outputFolder
+    this.#workspaceFolder = workspaceFolder
     this.#inputs = new Map(snapshot.files)
     this.#protectedFolders = snapshot.protectedFolders
     this.#complete = snapshot.complete
@@ -135,16 +137,17 @@ export class RunSafety implements RunSafetyPort {
   }
 
   static async start(options: RunSafetyOptions): Promise<RunSafety> {
-    const outputFolder = await realpath(options.outputFolder)
+    const workspaceFolder = resolve(options.outputFolder)
+    const outputFolder = await realpath(workspaceFolder)
     const [snapshot, tempFolder] = await Promise.all([
       (options.git === false ? Promise.resolve(undefined) : snapshotGitFolder(outputFolder)).then(s => s ?? snapshotFolder(outputFolder)),
       realpath(tmpdir()).then(dir => mkdtemp(join(dir, 'xerxes-run-'))),
     ])
-    return new RunSafety(outputFolder, snapshot, tempFolder, options)
+    return new RunSafety(outputFolder, workspaceFolder, snapshot, tempFolder, options)
   }
 
   get gitMode(): boolean { return this.#tracked !== undefined }
-  inputs(): string[] { return [...this.#inputs.keys()].map(p => relative(this.outputFolder, p)).sort() }
+  inputs(): string[] { return [...this.#inputs.keys()].map(p => relative(this.outputFolder, p).replaceAll('\\', '/')).sort() }
 
   async outputs(): Promise<RunOutput[] | undefined> {
     if (this.#untracked !== undefined) {
@@ -154,7 +157,7 @@ export class RunSafety implements RunSafetyPort {
       const newPaths = splitNul(out).map(p => resolve(this.outputFolder, p)).filter(p => !this.#untracked!.has(p))
       for (let i = 0; i < newPaths.length; i += 32) {
         const infos = await Promise.all(newPaths.slice(i, i + 32).map(async p => {
-          try { const s = await stat(p); return { path: relative(this.outputFolder, p), size: s.size, modifiedAt: Math.round(s.mtimeMs) } } catch (err) {
+          try { const s = await stat(p); return { path: relative(this.outputFolder, p).replaceAll('\\', '/'), size: s.size, modifiedAt: Math.round(s.mtimeMs) } } catch (err) {
             if (errorCode(err) !== 'ENOENT') throw err
             return undefined
           }
@@ -170,7 +173,7 @@ export class RunSafety implements RunSafetyPort {
     for (const [p, val] of now.files) {
       if (this.#inputs.has(p)) continue
       const [size, modified] = val.split(':')
-      written.push({ path: relative(this.outputFolder, p), size: Number(size), modifiedAt: Math.round(Number(modified)) })
+      written.push({ path: relative(this.outputFolder, p).replaceAll('\\', '/'), size: Number(size), modifiedAt: Math.round(Number(modified)) })
     }
     return written.sort((a, b) => b.modifiedAt - a.modifiedAt || a.path.localeCompare(b.path))
   }
@@ -178,6 +181,7 @@ export class RunSafety implements RunSafetyPort {
   commandSandbox(): BoundCommandSandbox | undefined {
     if (!this.#sandbox) return undefined
     return (this.#bound ??= this.#sandbox.bind({
+      workspaceFolder: this.#workspaceFolder,
       writable: [this.outputFolder, this.#tempFolder], readOnlyFolders: this.#protectedFolders,
       readOnlyFiles: [...this.#inputs.keys()], tempFolder: this.#tempFolder,
     }))
@@ -254,7 +258,7 @@ export class RunSafety implements RunSafetyPort {
       const batch = entries.slice(i, i + 32)
       const sigs = await Promise.all(batch.map(([p]) => signature(p)))
       batch.forEach(([p, before], idx) => {
-        const now = sigs[idx], shown = relative(this.outputFolder, p)
+        const now = sigs[idx], shown = relative(this.outputFolder, p).replaceAll('\\', '/')
         if (now === undefined) {
           findings.push({ code: 'input_modified', severity: 'error', path: shown, message: 'An input file was deleted; inputs stay read-only.' })
           this.#inputs.delete(p)

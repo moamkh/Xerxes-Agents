@@ -6,7 +6,7 @@ import { basename } from 'node:path'
 import { SHARED_LESSON_LIMITS } from '../memory/sharedLessonWire.js'
 import { canonicalJson } from '../security/hubAuthEnvelope.js'
 import { HubDaemonClient, DaemonRpcError, DaemonTransportError, type DaemonCallOptions, type DaemonHandshake, type HubDaemonClientOptions } from './daemonClient.js'
-import { HubOperatorError, isPrivateProviderType, parseUpstreamEvent, type HubEventSink, type HubTunnel, type UpstreamEvent } from './ports.js'
+import { absoluteProjectPath, HubOperatorError, isPrivateProviderType, parseUpstreamEvent, type HubEventSink, type HubTunnel, type UpstreamEvent } from './ports.js'
 import { HUB_LIMITS, isRecord, type WorkspaceHealth } from './protocol.js'
 import { emptyProjection, markProjectionInterrupted, markProjectionStale, reduceProjectionEvent, replaceSessionSummaries, type WorkspaceProjection } from './projections.js'
 import { openSshTunnel } from './sshTunnel.js'
@@ -63,8 +63,9 @@ export const derivedWorkspaceId = (machineId: string, projectDir: string): strin
   `m-${machineId.slice(0, 8)}-${createHash('sha256').update(projectDir).digest('hex').slice(0, 12)}`
 
 function cleanDirectory(value: unknown): string | undefined {
-  if (typeof value !== 'string' || !value.startsWith('/') || value.length > 4096 || /[\0\r\n]/.test(value)) return undefined
-  const trimmed = value.length > 1 ? value.replace(/\/+$/, '') : value
+  if (typeof value !== 'string' || !absoluteProjectPath(value) || value.length > 4096 || /[\0\r\n]/.test(value)) return undefined
+  if (/^[a-z]:[\\/]*$/i.test(value)) return undefined
+  const trimmed = value.length > 1 ? value.replace(/[/\\]+$/, '') : value
   return trimmed === '' || trimmed === '/' ? undefined : trimmed
 }
 
@@ -172,7 +173,7 @@ export class HubRuntimePool {
     const ids = new Set<string>()
     for (const ws of workspaces) {
       if (this.workspaces.has(ws.id) || ids.has(ws.id)) throw new Error(`Duplicate workspace id: ${ws.id}`)
-      if (!ws.projectDir.startsWith('/') || /[\0\r\n]/.test(ws.projectDir)) throw new Error('Workspace projectDir must be an absolute path')
+      if (!absoluteProjectPath(ws.projectDir) || /[\0\r\n]/.test(ws.projectDir)) throw new Error('Workspace projectDir must be an absolute path')
       ids.add(ws.id)
     }
     for (const ws of workspaces) { this.workspaces.set(ws.id, ws); this.projections.set(ws.id, emptyProjection(ws.id)); this.setHealth(ws.id, { state: 'offline', degraded: false }) }

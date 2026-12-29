@@ -26,18 +26,19 @@ test('remote browse command lists actual directories safely and preserves unusua
     await mkdir(join(root, 'space name'), { recursive: true })
     await mkdir(join(root, '.hidden'))
     await Bun.write(join(root, 'file'), 'not a directory')
+    const remoteRoot = process.platform === 'win32' ? root.replaceAll('\\', '/').replace(/^([A-Z]):/, (_, letter: string) => '/' + letter.toLowerCase()) : root
     const local = ((_file: string, args: readonly string[]) => {
       expect(args.slice(2, -1)).toEqual(['-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'ConnectTimeout=10', '--', 'my-host'])
-      return spawn('sh', ['-c', args.at(-1)!], { stdio: ['ignore', 'pipe', 'pipe'] })
+      return spawn(process.platform === 'win32' ? join(process.env.ProgramFiles!, 'Git', 'bin', 'sh.exe') : 'sh', ['-c', args.at(-1)!], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     })
-    expect(await browseSshFolders('my-host', root, { spawnProcess: local })).toEqual({ path: root, directories: ['.hidden', 'space name'], truncated: false })
+    expect(await browseSshFolders('my-host', remoteRoot, { spawnProcess: local })).toEqual({ path: remoteRoot, directories: ['.hidden', 'space name'], truncated: false })
     await expect(browseSshFolders('my-host', '/nonexistent-xerxes-folder', { spawnProcess: local })).rejects.toThrow('SSH browse failed')
     await expect(browseSshFolders('-oProxyCommand=bad', root)).rejects.toThrow('Choose an SSH alias')
   } finally { await rm(home, { recursive: true, force: true }) }
 })
 
 test('remote browse terminates on cancellation and timeout and reports process errors', async () => {
-  const slow = (() => spawn('sh', ['-c', 'exec sleep 10'], { stdio: ['ignore', 'pipe', 'pipe'] }))
+  const slow = (() => spawn(process.execPath, ['-e', 'await Bun.sleep(10000)'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }))
   const controller = new AbortController()
   const pending = browseSshFolders('host', '', { spawnProcess: slow, signal: controller.signal })
   controller.abort()
@@ -48,7 +49,7 @@ test('remote browse terminates on cancellation and timeout and reports process e
 })
 
 test('remote browse classifies failures without exposing remote diagnostics', async () => {
-  const denied = (() => spawn('sh', ['-c', "printf 'Permission denied private-sentinel-credential' >&2; exit 255"], { stdio: ['ignore', 'pipe', 'pipe'] }))
+  const denied = (() => spawn(process.execPath, ['-e', "console.error('Permission denied private-sentinel-credential');process.exit(255)"], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }))
   const error = await browseSshFolders('host', '', { spawnProcess: denied }).catch(error => error as Error)
   expect(error).toBeInstanceOf(Error)
   expect(String(error)).toContain('SSH authentication failed')

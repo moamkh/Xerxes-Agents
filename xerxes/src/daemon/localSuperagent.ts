@@ -1,7 +1,8 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
-import { Database, type Statement } from 'bun:sqlite'
+import type { Database, Statement } from 'bun:sqlite'
+import { openHubDatabase } from '../hub/sqlite.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { createConnection } from 'node:net'
@@ -376,8 +377,7 @@ export class LocalSuperagent {
     this.machineHostname = host.hostname?.trim() || osHostname() || 'local'
     this.taskPollMs = host.taskPollMs !== undefined && Number.isFinite(host.taskPollMs) && host.taskPollMs >= 20 ? Math.trunc(host.taskPollMs) : DEFAULT_TASK_POLL_MS
     if (host.databasePath !== ':memory:') mkdirSync(dirname(host.databasePath), { recursive: true })
-    this.db = new Database(host.databasePath, { create: true, strict: true })
-    this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-16000; PRAGMA busy_timeout=5000;')
+    this.db = openHubDatabase(host.databasePath)
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS local_superagent_config (id INTEGER PRIMARY KEY CHECK (id = 1), profile TEXT NOT NULL, model TEXT NOT NULL, effort TEXT, updated_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS local_superagent_audit (seq INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, workspace_id TEXT, session_id TEXT, request_hash TEXT NOT NULL, decision TEXT NOT NULL, outcome TEXT NOT NULL);
@@ -705,7 +705,8 @@ export class LocalSuperagent {
       if (!label || label.length > 160 || CTRL_RE.test(label)) throw new Error('invalid remote workspace label')
       if (!host || host.length > 64 || CTRL_RE.test(host)) throw new Error('invalid remote workspace host')
       if (!projectDir || !projectDir.startsWith('/') || projectDir.length > 4096 || CTRL_RE.test(projectDir)) throw new Error('invalid remote workspace project_dir')
-      if (!socketPath || !socketPath.startsWith('/') || socketPath.includes('..') || socketPath.length > 4096 || CTRL_RE.test(socketPath)) throw new Error('invalid remote workspace socket_path')
+      const remotePipe = process.platform === 'win32' && /^\\\\\.\\pipe\\xerxes-remote-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(socketPath ?? '')
+      if (!socketPath || (!socketPath.startsWith('/') && !remotePipe) || socketPath.includes('..') || socketPath.length > 4096 || CTRL_RE.test(socketPath)) throw new Error('invalid remote workspace socket_path')
       nextIds.add(id)
       const existing = this.remoteWorkspaces.get(id)
       this.remoteWorkspaces.set(id, existing && existing.socketPath === socketPath && existing.projectDir === projectDir ? { ...existing, label, host } : { id, label, host, projectDir, socketPath, sessions: [], fetchedOnce: false })
@@ -907,6 +908,21 @@ export class LocalSuperagent {
   private recordAudit(action: string, outcome: string): void {
     try { this.stmtInsertAudit.run(this.clock(), JSON.stringify({ kind: 'user', id: LOCAL_OWNER_ID }), action, null, null, action, 'allowed', outcome) }
     catch (e) { this.host.onError?.(e, 'local superagent audit') }
+  }
+
+  async computerUseWindow(request: string): Promise<JsonRpcPayload> {
+    const target = this.host.computerUse, consent = this.host.computerUseConsent
+    if (!target || !consent || !consent.read().enabled) return { ok: false, error: 'Turn on screen control first.' }
+    try {
+      if (request !== 'list' && request !== 'status') {
+        // Invalidate pending approvals and observations before changing the scope.
+        consent.set(true)
+        this.recordAudit('computer_use.window', request === 'stop' ? 'cleared' : 'selection_requested')
+      }
+      return { ok: true, ...await target.windowRequest(request) }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message.slice(0, 220) : 'Could not change the shared window.' }
+    }
   }
 
   async computerUseStatus(): Promise<JsonRpcPayload> {

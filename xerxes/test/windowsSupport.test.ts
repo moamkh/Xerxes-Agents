@@ -99,6 +99,12 @@ test('the ACP registry root follows %APPDATA% on Windows and XDG elsewhere', () 
   expect(defaultAcpRegistryDirectory({ XDG_CONFIG_HOME: '/xdg' }, '/srv/u', 'linux')).toBe('/xdg/agent-registry'); expect(defaultAcpRegistryDirectory({}, '/srv/u', 'linux')).toBe('/srv/u/.config/agent-registry')
 })
 test('isWindows only reports win32', () => { expect(isWindows('win32')).toBe(true); expect(isWindows('linux')).toBe(false); expect(isWindows('darwin')).toBe(false) })
+test('background Git, branch and snapshot launches hide Windows consoles', async () => {
+  for (const [path, launches] of [['core/git.ts', 2], ['daemon/serverHelpers.ts', 1], ['session/snapshots.ts', 1], ['tools/backgroundCommands.ts', 1]] as const) {
+    const source = await Bun.file(new URL(`../src/${path}`, import.meta.url)).text()
+    expect([...source.matchAll(/windowsHide: true/g)]).toHaveLength(launches)
+  }
+})
 test.skipIf(process.platform !== 'win32')('a Windows PTY runs when supported or reports the runtime limitation without a live orphan', async () => {
   const terminals = new TerminalRegistry(), manager = new PtySessionManager({ terminals })
   try {

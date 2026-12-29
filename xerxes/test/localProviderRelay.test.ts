@@ -27,6 +27,18 @@ test('relay uses the exact local route, passes coding tools and effort, and expo
     expect(relay.inspect(link, grant.token).requestsUsed).toBe(1)
   } finally { relay.close() }
 })
+
+test('relay accepts fully qualified Windows workspaces and rejects ambiguous roots', () => {
+  const relay = new LocalProviderRelay()
+  const client: LlmClient = { async *stream() { yield { content: 'ok' } } }
+  const authorize = (workspace: string) => relay.authorize({ ...peer(), workspace }, policy(), () => ({ client, routeIdentity: 'test' }), 'test')
+  try {
+    for (const path of ['C:\\my project', 'D:/work', '\\\\server\\share\\folder']) expect(authorize(path).token).toBeTruthy()
+    for (const path of ['C:relative', '\\ambiguous', '\\\\server', '\\\\?\\C:\\path', '//./COM1', 'C:\\line\nbreak']) {
+      expect(() => authorize(path)).toThrow()
+    }
+  } finally { relay.close() }
+})
 test('relay rejects routing overrides, oversized budgets and local-network image fetches before using a provider', async () => {
   const relay = new LocalProviderRelay(), link = peer(); let calls = 0
   const grant = relay.authorize(link, policy(), () => { calls++; throw new Error('must not resolve') }, 'original-route')

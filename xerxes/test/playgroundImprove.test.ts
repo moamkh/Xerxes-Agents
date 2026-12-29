@@ -3,7 +3,7 @@
 
 import { expect, test } from 'bun:test'
 import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 import type { NativeHardTask } from '../playground/hard.js'
 import { formatImprovementPlan, formatImprovementReport, planImprovement, runImprovement, type CandidateWorkspacePort, type HarnessCandidate, type HarnessEdit, type ImproveBudget } from '../playground/improve.js'
@@ -38,11 +38,11 @@ const withFixture = <T>(
     },
   }
   const agentFor = (directory: string): EvaluationAgent => {
-    const id = directory.split('/').at(-1)!
+    const id = basename(directory)
     return {
       model: 'offline', start: async () => {}, freshSession: async () => {}, close: async () => { closed.push(id) },
       turn: async prompt => {
-        const task = prompt.split('/').at(-1)!
+        const task = basename(prompt.slice('Task '.length))
         const ids = await Promise.all(created.find(c => c.id === id)!.edits.map(e => readFile(join(directory, e.apply.path), 'utf8')))
         turns.push(`${id}:${task}`)
         return { text: pass(ids, task) ? task : 'fail', contextTokens: 1, latencyMs: 1, error: undefined, retries: 0, tools: [] }

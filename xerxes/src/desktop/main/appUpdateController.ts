@@ -4,12 +4,13 @@
 /** App-wide GitHub release check + user-consented self-update controller. */
 
 import { execFile, spawn } from 'node:child_process'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 import { app, ipcMain, shell, webContents } from 'electron'
 
 import { appBundleOf, checkForAppUpdate, installAppUpdate, type AvailableRelease } from './appUpdate.js'
 import { readCached, writeAtomic } from './jsonStore.js'
+import { installWindowsAppUpdate } from './windowsAppUpdate.js'
 
 export type AppUpdateState =
   | { readonly phase: 'idle' }
@@ -49,7 +50,13 @@ export function startAppUpdates(options: AppUpdatesOptions): { readonly check: (
   const installability = (release: AvailableRelease): { installable: boolean; reason?: string } => {
     if (!app.isPackaged) return { installable: false, reason: 'This is a development build; update it from source.' }
     if (!release.asset) return { installable: false, reason: 'This release has no installer for this computer.' }
-    if (!appBundleOf(app.getPath('exe'))) return { installable: false, reason: 'The app is not running from an app bundle.' }
+    const executable = app.getPath('exe')
+    if (process.platform === 'win32') {
+      if (process.arch !== 'x64') return { installable: false, reason: 'Automatic Windows updates are available only for x64.' }
+      if (basename(executable) !== 'Xerxes Agents.exe') return { installable: false, reason: 'The app is not running from a recognized Windows package.' }
+      return { installable: true }
+    }
+    if (!appBundleOf(executable)) return { installable: false, reason: 'The app is not running from an app bundle.' }
     return { installable: true }
   }
   const check = async (manual: boolean): Promise<AppUpdateState> => {
@@ -72,19 +79,37 @@ export function startAppUpdates(options: AppUpdatesOptions): { readonly check: (
     installing = true; set({ phase: 'downloading', release, received: 0, total: asset.size })
     let lastBroadcast = 0
     try {
-      await installAppUpdate({
-        asset, appBundle: appBundleOf(app.getPath('exe'))!, pid: process.pid,
-        ports: {
-          fetch: (u, i) => fetch(u, i),
-          run: argv => new Promise((res, rej) => execFile(argv[0]!, argv.slice(1), { maxBuffer: 4 * 1024 * 1024 }, (err, out, serr) => err ? rej(new Error(String(serr || err.message).trim())) : res(String(out)))),
-          spawnDetached: argv => spawn(argv[0]!, argv.slice(1), { detached: true, stdio: 'ignore' }).unref(),
-        },
-        onProgress: (received, total) => {
-          const now = Date.now()
-          if (now - lastBroadcast < 250 && received < total) return
-          lastBroadcast = now; set({ phase: 'downloading', release, received, total })
-        },
-      })
+      const onProgress = (received: number, total: number) => {
+        const now = Date.now()
+        if (now - lastBroadcast < 250 && received < total) return
+        lastBroadcast = now; set({ phase: 'downloading', release, received, total })
+      }
+      if (process.platform === 'win32') {
+        await installWindowsAppUpdate({
+          asset, installRoot: dirname(app.getPath('exe')), currentVersion: options.version, releaseVersion: release.version, releaseTag: release.tag, pid: process.pid,
+          ports: {
+            fetch: (u, i) => fetch(u, i),
+            spawnDetached: argv => new Promise<void>((resolve, reject) => {
+              const child = spawn(argv[0]!, argv.slice(1), {
+                cwd: dirname(dirname(app.getPath('exe'))), detached: true, stdio: 'ignore', windowsHide: true,
+              })
+              child.once('error', reject)
+              child.once('spawn', () => { child.unref(); resolve() })
+            }),
+          },
+          onProgress,
+        })
+      } else {
+        await installAppUpdate({
+          asset, appBundle: appBundleOf(app.getPath('exe'))!, pid: process.pid,
+          ports: {
+            fetch: (u, i) => fetch(u, i),
+            run: argv => new Promise((res, rej) => execFile(argv[0]!, argv.slice(1), { maxBuffer: 4 * 1024 * 1024 }, (err, out, serr) => err ? rej(new Error(String(serr || err.message).trim())) : res(String(out)))),
+            spawnDetached: argv => spawn(argv[0]!, argv.slice(1), { detached: true, stdio: 'ignore' }).unref(),
+          },
+          onProgress,
+        })
+      }
       set({ phase: 'restarting', release }); setTimeout(() => app.quit(), 400)
     } catch (error) {
       installing = false; set({ phase: 'error', release, message: error instanceof Error ? error.message : String(error) })

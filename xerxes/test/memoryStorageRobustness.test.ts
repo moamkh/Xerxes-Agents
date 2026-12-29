@@ -80,8 +80,8 @@ test("long-lived file storage instances see each other's writes through read ope
 test('concurrent file storage index writers preserve every disjoint entry', () => withTempDir(async dir => {
   const root = join(dir, 'store')
   const workerPath = join(dir, 'writer.ts')
-  writeFileSync(workerPath, `import { FileStorage } from ${JSON.stringify(storageModule)}\nconst [d, p] = process.argv.slice(2); const s = new FileStorage(d); for (let i = 0; i < 40; i += 1) s.save(p + i, i)\n`, 'utf8')
-  const workers = Array.from({ length: 4 }, (_, i) => Bun.spawn({ cmd: [process.execPath, 'run', workerPath, root, `writer-${i}-`], stdout: 'pipe', stderr: 'pipe' }))
+  writeFileSync(workerPath, `import { FileStorage } from ${JSON.stringify(storageModule)}\nconst [d, p] = process.argv.slice(2); const s = new FileStorage(d); for (let i = 0; i < 40; i += 1) if (!s.save(p + i, i)) throw new Error('save failed: ' + p + i)\n`, 'utf8')
+  const workers = Array.from({ length: 4 }, (_, i) => Bun.spawn({ cmd: [process.execPath, 'run', workerPath, root, `writer-${i}-`], windowsHide: true, stdout: 'pipe', stderr: 'pipe' }))
   const results = await Promise.all(workers.map(async w => ({ exitCode: await w.exited, stderr: await new Response(w.stderr).text() })))
   expect(results).toEqual(Array.from({ length: 4 }, () => ({ exitCode: 0, stderr: '' })))
   const restored = new FileStorage(root)
@@ -238,6 +238,64 @@ test('SQLite storage migrates a legacy user_version=0 database with an existing 
   expect(storage.save('new', [1, 2, 3])).toBeTrue()
   storage.close()
   expect(userVersion(path)).toBe(1)
+}))
+
+test.skipIf(process.platform !== 'win32')('file storage retries transient Windows lock and index rename errors without losing earlier entries', () => withTempDir(dir => {
+  const root = join(dir, 'store')
+  const storage = new FileStorage(root)
+  expect(storage.save('earlier', { preserved: true })).toBeTrue()
+  const origRename = nodeFs.renameSync, origMkdir = nodeFs.mkdirSync
+  const index = join(root, '_index.json')
+  let failures = 0, lockFailures = 0
+  try {
+    mock.module('node:fs', () => ({
+      ...originalFs,
+      mkdirSync: (p: string, opts?: Parameters<typeof nodeFs.mkdirSync>[1]) => {
+        if (p === index + '.lock' && lockFailures === 0) {
+          lockFailures++
+          throw Object.assign(new Error('previous lock pending deletion'), { code: 'EPERM' })
+        }
+        return origMkdir(p, opts)
+      },
+      renameSync: (src: string, dest: string) => {
+        if (dest === index && failures === 0) {
+          failures += 1
+          throw Object.assign(new Error('simulated transient Windows lock error'), { code: 'EPERM' })
+        }
+        return origRename(src, dest)
+      },
+    }))
+    expect(storage.save('later', 2)).toBeTrue()
+    expect(lockFailures).toBe(1)
+    expect(failures).toBe(1)
+    const restored = new FileStorage(root)
+    expect(restored.load('earlier')).toEqual({ preserved: true })
+    expect(restored.load('later')).toBe(2)
+  } finally { mock.module('node:fs', () => originalFs) }
+}))
+
+test('file storage preserves an existing payload when its temporary write fails', () => withTempDir(dir => {
+  const root = join(dir, 'store')
+  const storage = new FileStorage(root)
+  expect(storage.save('key', { version: 'original' })).toBeTrue()
+  const origWrite = nodeFs.writeFileSync
+  const payloadPrefix = join(root, `${hashOf('key')}.json.`)
+  let failures = 0
+  try {
+    mock.module('node:fs', () => ({
+      ...originalFs,
+      writeFileSync: (p: string, data: string, opts?: Parameters<typeof nodeFs.writeFileSync>[2]) => {
+        if (typeof p === 'string' && p.startsWith(payloadPrefix) && p.endsWith('.tmp')) {
+          failures += 1
+          throw Object.assign(new Error('simulated disk full'), { code: 'ENOSPC' })
+        }
+        return origWrite(p, data, opts)
+      },
+    }))
+    expect(storage.save('key', { version: 'replacement' })).toBeFalse()
+    expect(failures).toBe(1)
+    expect(new FileStorage(root).load('key')).toEqual({ version: 'original' })
+  } finally { mock.module('node:fs', () => originalFs) }
 }))
 
 test('file storage save keeps its boolean contract when finally cleanup throws', () => withTempDir(dir => {

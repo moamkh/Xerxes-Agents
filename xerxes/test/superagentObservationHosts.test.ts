@@ -28,7 +28,7 @@ test('daemon composition selects a host only from the verified workspace, never 
     await server.start(); await client.connect()
     expect(await client.call('superagent.observe', { ability: 'github.read', view: 'issues' })).toMatchObject({ ok: true, observation: { repository: 'acme/project', items: [], untrusted: true } })
     expect(selected).toEqual([root]); expect(requests).toHaveLength(1)
-    await expect(client.call('superagent.observe', { ability: 'github.read', view: 'issues', repository: 'other/repo', token: 'untrusted' })).rejects.toThrow()
+    expect(await client.call('superagent.observe', { ability: 'github.read', view: 'issues', repository: 'other/repo', token: 'untrusted' }).then(() => null, (error: unknown) => error)).toBeInstanceOf(Error)
     expect(requests).toHaveLength(1)
   } finally { client.close(); await server.stop(); await rm(root, { recursive: true, force: true }) }
 })
@@ -53,7 +53,7 @@ test('signed root-B reads cannot select the daemon-default root-A host or creden
     await server.start(); await client.connect()
     expect(await client.call('superagent.observe', signed({ ability: 'github.read', view: 'issues' }))).toMatchObject({ observation: { repository: 'B' } })
     expect(selected).toEqual([rootB])
-    await expect(client.call('superagent.observe', signed({ ability: 'github.read', view: 'issues', project_dir: rootA }))).rejects.toThrow()
+    expect(await client.call('superagent.observe', signed({ ability: 'github.read', view: 'issues', project_dir: rootA })).then(() => null, (error: unknown) => error)).toBeInstanceOf(Error)
     expect(selected).toEqual([rootB])
   } finally { client.close(); await server.stop(); await rm(scratch, { recursive: true, force: true }) }
 })

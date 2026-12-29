@@ -38,7 +38,7 @@ export const BUNDLED_MEDIA_DIR = join(import.meta.dir, 'ffmpeg')
 
 /** The app's own copy first, then PATH and the Homebrew prefixes. */
 export function mediaExecutable(name: 'ffmpeg' | 'ffprobe', which = Bun.which, bundledDir = BUNDLED_MEDIA_DIR): string {
-  const bundled = join(bundledDir, name)
+  const bundled = join(bundledDir, process.platform === 'win32' ? name + '.exe' : name)
   if (executableFile(bundled)) return bundled
   const path = [...(process.env.PATH ?? '').split(delimiter).filter(isAbsolute), '/opt/homebrew/bin', '/usr/local/bin'].join(delimiter)
   const exe = which(name, { PATH: path })
@@ -73,27 +73,31 @@ export async function mediaPath(root: string, raw: string, ownerText?: string): 
   const path = external ? expanded : root.replace(/\/$/, '') + '/' + raw.replace(/^\.\//, '')
   if (!isAbsolute(root) || raw.startsWith('~') && !external) throw new Error('Refused private or unsafe media path')
   checkMediaPath(path)
-  const alternate = path.replace(/ (?=(?:am|pm)\.[^.\/]+$)/i, '\u202f')
-  if (alternate !== path) {
-    try { await lstat(path) } catch (e) {
+  const local = (file: string) => process.platform === 'win32' && /^[a-z]:[\\/]/i.test(file) ? file.replaceAll('/', '\\') : file
+  const normalized = local(path), alternate = local(path.replace(/ (?=(?:am|pm)\.[^.\/]+$)/i, '\u202f'))
+  if (alternate !== normalized) {
+    try { await lstat(normalized) } catch (e) {
       if (isRecord(e) && e.code === 'ENOENT') return alternate
       throw new Error(UNREADABLE)
     }
   }
-  return path
+  return normalized
 }
 
 /** Native selections have explicit owner authority for exactly this path, without spelling corrections. */
 export function checkMediaPath(path: string): void {
-  if (!isAbsolute(path) || path.length > 4096 || CONTROL_CHAR_RE.test(path) || path.includes('\\')
-    || path.slice(1).split('/').some(s => !s || s === '.' || s === '..' || PROTECTED_PATH_SEGMENT_RE.test(s)
+  const local = process.platform === 'win32' && /^[a-z]:[\\/]/i.test(path)
+  const relative = local ? path.slice(3).replaceAll('\\', '/') : path.slice(1)
+  if (!isAbsolute(path) || path.length > 4096 || CONTROL_CHAR_RE.test(path)
+    || (!local && path.includes('\\')) || (local && /:|[ .](?:\/|$)/.test(relative))
+    || relative.split('/').some(s => !s || s === '.' || s === '..' || PROTECTED_PATH_SEGMENT_RE.test(s)
       || /^(?:\.aws|\.gnupg|\.kube|\.netrc|\.credentials|credentials?|secrets?)(?:[._-]|$)/i.test(s))) throw new Error('Refused private or unsafe media path')
 }
 
 async function run(exe: string, args: string[], maxBytes: number, signal: AbortSignal): Promise<Buffer> {
   signal.throwIfAborted()
   const child = Bun.spawn([exe, '-v', 'error', '-max_alloc', '134217728', ...args], {
-    stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', env: { LC_ALL: 'C' },
+    stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', env: { LC_ALL: 'C' }, windowsHide: true,
   })
   const kill = () => { if (child.exitCode === null) child.kill('SIGKILL') }
   signal.addEventListener('abort', kill, { once: true })
@@ -157,7 +161,9 @@ export async function readLocalMedia(input: MediaInput, path: string, available 
   const dir = await mkdtemp(join(tmpdir(), 'xerxes-media-')), file = join(dir, 'input')
   try {
     const maxMiB = video ? 128 : 24
-    const { header, size } = await new AnchoredWorkspaceFiles('/').snapshot(path.slice(1), file, maxMiB * 1024 * 1024, bounded).catch(error => {
+    const root = process.platform === 'win32' ? path.slice(0, 3) : '/'
+    const relative = process.platform === 'win32' ? path.slice(3).replaceAll('\\', '/') : path.slice(1)
+    const { header, size } = await new AnchoredWorkspaceFiles(root).snapshot(relative, file, maxMiB * 1024 * 1024, bounded).catch(error => {
       if (error instanceof OversizedObservationFile) throw new Error(`Media file too large (${maxMiB} MiB maximum)`)
       throw new Error(UNREADABLE)
     })

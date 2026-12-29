@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 /** @jsxImportSource @opentui/react */
+import { PAGE_KEY_HINT } from '../lib/pageKeys.js'
 import { act, Profiler } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -181,7 +182,7 @@ describe('OpenTUI agent panel', () => {
     await withOverlay({ liveAgents: many }, async ({ screen }) => {
       expectFrame(screen, [
         'Agent View', '3 agents · 1 working', 'live', 'NEEDS INPUT · 1', 'WORKING · 1',
-        'READY TO REVIEW · 1', '─', '⌃b/⌃f page  ↑↓ select  Enter inspect  Esc close'
+        'READY TO REVIEW · 1', '─', `${PAGE_KEY_HINT}  ↑↓ select  Enter inspect  Esc close`
       ], ['✦ Agent', '╭', '╰'])
     }, { width: 110, height: 36 })
   })

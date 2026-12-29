@@ -2,7 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { constants } from 'node:fs'
-import { lstat, mkdir, open } from 'node:fs/promises'
+import { openRegularFile } from '../security/regularFile.js'
+import { lstat, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
@@ -117,7 +118,7 @@ export class CdpBrowserAdapter implements BrowserAdapter {
     const path = this.screenshotPath(refId, options.path)
     await this.prepareScreenshotDirectory(path)
     try {
-      const file = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600)
+      const file = await openRegularFile(path, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC, 0o600)
       try { await file.writeFile(Buffer.from(data, 'base64')) } finally { await file.close() }
     } catch (error) {
       if ((error as { readonly code?: unknown }).code === 'ELOOP') throw new ClientError('cdp', `screenshot path must not be a symbolic link: ${path}`)

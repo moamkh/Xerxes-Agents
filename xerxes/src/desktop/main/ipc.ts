@@ -48,6 +48,7 @@ export function registerSuperagentBridge(target: WebContents, getLocalDaemon: ()
     ipcMain.handle(SUPERAGENT_CALL_CHANNEL, (_event, method: unknown, params: unknown) => {
       if (typeof method !== 'string' || !SUPERAGENT_ALLOWED_METHODS.has(method)) throw new TypeError(`invalid superagent rpc method: ${String(method).slice(0, 32)}`)
       assertParamsObject(params)
+      if (method === 'superagent.computer_use' && (_event.senderFrame !== _event.sender.mainFrame || !superagentTargets.has(_event.sender.id))) throw new Error('Screen control requires the local Desktop window.')
       const getter = superagentDaemonGetter
       if (!getter) throw new Error('Local Superagent daemon is unavailable')
       const localDaemon = getter()
@@ -82,6 +83,7 @@ export function registerDaemonBridge(
       const name = isAllowedRendererDaemonMethod(method) ? method : ''
       if (!name) throw new TypeError(`invalid rpc method: ${String(method).slice(0, 32)}`)
       assertParamsObject(params)
+      if (name === 'superagent.computer_use' && (params as Record<string, unknown> | null)?.window !== undefined) throw new Error('Choose a window in local Superagent settings.')
       if (name === 'mcp.google' && event.senderFrame !== event.sender.mainFrame) throw new Error('Google settings require the main Desktop window.')
       if (name.startsWith('personalization.') && event.senderFrame !== event.sender.mainFrame) throw new Error('Personalization requires the main Desktop window.')
       if (name.startsWith('personalization.') && (params as Record<string, unknown> | null)?.global === true) {

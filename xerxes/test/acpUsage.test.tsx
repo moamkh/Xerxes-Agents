@@ -13,6 +13,7 @@ import { agentUsage, recordAgentUsage } from '../src/daemon/acpUsage.js'
 import type { AcpSessionBinding } from '../src/desktop/renderer/store.js'
 import { agentUsageOf } from '../src/desktop/renderer/TaskModels.js'
 import { AgentOverview, LimitMeter, readAgentLimits } from '../src/desktop/renderer/UsagePanel.js'
+import { compileWindowsFixture } from './support/windowsFixture.js'
 import { withTempDir } from './support/tempWorkspace.js'
 
 const now = Date.parse('2026-12-12T10:00:00Z')
@@ -163,7 +164,7 @@ test('old daemons retry a blank-profile result once and verified CLI status neve
   expect(reads).toBe(1)
 })
 
-test.skipIf(process.platform === 'win32')('agy reads its usual login in an empty workspace without a prompt or chat turn', () => withTempDir(async dir => {
+if (process.platform !== 'win32') test('agy reads its usual login in an empty workspace without a prompt or chat turn', () => withTempDir(async dir => {
   const binaryPath = join(dir, 'agy')
   await writeFile(binaryPath, `#!/bin/sh
 [ "$#" = 2 ] && [ "$1" = "usage" ] && [ "$2" = "--json" ] || exit 1
@@ -186,11 +187,65 @@ echo '{"command":{"data":{"groups":[{"name":"Gemini","buckets":[{"window":"5h","
   expect(await companionPlan(custom, new UsageReportCache(), false)).toBeNull()
 }, 'xerxes-usage-fixture-'))
 
-test.skipIf(process.platform === 'win32')('an ambiguous failure checks only login status, never starts sign-in', () => withTempDir(async dir => {
-  const binaryPath = join(dir, 'agy')
+if (process.platform === 'win32') test('Windows agy.exe reads its usual login in an empty workspace without a prompt or chat turn', () => withTempDir(async dir => {
+  const binaryPath = await compileWindowsFixture(dir, 'agy', String.raw`
+using System;
+using System.IO;
+internal static class Program {
+  private static int Main(string[] args) {
+    if (args.Length != 2 || args[0] != "usage" || args[1] != "--json") return 1;
+    string cwd = Directory.GetCurrentDirectory();
+    if (cwd.IndexOf("xerxes-agy-usage-", StringComparison.Ordinal) < 0) return 2;
+    string home = Environment.GetEnvironmentVariable("HOME") ?? "";
+    if (Directory.GetFileSystemEntries(cwd).Length != 0 || home == cwd) return 3;
+    if (home.IndexOf("xerxes-agy-usage-", StringComparison.Ordinal) >= 0) return 4;
+    if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANTIGRAVITY_APP_DATA_DIR")) ||
+        !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("XERXES_HOME"))) return 5;
+    if (Console.In.Read() != -1) return 6;
+    Console.WriteLine("CLI update available");
+    Console.WriteLine("{\"command\":{\"data\":{\"groups\":[{\"name\":\"Gemini\",\"buckets\":[{\"window\":\"5h\",\"remaining_fraction\":1,\"reset_time\":\"1970-01-01T00:00:00Z\"}]}]}}}");
+    return 0;
+  }
+}
+`)
+  const agent = discoverExternalAcpAgents({
+    env: {}, readConfigText: () => undefined,
+    resolveBinary: n => n === 'agy' ? binaryPath : n === 'antigravity-acp' ? join(dir, n) : undefined,
+  }).find(item => item.id === 'antigravity')
+  expect(agent?.binaryPath).toBe(join(dir, 'antigravity-acp'))
+  expect(agent?.agyCliPath).toBe(binaryPath)
+  expect((await companionPlan(agent, new UsageReportCache(), false))?.windows).toEqual([{ label: '5-hour', detail: 'Gemini', usedPercent: 0 }])
+  const custom = discoverExternalAcpAgents({ env: { XERXES_ANTIGRAVITY_ACP_CMD: 'other' }, resolveBinary: () => binaryPath, readConfigText: () => undefined }).find(a => a.id === 'antigravity')
+  expect(await companionPlan(custom, new UsageReportCache(), false)).toBeNull()
+}, 'xerxes-usage-fixture-'))
+
+test('an ambiguous failure checks only login status, never starts sign-in', () => withTempDir(async dir => {
+  const win = process.platform === 'win32'
+  const binaryPath = win ? await compileWindowsFixture(dir, 'agy', String.raw`
+using System;
+using System.IO;
+internal static class Program {
+  static int Main(string[] args) {
+    string root = AppDomain.CurrentDomain.BaseDirectory;
+    if (args.Length == 2 && args[0] == "usage" && args[1] == "--json") {
+      Console.Error.WriteLine("private diagnostic: not signed in, try agy login");
+      return 1;
+    }
+    if (args.Length == 2 && args[0] == "login" && args[1] == "--status") {
+      string status = File.ReadAllText(Path.Combine(root, "status"));
+      if (status == "exit 0") return 0;
+      if (status != "exit 1") Console.Error.WriteLine("unknown flag --status");
+      return 1;
+    }
+    File.WriteAllText(Path.Combine(root, "unexpected"), "unexpected command");
+    return 9;
+  }
+}
+`) : join(dir, 'agy')
   const agent = agyInfo({ binaryPath, description: 'Offline CLI fixture' })
   for (const [status, signedOut] of [['exit 1', true], ['exit 0', false], ['echo "unknown flag --status" >&2; exit 1', false]] as const) {
-    await writeFile(binaryPath, `#!/bin/sh
+    if (win) await writeFile(join(dir, 'status'), status)
+    else await writeFile(binaryPath, `#!/bin/sh
 if [ "$*" = "usage --json" ]; then echo "private diagnostic: not signed in, try agy login" >&2; exit 1; fi
 if [ "$*" = "login --status" ]; then ${status}; fi
 exit 9
@@ -202,6 +257,7 @@ exit 9
     expect(!!result && 'canSignIn' in result && result.canSignIn === true).toBe(signedOut)
     expect(JSON.stringify(result)).not.toContain('private diagnostic')
   }
+  if (win) expect(await Bun.file(join(dir, 'unexpected')).exists()).toBeFalse()
 }, 'xerxes-status-'))
 
 test('automatic checks deduplicate across workspaces, expire in five minutes and refresh after login', async () => {

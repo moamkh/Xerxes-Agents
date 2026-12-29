@@ -1,7 +1,8 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
-import { writeFile } from 'node:fs/promises'
+import { atomicWriteText } from '../core/atomicFs.js'
+import { protectNewWindowsPath } from './windowsPrivate.js'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -11,9 +12,9 @@ export async function writeSshConnectionConfig(directory: string, sources = [joi
     return `Include "${p.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
   })
   const path = join(directory, 'ssh-config')
-  await writeFile(path, [
+  await atomicWriteText(path, [
     'SetEnv XERXES_SSH=1', 'ControlMaster no', 'ControlPath none', 'PermitLocalCommand no', 'ClearAllForwardings yes',
     ...includes.flatMap(inc => ['Host *', inc]), 'Host *', '  SendEnv -*', '',
-  ].join('\n'), { mode: 0o600 })
+  ].join('\n'), { mode: 0o600, beforeRename: protectNewWindowsPath })
   return path
 }

@@ -92,8 +92,8 @@ test('file monitor resolves an internal symlink once and watches its canonical t
     const targetDir = join(root, 'targets'), target = join(targetDir, 'watched.txt'), link = join(root, 'watched.txt'), events: Ev[] = []
     await mkdir(targetDir); await writeFile(target, 'a'); await symlink(target, link)
     await withOpen(root, link, e => events.push(e), err => { throw err }, async m => {
-      expect(m.path.endsWith('/targets/watched.txt')).toBe(true); await writeFile(target, 'b')
-      expect(JSON.parse((await nextEvent(events)).text)).toMatchObject({ event: 'changed', path: 'targets/watched.txt' })
+      expect(m.path.replaceAll('\\', '/').endsWith('/targets/watched.txt')).toBe(true); await writeFile(target, 'b')
+      expect(JSON.parse((await nextEvent(events)).text)).toMatchObject({ event: 'changed', path: join('targets', 'watched.txt') })
     })
   }, 'xerxes-file-monitor-link-'))
 

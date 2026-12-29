@@ -4,13 +4,14 @@
 import { afterEach, expect, test } from 'bun:test'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
+import { dirname } from 'node:path/posix'
 import { type BundleProbe, planUpdate } from '../src/update/appUpdate.js'
 import { createHelperPorts, type HelperHost } from '../src/update/helperPorts.js'
 import { authorizeLayout } from '../src/update/updateAuthority.js'
 import { fileJournalStore, updateJournalPath } from '../src/update/updateStore.js'
 import { incomingPath, recoverSwap, rollbackPath, runSwap, type SwapJournal } from '../src/update/swapTransaction.js'
-import { CANDIDATE, INSTALLED, STAGING, candidateBundle, fakeProbe, locations, pair } from './support/appUpdateFakes.js'
+import { CANDIDATE, INSTALLED, STAGING, candidateBundle, fakeProbe, locations, pair } from './appUpdateFixtures.js'
 
 const dirs: string[] = []
 afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recursive: true }) })

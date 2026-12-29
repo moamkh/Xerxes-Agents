@@ -4,12 +4,13 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { join as joinPosix } from 'node:path/posix'
 import { TERMINAL_PHASES, type SwapJournal, type SwapPhase } from './swapTransaction.js'
 
 /** Fixed, owner-only locations under XERXES_HOME. Nothing here is model- or URL-supplied. */
 export const updateDirectory = (home: string): string => join(home, 'app-update')
 export const updateJournalPath = (home: string): string => join(updateDirectory(home), 'journal.json')
-export const updateStagingRoot = (home: string): string => join(updateDirectory(home), 'staged')
+export const updateStagingRoot = (home: string): string => joinPosix(home, 'app-update', 'staged')
 export const updateHelperDirectory = (home: string, txId: string): string => join(updateDirectory(home), 'helper', txId)
 export const updateLogPath = (home: string): string => join(updateDirectory(home), 'helper.log')
 /** Written by the relaunched Desktop app; read by the helper as the desktop half of the health check. */
@@ -70,12 +71,14 @@ export function fileJournalStore(path: string): JournalStore {
   async function checkDir() {
     const s = await lstat(dir)
     const home = await lstat(dirname(dir))
-    if (!home.isDirectory() || home.uid !== process.getuid?.() || (home.mode & 0o022) || !s.isDirectory() || s.uid !== process.getuid?.() || (s.mode & 0o022) || await realpath(dir) !== dir) throw new Error('Unsafe update directory')
+    const posixSecurity = process.platform !== 'win32'
+    if (!home.isDirectory() || !s.isDirectory() || await realpath(dir) !== dir ||
+        (posixSecurity && (home.uid !== process.getuid?.() || (home.mode & 0o022) || s.uid !== process.getuid?.() || (s.mode & 0o022)))) throw new Error('Unsafe update directory')
   }
   async function load(p: string) {
     const s = await lstat(p).catch(e => { if (!missing(e)) throw e })
     if (!s) return undefined
-    if (!s.isFile() || s.nlink !== 1 || s.uid !== process.getuid?.() || (s.mode & 0o077) || s.size > 32768) throw new Error('Unsafe update record')
+    if (!s.isFile() || s.nlink !== 1 || (process.platform !== 'win32' && (s.uid !== process.getuid?.() || (s.mode & 0o077))) || s.size > 32768) throw new Error('Unsafe update record')
     return readFile(p, 'utf8')
   }
   async function read() {

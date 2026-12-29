@@ -4,6 +4,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 
 import { isRecord } from '../core/parse.js'
+import { openExternalUrl } from '../ui/lib/openExternalUrl.js'
 import { buildAuthorizeUrl, exchangeCode, generatePkcePair, OAuthToken, refreshToken, type OAuthConfig, type OAuthFetch } from './oauth.js'
 
 const scopes = {
@@ -22,30 +23,59 @@ interface Ports {
   open(url: string): Promise<void>
   fetch: OAuthFetch
   now(): number
+  credentialError?: string
+}
+
+interface WindowsPorts {
+  platform?: NodeJS.Platform
+  vault?: Ports['vault']
+  open?(url: string): boolean
+  fetch?: OAuthFetch
+  now?: () => number
 }
 
 // Only these literal, locally constructed errors can cross the RPC or tool boundary.
 class AccountError extends Error {}
 const retry = 'Google access expired or was revoked. Sign in again in Settings → MCP.'
-const locked = 'Cannot access the macOS Keychain. Unlock it and try again.'
-const safeMessage = (e: unknown) => e instanceof AccountError ? e.message : locked
+const macLocked = 'Cannot access the macOS Keychain. Unlock it and try again.'
+const windowsLocked = 'Cannot access Windows Credential Manager. Unlock the current Windows user session and try again.'
+const safeMessage = (e: unknown, credentialError = macLocked) => e instanceof AccountError ? e.message : credentialError
 const missing = 'Set up your Google Desktop client ID in Settings → MCP first.'
 const tokenOptions = (ports: Ports) => ({ fetchImplementation: ports.fetch, now: ports.now, signal: AbortSignal.timeout(15_000) })
 
+function systemVault(home: string): Ports['vault'] {
+  const service = `ai.xerxes.google.${createHash('sha256').update(home).digest('hex')}`
+  return {
+    get: name => Bun.secrets.get({ service, name }),
+    async set(name, value) { await Bun.secrets.set({ service, name, value }) },
+    async delete(name) { await Bun.secrets.delete({ service, name }) },
+  }
+}
+
 export function macGoogleAccounts(home: string): GoogleAccounts {
   if (process.platform !== 'darwin') throw new AccountError('Google sign-in requires macOS Keychain.')
-  const service = `ai.xerxes.google.${createHash('sha256').update(home).digest('hex')}`
   return new GoogleAccounts({
-    vault: {
-      get: name => Bun.secrets.get({ service, name }),
-      async set(name, value) { await Bun.secrets.set({ service, name, value }) },
-      async delete(name) { await Bun.secrets.delete({ service, name }) },
-    },
+    vault: systemVault(home),
     async open(url) {
       const process = Bun.spawn(['/usr/bin/open', url], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
       if (await process.exited !== 0) throw new AccountError('Could not open the system browser.')
     },
     fetch, now: () => Date.now() / 1000,
+  })
+}
+
+export function windowsGoogleAccounts(home: string, ports: WindowsPorts = {}): GoogleAccounts {
+  if ((ports.platform ?? process.platform) !== 'win32') throw new AccountError('Google sign-in requires Windows Credential Manager.')
+  const open = ports.open ?? openExternalUrl
+  return new GoogleAccounts({
+    vault: ports.vault ?? systemVault(home),
+    async open(url) {
+      const target = new URL(url)
+      if (target.origin !== 'https://accounts.google.com' || target.pathname !== '/o/oauth2/v2/auth' || !open(target.href)) {
+        throw new AccountError('Could not open the system browser. Check the Windows default browser and try again.')
+      }
+    },
+    fetch: ports.fetch ?? fetch, now: ports.now ?? (() => Date.now() / 1000), credentialError: windowsLocked,
   })
 }
 
@@ -80,6 +110,7 @@ async function authorize(ports: Ports, config: OAuthConfig): Promise<OAuthToken>
   url.searchParams.set('access_type', 'offline')
   url.searchParams.set('prompt', 'consent select_account')
   const timer = setTimeout(() => result.reject(new AccountError('Google sign-in timed out. Sign in again.')), 180_000)
+  timer.unref?.()
   try {
     const [code] = await Promise.all([result.promise, ports.open(url.href)])
     return await exchangeCode({ ...config, redirectUri }, { ...tokenOptions(ports), code, codeVerifier: pair.verifier })
@@ -101,7 +132,7 @@ export class GoogleAccounts {
   private tail = Promise.resolve()
   constructor(private readonly ports: Ports) {}
 
-  // One daemon owns all workspaces. Serialize Keychain read/modify/write and
+  // One daemon owns all workspaces. Serialize credential-vault read/modify/write and
   // authorized requests so late refreshes can't resurrect signed-out grants.
   private serialize<T>(task: () => Promise<T>): Promise<T> {
     const run = this.tail.then(task)
@@ -146,7 +177,7 @@ export class GoogleAccounts {
         this.expired.delete(service)
       })
     } catch (e) {
-      this.failure = safeMessage(e)
+      this.failure = safeMessage(e, this.ports.credentialError)
       throw new AccountError(this.failure)
     } finally { this.pending = undefined }
   }
@@ -220,14 +251,14 @@ export class GoogleAccounts {
         await this.signOut(service)
       } else if (action !== 'status') throw new AccountError('Invalid Google settings request.')
       return { ok: true, ...await this.status() }
-    } catch (e) { return { ok: false, error: safeMessage(e) } }
+    } catch (e) { return { ok: false, error: safeMessage(e, this.ports.credentialError) } }
   }
 
   async request(service: Service, path: string, init: RequestInit = {}): Promise<unknown> {
     return this.serialize(async () => {
       const root = roots[service], url = new URL(root + path)
       if (!url.href.startsWith(root + '/')) throw new AccountError('Invalid Google resource.')
-      const token = await this.token(service).catch((e: unknown) => { throw new AccountError(safeMessage(e)) })
+      const token = await this.token(service).catch((e: unknown) => { throw new AccountError(safeMessage(e, this.ports.credentialError)) })
       const timeout = AbortSignal.timeout(20_000)
       const headers = new Headers({ Authorization: `Bearer ${token.accessToken}`, Accept: 'application/json' })
       if (init.body) headers.set('Content-Type', 'application/json')

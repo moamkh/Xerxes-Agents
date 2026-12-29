@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { loadAgyRuntimeEnv } from '../../auth/agyRuntimeEnv.js'
 import type { ProviderAccountRegistry } from '../../auth/providerAccountRegistry.js'
 import { isRecord } from '../../core/parse.js'
-import { cliSearchDirectories } from './localProviderSetup.js'
+import { findLocalCliBinary } from './localProviderSetup.js'
 import type { RemoteTarget } from './remote.js'
 import { runSshSecretScript, type SecretProcessSpawner } from './remoteCredentials.js'
 
@@ -45,10 +45,7 @@ const readJsonFile = async (path: string): Promise<Record<string, unknown> | und
 }
 
 async function findAgyBinary(env: Readonly<Record<string, string | undefined>>, home: string): Promise<boolean> {
-  for (const dir of [...(env.PATH ?? '').split(':').filter(Boolean), ...cliSearchDirectories(home)]) {
-    if (await canAccess(join(dir, 'agy'), constants.X_OK)) return true
-  }
-  return false
+  return await findLocalCliBinary('agy', env, home) !== undefined
 }
 
 export const adcCredentialsPath = (home = homedir()): string => join(home, '.config', 'gcloud', 'application_default_credentials.json')
@@ -58,7 +55,7 @@ export const isAgyTransferMode = (value: unknown): value is AgyTransferMode => v
 function runTool(binary: string, args: readonly string[], timeoutMs = 4000): Promise<{ code: number; stdout: string }> {
   return new Promise(resolve => {
     let stdout = '', settled = false
-    const child = spawn(binary, [...args], { stdio: ['ignore', 'pipe', 'ignore'] })
+    const child = spawn(binary, [...args], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
     const finish = (code: number) => { if (!settled) { settled = true; clearTimeout(timer); resolve({ code, stdout }) } }
     const timer = setTimeout(() => { child.kill('SIGKILL'); finish(-1) }, timeoutMs); timer.unref?.()
     child.stdout?.on('data', chunk => { if (stdout.length < MAX_TOOL_OUTPUT_BYTES) stdout += String(chunk) })

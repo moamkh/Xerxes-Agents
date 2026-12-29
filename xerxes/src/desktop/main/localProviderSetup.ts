@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { spawn } from 'node:child_process'
-import { access, constants, rm, writeFile } from 'node:fs/promises'
+import { access, constants, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -21,27 +21,58 @@ const LOCAL_CLI_LABELS: Readonly<Record<LocalCliName, string>> = {
   claude: LOCAL_CLI_PACKAGES.claude, codex: LOCAL_CLI_PACKAGES.codex, agy: 'Antigravity CLI (agy)',
 }
 
-export const cliSearchDirectories = (home = homedir()): readonly string[] => [
-  join(home, '.bun', 'bin'), join(home, '.local', 'bin'), join(home, '.claude', 'local'),
-  join(home, '.gemini', 'antigravity', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin',
-]
+export const cliSearchDirectories = (home = homedir(), platform: NodeJS.Platform = process.platform): readonly string[] => {
+  const directories = [
+    join(home, '.bun', 'bin'), join(home, '.local', 'bin'), join(home, '.claude', 'local'),
+    join(home, '.gemini', 'antigravity', 'bin'),
+  ]
+  return platform === 'win32' ? directories : [...directories, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin']
+}
 
-const executable = (path: string): Promise<boolean> => access(path, constants.X_OK).then(() => true, () => false)
+const pathDelimiter = (platform: NodeJS.Platform): string => platform === 'win32' ? ';' : ':'
 
-async function resolveBunBinary(env: NodeJS.ProcessEnv, home = homedir()): Promise<string> {
-  const configured = bunBinaryOf(env)
-  if (configured !== 'bun' && await executable(configured)) return configured
-  for (const dir of [...(env.PATH ?? '').split(':').filter(Boolean), ...cliSearchDirectories(home)]) {
-    const candidate = join(dir, 'bun')
-    if (await executable(candidate)) return candidate
+function pathEnvironmentEntry(env: Readonly<Record<string, string | undefined>>, platform: NodeJS.Platform): readonly [string, string | undefined] {
+  const key = platform === 'win32' ? Object.keys(env).find(name => name.toLowerCase() === 'path') ?? 'PATH' : 'PATH'
+  return [key, env[key]]
+}
+
+const homeDirectory = (env: Readonly<Record<string, string | undefined>>, platform: NodeJS.Platform): string =>
+  platform === 'win32' ? env.USERPROFILE?.trim() || env.HOME?.trim() || homedir() : homedir()
+
+const executable = async (path: string, platform: NodeJS.Platform): Promise<boolean> => {
+  try {
+    if (!(await stat(path)).isFile()) return false
+    if (platform !== 'win32') await access(path, constants.X_OK)
+    return true
+  } catch { return false }
+}
+
+export async function findLocalCliBinary(
+  name: LocalCliName | 'bun', env: Readonly<Record<string, string | undefined>>, home: string,
+  platform: NodeJS.Platform = process.platform,
+): Promise<string | undefined> {
+  const [, path] = pathEnvironmentEntry(env, platform)
+  const dirs = [...(path ?? '').split(pathDelimiter(platform)).filter(Boolean), ...cliSearchDirectories(home, platform)]
+  const names = platform === 'win32' ? name === 'bun' ? ['bun.exe'] : [`${name}.exe`, `${name}.cmd`, `${name}.bat`] : [name]
+  for (const dir of dirs) {
+    for (const candidate of names) {
+      const path = join(dir, candidate)
+      if (await executable(path, platform)) return path
+    }
   }
-  return configured
+  return undefined
+}
+
+async function resolveBunBinary(env: NodeJS.ProcessEnv, home?: string, platform: NodeJS.Platform = process.platform): Promise<string> {
+  const configured = bunBinaryOf(env)
+  if (configured !== 'bun' && await executable(configured, platform)) return configured
+  return await findLocalCliBinary('bun', env, home ?? homeDirectory(env, platform), platform) ?? configured
 }
 
 function runSubprocess(binary: string, args: readonly string[], env: NodeJS.ProcessEnv, timeoutMs = 300_000): Promise<{ readonly code: number; readonly stderr: string }> {
   return new Promise(resolve => {
     let stderr = '', settled = false
-    const child = spawn(binary, [...args], { env, stdio: ['ignore', 'ignore', 'pipe'] })
+    const child = spawn(binary, [...args], { env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
     const finish = (code: number, fallback?: string) => {
       if (settled) return
       settled = true; clearTimeout(timer)
@@ -55,12 +86,11 @@ function runSubprocess(binary: string, args: readonly string[], env: NodeJS.Proc
   })
 }
 
-export async function probeLocalProviderClis(environment: NodeJS.ProcessEnv = process.env, home = homedir()): Promise<LocalProviderCliStatus> {
-  const dirs = [...(environment.PATH ?? '').split(':').filter(Boolean), ...cliSearchDirectories(home)]
-  const found = async (name: LocalCliName): Promise<boolean> => {
-    for (const dir of dirs) if (await executable(join(dir, name))) return true
-    return false
-  }
+export async function probeLocalProviderClis(
+  environment: NodeJS.ProcessEnv = process.env, home?: string, platform: NodeJS.Platform = process.platform,
+): Promise<LocalProviderCliStatus> {
+  const searchHome = home ?? homeDirectory(environment, platform)
+  const found = async (name: LocalCliName): Promise<boolean> => await findLocalCliBinary(name, environment, searchHome, platform) !== undefined
   const [claude, codex, agy] = await Promise.all([found('claude'), found('codex'), found('agy')])
   return { claude, codex, agy }
 }
@@ -100,7 +130,10 @@ export async function installLocalAgyCli(options: Omit<LocalProviderSetupOptions
 }
 
 async function defaultInstall(name: LocalCliName): Promise<void> {
-  const env: NodeJS.ProcessEnv = { ...process.env, PATH: [...cliSearchDirectories(), process.env.PATH ?? ''].join(':') }
+  const [pathKey, path] = pathEnvironmentEntry(process.env, process.platform)
+  const env: NodeJS.ProcessEnv = {
+    ...process.env, [pathKey]: [...cliSearchDirectories(homeDirectory(process.env, process.platform), process.platform), path ?? ''].join(pathDelimiter(process.platform)),
+  }
   if (name === 'agy') { await defaultInstallAgy(env); return }
   const res = await runSubprocess(await resolveBunBinary(env), ['add', '--global', LOCAL_CLI_PACKAGES[name]], env)
   if (res.code !== 0) throw new Error(res.stderr || `install exited ${res.code}`)

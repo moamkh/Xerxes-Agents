@@ -8,7 +8,7 @@ import type { MachineView, WorkspaceView } from '../../client/hubTypes.js'
 import { GLYPH } from '../domain/nocturne.js'
 import { fuzzyRank } from '../lib/fuzzy.js'
 import { isAcceptKey } from '../lib/keyHints.js'
-import { isPageDownKey, isPageUpKey } from '../lib/pageKeys.js'
+import { isPageDownKey, isPageUpKey, SHIFT_TAB_KEY_LABEL } from '../lib/pageKeys.js'
 import { compactPreview } from '../lib/text.js'
 import { detectLocalMachineId, loadSuperagentConfig, loadSuperagentModelOptions, saveSuperagentConfig, setSuperagentNotice, type SuperagentPickerMode } from '../superagent/superagentSession.js'
 import type { Theme } from '../theme.js'
@@ -210,7 +210,7 @@ export function SuperagentModelPicker(props: SuperagentModelPickerProps) {
   const hiddenMachines = Math.max(0, sortedMachines.length - visibleMachines.length)
   const profileWin = windowItems(profiles, profileIdx, MAX_VISIBLE_ROWS), modelWin = windowItems(filteredModels, modelIdx, MAX_VISIBLE_ROWS)
   const hints: KeyboardHint[] = [
-    ...(sortedMachines.length > 1 ? [{ key: 'Tab/⇧Tab', label: 'machine' }] : []),
+    ...(sortedMachines.length > 1 ? [{ key: `Tab/${SHIFT_TAB_KEY_LABEL}`, label: 'machine' }] : []),
     { key: '←/→', label: 'pane' }, { key: '↑/↓', label: 'navigate' },
     { key: 'Enter', label: saving ? 'saving…' : focusCol === 'profile' ? 'models' : 'save' },
     ...(config.config && onSwitchMode ? [{ key: 'Ctrl+E', label: 'effort' }] : []),

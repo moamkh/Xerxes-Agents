@@ -18,6 +18,7 @@ export interface MemoryToolContextResolverOptions {
 }
 
 export interface MemoryToolContextResolver {
+  readonly close?: () => void
   readonly prune: (sessionId: string) => void
   readonly resolve: (context: ToolExecutionContext) => MemoryToolContext
 }
@@ -53,6 +54,11 @@ export function createMemoryToolContextResolver(options: MemoryToolContextResolv
   }
 
   return {
+    close() {
+      for (const project of projects.values()) project.sqlite.close()
+      projects.clear()
+      sessions.clear()
+    },
     prune(sessionId) {
       const prefix = `${sessionId}:`
       for (const key of sessions.keys()) if (key.startsWith(prefix)) sessions.delete(key)

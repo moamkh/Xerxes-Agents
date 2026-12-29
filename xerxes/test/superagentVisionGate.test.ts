@@ -30,7 +30,7 @@ import { sseResponse } from './support/mockProvider.js'
 import { waitUntil, withTempDir } from './support/tempWorkspace.js'
 
 const installed = () => { try { return Boolean(mediaExecutable('ffmpeg') && mediaExecutable('ffprobe')) } catch { return false } }
-const mediaTest = test.skipIf(!installed() || !['darwin', 'linux'].includes(process.platform))
+const mediaTest = test.skipIf(!installed())
 afterEach(() => clearReportedCapabilities())
 
 const VISION = 'gpt-6.3-astra', TEXT_ONLY = 'gpt-6.3-astra-text'
@@ -69,7 +69,7 @@ function splitPng(width = 64, height = 32): Buffer {
 
 async function decodedPixel(dataUrl: string, width: number, x: number, y: number): Promise<number[]> {
   const proc = Bun.spawn([mediaExecutable('ffmpeg'), '-v', 'error', '-nostdin', '-i', 'pipe:0', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'],
-    { stdin: Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64'), stdout: 'pipe', stderr: 'ignore' })
+    { stdin: Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64'), stdout: 'pipe', stderr: 'ignore', windowsHide: true })
   const raw = Buffer.from(await new Response(proc.stdout).arrayBuffer())
   if (await proc.exited !== 0) throw new Error('ffmpeg decode failed')
   const at = (y * width + x) * 3

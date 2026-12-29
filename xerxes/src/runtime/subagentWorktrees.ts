@@ -64,7 +64,7 @@ export function nativeSubagentWorktrees(repository: string, options: { setupConf
 
   const git = async (args: readonly string[], directory = cwd, environment: Record<string, string> = {}, raw = false, signal?: AbortSignal): Promise<string> => {
     signal?.throwIfAborted()
-    const proc = Bun.spawn(['git', ...GIT_NO_HOOKS_ARGS, ...args], { cwd: directory, env: { ...gitEnv, ...environment }, stdout: 'pipe', stderr: 'pipe', signal: withDeadline(signal) })
+    const proc = Bun.spawn(['git', ...GIT_NO_HOOKS_ARGS, ...args], { cwd: directory, env: { ...gitEnv, ...environment }, stdout: 'pipe', stderr: 'pipe', signal: withDeadline(signal), windowsHide: true })
     let result: [number, string, string]
     try { result = await Promise.all([proc.exited, collectBounded(proc.stdout), collectBounded(proc.stderr)]) }
     catch (error) { proc.kill(); await proc.exited; throw error }
@@ -92,7 +92,7 @@ export function nativeSubagentWorktrees(repository: string, options: { setupConf
     const record = await Bun.file(manifest).json() as Partial<Ownership>
     if (record.id !== id || record.path !== tree.path || record.branch !== tree.branch || typeof record.taskId !== 'string' || typeof record.base !== 'string' || !SHA_RE.test(record.base)) throw new Error('Invalid agent worktree ownership record')
     if (record.snapshotTree !== undefined && (typeof record.snapshotTree !== 'string' || !SHA_RE.test(record.snapshotTree))) throw new Error('Invalid captured workspace tree')
-    if (await realpath(tree.path) !== tree.path || await git(['rev-parse', '--show-toplevel'], tree.path) !== tree.path || await git(['branch', '--show-current'], tree.path) !== tree.branch) throw new Error('Agent worktree identity changed; preserve it for review')
+    if (await realpath(tree.path) !== tree.path || resolve(await git(['rev-parse', '--show-toplevel'], tree.path)) !== tree.path || await git(['branch', '--show-current'], tree.path) !== tree.branch) throw new Error('Agent worktree identity changed; preserve it for review')
     return { record: record as Ownership, manifest }
   }
 
@@ -186,9 +186,9 @@ export function nativeSubagentWorktrees(repository: string, options: { setupConf
           git: allocateGit, directory: await allocateGit(['rev-parse', '--show-toplevel']), indexDirectory: root, base,
           importObjects: async (directory, tree, destination) => {
             const deadline = withDeadline(request.signal)
-            const pack = Bun.spawn(['git', ...GIT_NO_HOOKS_ARGS, 'pack-objects', '--stdout', '--revs'], { cwd: directory, env: gitEnv, stdin: new Blob([tree + '\n']), stdout: 'pipe', stderr: 'pipe', signal: deadline })
+            const pack = Bun.spawn(['git', ...GIT_NO_HOOKS_ARGS, 'pack-objects', '--stdout', '--revs'], { cwd: directory, env: gitEnv, stdin: new Blob([tree + '\n']), stdout: 'pipe', stderr: 'pipe', signal: deadline, windowsHide: true })
             try {
-              const unpack = Bun.spawn(['git', ...GIT_NO_HOOKS_ARGS, 'index-pack', '--stdin'], { cwd: destination, env: gitEnv, stdin: pack.stdout, stdout: 'ignore', stderr: 'pipe', signal: deadline })
+              const unpack = Bun.spawn(['git', ...GIT_NO_HOOKS_ARGS, 'index-pack', '--stdin'], { cwd: destination, env: gitEnv, stdin: pack.stdout, stdout: 'ignore', stderr: 'pipe', signal: deadline, windowsHide: true })
               try {
                 const [packed, unpacked] = await Promise.all([pack.exited, unpack.exited, new Response(pack.stderr).text(), new Response(unpack.stderr).text()])
                 if (packed !== 0 || unpacked !== 0) throw new Error('Could not transfer captured nested repository objects; retry workspace creation')

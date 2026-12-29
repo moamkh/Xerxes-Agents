@@ -22,10 +22,13 @@ export function openCommand(platformId: string): { command: string; args: readon
 
 export function openExternalUrl(rawUrl: string, dependencies: OpenDependencies = {}): boolean {
   const url = parseSafeUrl(rawUrl)
-  const command = url ? openCommand(dependencies.platform?.() ?? platform()) : null
+  const platformId = url ? (dependencies.platform?.() ?? platform()) : undefined
+  const command = platformId ? openCommand(platformId) : null
   if (!url || !command) return false
   try {
-    const child = (dependencies.spawn ?? spawn)(command.command, [...command.args, url.toString()], { detached: true, stdio: 'ignore' } satisfies SpawnOptions)
+    const child = (dependencies.spawn ?? spawn)(command.command, [...command.args, url.toString()], {
+      detached: true, stdio: 'ignore', ...(platformId === 'win32' ? { windowsHide: true } : {}),
+    } satisfies SpawnOptions)
     child.once('error', () => {})
     child.unref()
     return true

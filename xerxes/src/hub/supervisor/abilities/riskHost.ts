@@ -120,7 +120,7 @@ export async function executeSafeGitPush(request: Pick<GitPushRequest, 'workspac
   const env: Record<string, string> = {}
   for (const k of SCRUBBED_ENV) { const v = process.env[k]; if (typeof v === 'string' && v.length > 0) env[k] = v }
   env.PATH ??= '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin'; env.GIT_TERMINAL_PROMPT = '0'; env.LC_ALL = 'C'
-  const child = Bun.spawn(['git', '-c', 'core.hooksPath=/dev/null', 'push', request.remote, `HEAD:refs/heads/${request.branch}`], { cwd: canonicalRoot, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', env })
+  const child = Bun.spawn(['git', '-c', 'core.hooksPath=/dev/null', 'push', request.remote, `HEAD:refs/heads/${request.branch}`], { cwd: canonicalRoot, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', env, windowsHide: true })
   const kill = () => { try { child.kill('SIGKILL') } catch { /* ignore */ } }
   bounded.addEventListener('abort', kill, { once: true })
   if (bounded.aborted) kill()

@@ -1179,16 +1179,23 @@ describe('Disconnect & SSH survival for external ACP (agy) and leased turns', ()
     })
   }, 15_000)
 
-  test.skipIf(process.platform === 'win32')('real daemon subprocess ignores POSIX SIGHUP and continues serving RPCs', async () => {
+  test(process.platform === 'win32' ? 'real daemon survives a Windows pipe disconnect and serves a new client' : 'real daemon subprocess ignores POSIX SIGHUP and continues serving RPCs', async () => {
     await withHomeTempDir('xrx-daemon-sighup-', async root => {
-      const socketPath = join(root, 'daemon.sock')
+      const socketPath = process.platform === 'win32' ? String.raw`\\.\pipe\xerxes-global-` + crypto.randomUUID().replaceAll('-', '').slice(0, 16) : join(root, 'daemon.sock')
       const child = Bun.spawn(
         [process.execPath, join(import.meta.dir, '..', 'src', 'cli.ts'), 'daemon', '--project-dir', root, '--socket', socketPath, '--pid-file', join(root, 'daemon.pid')],
-        { cwd: root, env: { ...process.env, XERXES_HOME: join(root, 'xerxes-home') }, stdin: 'ignore', stdout: 'ignore', stderr: 'pipe' },
+        { cwd: root, windowsHide: true, env: { ...process.env, XERXES_HOME: join(root, 'xerxes-home') }, stdin: 'ignore', stdout: 'ignore', stderr: 'pipe' },
       )
       let client: SocketDaemonClient | undefined
       try {
-        await waitUntil(async () => { try { client = await SocketDaemonClient.connect(socketPath); return true } catch { return false } }, 5_000, 20, 'daemon socket')
+        const output = new Response(child.stderr).text()
+        await waitUntil(async () => {
+          if (child.exitCode !== null) throw new Error('test daemon exited ' + child.exitCode + ' ' + (await output).slice(-600))
+          try { client = await SocketDaemonClient.connect(socketPath); return true } catch { return false }
+        }, 8_000, 40, 'daemon socket').catch(async error => {
+          child.kill()
+          throw new Error(String(error) + ' ' + (await output).slice(-600))
+        })
         expect(client).toBeDefined()
         const before = await client!.call('runtime.status', {})
         expect(before.ok).toBe(true)
@@ -1196,7 +1203,7 @@ describe('Disconnect & SSH survival for external ACP (agy) and leased turns', ()
         client!.close()
         client = undefined
 
-        process.kill(child.pid, 'SIGHUP')
+        if (process.platform !== 'win32') process.kill(child.pid, 'SIGHUP')
         await Bun.sleep(100)
 
         client = await SocketDaemonClient.connect(socketPath)

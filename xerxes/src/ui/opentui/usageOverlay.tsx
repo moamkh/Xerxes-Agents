@@ -15,7 +15,7 @@ import { compactObj, isPlainObject } from '../../client/wireSchema.js'
 import { useOptionalGateway } from '../app/gatewayContext.js'
 import { patchOverlayState } from '../app/overlayStore.js'
 import { patchUiState } from '../app/uiStore.js'
-import { isPageDownKey, isPageUpKey } from '../lib/pageKeys.js'
+import { isPageDownKey, isPageUpKey, PAGE_KEY_LABEL } from '../lib/pageKeys.js'
 import { stringWidth } from '../lib/terminalRuntime.opentui.js'
 import type { Theme } from '../theme.js'
 import { FullScreenCanvasShell, truncateEnd, type KeyboardHint } from './dialogChrome.js'
@@ -289,7 +289,7 @@ export function UsageOverlay({ t, initialRefresh = false }: { t: Theme; initialR
   const scrollProps = { contentOptions: { flexDirection: 'column' as const }, scrollAcceleration: scrollAccel, style: { flexGrow: 1, flexShrink: 1, minHeight: 0 }, verticalScrollbarOptions: { visible: false } }
   const keyboardHints: KeyboardHint[] = [
     ...(wide ? [{ key: 'Tab', label: 'switch pane' }] : []),
-    { key: '⌃b/⌃f', label: 'page' }, { key: 'R', label: 'refresh plans' }, { key: '↑↓', label: 'scroll' }, { key: 'Esc', label: 'close' },
+    { key: PAGE_KEY_LABEL, label: 'page' }, { key: 'R', label: 'refresh plans' }, { key: '↑↓', label: 'scroll' }, { key: 'Esc', label: 'close' },
   ]
   const renderSummary = (w: number) => report ? (
     <>

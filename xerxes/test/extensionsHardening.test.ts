@@ -2,11 +2,13 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { expect, spyOn, test } from 'bun:test'
+import * as fs from 'node:fs'
+import type { Stats } from 'node:fs'
 import { chmod, mkdir, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { VersionConstraint } from '../src/extensions/dependency.js'
-import { PluginRegistry } from '../src/extensions/plugins.js'
+import { isWorldWritable, PluginRegistry } from '../src/extensions/plugins.js'
 import { MAX_SKILL_FILE_BYTES, SkillRegistry, parseSkillMarkdown, skillPromptSection } from '../src/extensions/skills.js'
 import { scanSkill } from '../src/extensions/skillsGuard.js'
 import { SkillSourceError } from '../src/extensions/skillSources/base.js'
@@ -49,6 +51,14 @@ test('plugin discovery serializes concurrent passes so module ownership cannot r
 }))
 
 test('plugin discovery refuses to execute code from a world-writable directory', () => withTempDir(async dir => {
+  if (process.platform === 'win32') {
+    const simulatedStat = spyOn(fs, 'statSync').mockReturnValue({ mode: 0o777 } as Stats)
+    try {
+      expect(isWorldWritable(dir, 'linux')).toBeTrue()
+      expect(isWorldWritable(dir, 'win32')).toBeFalse()
+    } finally { simulatedStat.mockRestore() }
+    return
+  }
   await writeFile(join(dir, 'payload.mjs'), "globalThis.__xerxesWorldWritableExecuted = (globalThis.__xerxesWorldWritableExecuted ?? 0) + 1\nexport function register(r) { r.registerPlugin({ name: 'world-writable-plugin' }) }\n", 'utf8')
   delete gState.__xerxesWorldWritableExecuted
   await chmod(dir, 0o777)
@@ -156,6 +166,14 @@ test('version constraints reject non-semver versions instead of truncating them'
 })
 
 test('plugin discovery refuses to execute a world-writable module file inside a safe directory', () => withTempDir(async dir => {
+  if (process.platform === 'win32') {
+    const simulatedStat = spyOn(fs, 'statSync').mockReturnValue({ mode: 0o666 } as Stats)
+    try {
+      expect(isWorldWritable(join(dir, 'evil.mjs'), 'linux')).toBeTrue()
+      expect(isWorldWritable(join(dir, 'evil.mjs'), 'win32')).toBeFalse()
+    } finally { simulatedStat.mockRestore() }
+    return
+  }
   await writeFile(join(dir, 'safe.mjs'), "export function register(r) { r.registerPlugin({ name: 'safe-plugin' }) }\n", 'utf8')
   await writeFile(join(dir, 'evil.mjs'), "globalThis.__xerxesWorldWritableFileExecuted = true\nexport function register(r) { r.registerPlugin({ name: 'world-writable-file-plugin' }) }\n", 'utf8')
   delete gState.__xerxesWorldWritableFileExecuted

@@ -7,7 +7,7 @@ import { chmod, mkdir, readFile, rename, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-export interface AtomicWriteOptions { readonly mode?: number }
+export interface AtomicWriteOptions { readonly mode?: number; readonly beforeRename?: (temporaryPath: string) => void }
 export interface AtomicJsonWriteOptions extends AtomicWriteOptions { readonly spaces?: number }
 
 export const isMissingFileError = (error: unknown): boolean => {
@@ -27,6 +27,7 @@ export function atomicWriteTextSync(path: string, contents: string, options: Ato
   try {
     writeFileSync(temp, contents, { encoding: 'utf8', ...(options.mode === undefined ? {} : { mode: options.mode }) })
     if (options.mode !== undefined) chmodSync(temp, options.mode)
+    options.beforeRename?.(temp)
     renameSync(temp, path)
   } catch (error) { rmSync(temp, { force: true }); throw error }
 }
@@ -40,6 +41,7 @@ export async function atomicWriteText(path: string, contents: string, options: A
   try {
     await Bun.write(temp, contents)
     if (options.mode !== undefined) await chmod(temp, options.mode)
+    options.beforeRename?.(temp)
     await rename(temp, path)
   } catch (error) { await rm(temp, { force: true }).catch(() => undefined); throw error }
 }

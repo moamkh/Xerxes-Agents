@@ -3,7 +3,8 @@
 
 /** Shared types and injected ports for the xerxes-bench SWE scaffold. */
 
-import { spawn } from 'node:child_process'
+import { join as joinWindowsPath } from 'node:path'
+import { spawn, spawnSync } from 'node:child_process'
 
 export interface TokenUsage {
   /** Uncached prompt tokens (OpenAI `prompt_tokens` minus cached; Anthropic `input_tokens`). */
@@ -68,6 +69,12 @@ export interface CommandResult {
   readonly wallMs: number
 }
 
+/** HOME and TMPDIR alone leave Windows child processes on the account profile. */
+export function benchHomeEnv(home: string): Record<string, string> {
+  if (process.platform !== 'win32') return { HOME: home, TMPDIR: process.env.TMPDIR ?? '/tmp' }
+  return { HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, TEMP: home, TMP: home, TMPDIR: home }
+}
+
 /** Injected process port so every test stays offline and deterministic. */
 export type CommandRunner = (spec: CommandSpec) => Promise<CommandResult>
 
@@ -86,8 +93,8 @@ export function capText(text: string, maxBytes = ARTIFACT_MAX_BYTES): string {
 export const PIPE_GRACE_MS = 2_000
 
 /**
- * Default runner: argv only (no shell). The child leads its own process group, so a timeout
- * SIGKILLs the whole group (harness plus anything it spawned), and the group is also killed when
+ * Default runner: argv only (no shell). On Unix the child leads its own process group and timeouts
+ * SIGKILL the whole group; on Windows taskkill terminates the child tree. Cleanup also runs when
  * the run finishes. Pipe reads are bounded: if an orphan still holds stdout/stderr open
  * PIPE_GRACE_MS after the child exits, the output read so far is returned and the group is killed.
  */
@@ -102,9 +109,16 @@ export const bunCommandRunner: CommandRunner = spec => new Promise(resolveRun =>
     env: spec.env === undefined ? { ...process.env } : { ...spec.env },
     detached: true,
     stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
   })
   const killGroup = (): void => {
     if (child.pid === undefined) return
+    if (process.platform === 'win32') {
+      if (child.exitCode !== null || child.signalCode !== null) return
+      const result = spawnSync(joinWindowsPath(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+      if (result.error || result.status !== 0) child.kill('SIGKILL')
+      return
+    }
     try { process.kill(-child.pid, 'SIGKILL') }
     catch (error) { if (!(isRecord(error) && (error.code === 'ESRCH' || error.code === 'EPERM'))) throw error }
   }

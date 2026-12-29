@@ -28,14 +28,18 @@ async function execJson(registry: ToolRegistry, name: string, args: JsonObject):
 }
 
 test('PTY manager preserves interactive stdin, shell expressions, and asynchronous polling', async () => {
-  const shell = Bun.which('sh') ?? '/bin/sh'
+  const windows = process.platform === 'win32'
+  const shell = windows ? (Bun.which('powershell.exe') ?? 'powershell.exe') : (Bun.which('sh') ?? '/bin/sh')
   const manager = new PtySessionManager()
-  const interactive = await manager.createSession('printf \'ready\\n\'; IFS= read line; printf \'echo:%s\\n\' "$line"', {
-    shell, login: false, yieldTimeMs: 400, maxOutputChars: 4_000,
+  const interactiveCommand = windows
+    ? '[Console]::WriteLine(\'ready\'); $line = [Console]::ReadLine(); [Console]::WriteLine("echo:$line")'
+    : 'printf \'ready\\n\'; IFS= read line; printf \'echo:%s\\n\' "$line"'
+  const interactive = await manager.createSession(interactiveCommand, {
+    shell, login: false, yieldTimeMs: windows ? 2400 : 400, maxOutputChars: 4_000,
   })
   try {
     expect(interactive.stdout).toContain('ready')
-    const echoed = await manager.write(interactive.sessionId, { chars: 'hello\n', closeStdin: true, yieldTimeMs: 400, maxOutputChars: 4_000 })
+    const echoed = await manager.write(interactive.sessionId, { chars: windows ? 'hello\r' : 'hello\n', closeStdin: true, yieldTimeMs: windows ? 2400 : 400, maxOutputChars: 4_000 })
     expect(echoed.stdout).toContain('echo:hello')
   } finally {
     if (manager.listSessions().some(s => s.sessionId === interactive.sessionId)) await manager.close(interactive.sessionId)
@@ -44,10 +48,10 @@ test('PTY manager preserves interactive stdin, shell expressions, and asynchrono
   await withTempDir(async directory => {
     try {
       const physical = await realpath(directory)
-      const created = await manager.createSession(
-        'mkdir -p tmp-files && { printf \'ready\\n\'; printf \'Project: \'; pwd; } > tmp-files/AGENT_NOTES.md && cat tmp-files/AGENT_NOTES.md',
-        { shell, login: false, workdir: directory, yieldTimeMs: 600, maxOutputChars: 4_000 },
-      )
+      const command = windows
+        ? "New-Item -ItemType Directory -Force -Path 'tmp-files' | Out-Null; [IO.File]::WriteAllLines('tmp-files/AGENT_NOTES.md', @('ready', ('Project: ' + (Get-Location).Path))); [Console]::Write([IO.File]::ReadAllText('tmp-files/AGENT_NOTES.md'))"
+        : 'mkdir -p tmp-files && { printf \'ready\\n\'; printf \'Project: \'; pwd; } > tmp-files/AGENT_NOTES.md && cat tmp-files/AGENT_NOTES.md'
+      const created = await manager.createSession(command, { shell, login: false, workdir: directory, yieldTimeMs: windows ? 2400 : 600, maxOutputChars: 4_000 })
       expect(created.exitCode).toBe(0)
       expect(created.stdout).toContain('ready')
       expect(created.stdout).toContain('Project: ' + physical)
@@ -58,7 +62,7 @@ test('PTY manager preserves interactive stdin, shell expressions, and asynchrono
     }
   }, 'xerxes-operator-pty-')
 
-  const delayed = await manager.createSession("printf 'start\\n'; sleep 0.12; printf 'done\\n'", {
+  const delayed = await manager.createSession(windows ? "[Console]::WriteLine('start'); Start-Sleep -Milliseconds 120; [Console]::WriteLine('done')" : "printf 'start\\n'; sleep 0.12; printf 'done\\n'", {
     shell, login: false, yieldTimeMs: 10, maxOutputChars: 4_000,
   })
   try {
@@ -67,7 +71,7 @@ test('PTY manager preserves interactive stdin, shell expressions, and asynchrono
     let polled = delayed
     let stdout = delayed.stdout
     for (let i = 0; i < 3 && polled.running && !stdout.includes('done'); i += 1) {
-      polled = await manager.write(delayed.sessionId, { yieldTimeMs: 400, maxOutputChars: 4_000 })
+      polled = await manager.write(delayed.sessionId, { yieldTimeMs: windows ? 2400 : 400, maxOutputChars: 4_000 })
       stdout += polled.stdout
     }
     expect(stdout).toContain('done')
@@ -223,7 +227,10 @@ test('terminal operator tools keep a session visible through polling, interrupti
   const registry = new ToolRegistry()
   state.registerTools(registry)
   try {
-    const started = await execJson(registry, 'exec_command', { cmd: "printf 'ready\\n'; sleep 1", yield_time_ms: 10 })
+    const cmd = process.platform === 'win32'
+      ? 'powershell.exe -NoLogo -NoProfile -Command "[Console]::WriteLine(\'ready\'); Start-Sleep -Seconds 1"'
+      : "printf 'ready\\n'; sleep 1"
+    const started = await execJson(registry, 'exec_command', { cmd, yield_time_ms: 10 })
     const sessionId = started.session_id
     expect(typeof sessionId).toBe('string')
     if (typeof sessionId !== 'string') throw new Error('exec_command did not return a session id')

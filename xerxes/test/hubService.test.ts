@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { expectPrivate, makeFixtureReadable } from './support/privatePaths.js'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { generateKeyPairSync } from 'node:crypto'
 import { chmod, stat } from 'node:fs/promises'
@@ -136,7 +137,7 @@ describe('hub run wiring', () => {
     const listening = await until(() => lines.map(l => JSON.parse(l) as Record<string, unknown>).find(r => r.event === 'hub.listening'), 10_000)
     expect(typeof listening.port).toBe('number'); expect(listening.hostname).toBe('127.0.0.1'); expect(listening.identity).toBe('configured'); expect(listening.fail_closed).toBe(false)
     expect(((await (await fetch(`http://127.0.0.1:${String(listening.port)}/healthz`)).json()) as Record<string, unknown>).live).toBe(true)
-    expect((await getHubStatus({ paths }))?.listeners.http).toBe(true); expect((await stat(join(paths.stateDir, HUB_KEY_FILENAME))).mode & 0o777).toBe(0o600)
+    expect((await getHubStatus({ paths }))?.listeners.http).toBe(true); expectPrivate(join(paths.stateDir, HUB_KEY_FILENAME))
     expect(await stopHub({ paths })).toEqual({ stopped: true }); expect(await running).toBe(0); expect(errors).toEqual([expect.stringContaining('xerxes hub owner init')])
   })
 })
@@ -145,11 +146,11 @@ describe('Hub signer', () => {
   const claims = (hubId: string): HubAuthClaims => ({ hub_id: hubId, principal_id: 'alice', principal_kind: 'user', display_name: 'Alice', workspace_id: 'w1', method: 'turn.submit', params_hash: 'h', request_id: 'r', nonce: 'n', issued_at: Date.now(), expires_at: Date.now() + 60_000, scopes: ['session.submit'] })
   test('creates the key privately once, reloads the same identity, and refuses a group-readable key', async () => {
     const paths = hubPaths({ XERXES_HOME: await tempDir('xh-key-') }), first = await loadOrCreateHubSigner({ paths }), keyPath = join(paths.stateDir, HUB_KEY_FILENAME)
-    expect((await stat(keyPath)).mode & 0o777).toBe(0o600); expect(first.publicKeyPem).toContain('PUBLIC KEY'); expect(JSON.stringify(first)).not.toContain('PRIVATE')
+    expectPrivate(keyPath); expect(first.publicKeyPem).toContain('PUBLIC KEY'); expect(JSON.stringify(first)).not.toContain('PRIVATE')
     const second = await loadOrCreateHubSigner({ paths }); expect(second.hubId).toBe(first.hubId); expect(second.fingerprint).toBe(first.fingerprint); expect(first.fingerprint).toMatch(/^[0-9a-f]{64}$/)
     expect(verifyHubAuth(first.sign(claims(first.hubId)), { publicKey: first.publicKeyPem, method: 'turn.submit', params: {} })).toMatchObject({ ok: false, reason: 'params_mismatch' })
     expect(() => first.sign(claims('hub-someone-else'))).toThrow(HubSignerError)
-    await chmod(keyPath, 0o644); await expect(loadOrCreateHubSigner({ paths })).rejects.toThrow(HubSignerError)
+    await makeFixtureReadable(keyPath); await expect(loadOrCreateHubSigner({ paths })).rejects.toThrow(HubSignerError)
   })
   test('rejects a non-Ed25519 or malformed key', () => {
     expect(() => createHubSigner('not a key')).toThrow(HubSignerError)

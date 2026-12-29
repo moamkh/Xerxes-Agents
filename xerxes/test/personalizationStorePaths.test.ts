@@ -50,12 +50,14 @@ test('workspace containing custom home denies profile, key, scratch and future c
   expect(await readFile(join(root, profile), 'utf8')).toContain(marker)
 })
 
-test.skipIf(process.platform === 'win32')('symlinks cannot redirect reads or writes into private data', async () => {
-  await symlink(join(root, profile), join(root, 'alias.ts'))
-  await symlink(join(home, 'daemon'), join(root, 'alias-dir'))
-  await expect(toolRead({ file_path: 'alias.ts' }, paths)).rejects.toBeInstanceOf(WorkspacePathError)
+test('links cannot redirect reads or writes into private data', async () => {
+  const alias = process.platform === 'win32' ? 'alias/profile.json' : 'alias.ts'
+  if (process.platform === 'win32') await symlink(join(home, 'personalization'), join(root, 'alias'), 'junction')
+  else await symlink(join(root, profile), join(root, 'alias.ts'))
+  await symlink(join(home, 'daemon'), join(root, 'alias-dir'), process.platform === 'win32' ? 'junction' : undefined)
+  await expect(toolRead({ file_path: alias }, paths)).rejects.toBeInstanceOf(WorkspacePathError)
   await expect(paths.resolve('alias-dir/desktop-personal.key')).rejects.toBeInstanceOf(WorkspacePathError)
-  await expect(paths.recheck(join(root, 'alias.ts'))).rejects.toBeInstanceOf(WorkspacePathError)
+  await expect(paths.recheck(join(root, alias))).rejects.toBeInstanceOf(WorkspacePathError)
   expect(await outlineFile({ file_path: '**/*.ts' }, paths)).not.toContain(marker)
 })
 

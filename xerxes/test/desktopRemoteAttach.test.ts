@@ -5,7 +5,7 @@ import { expect, test } from 'bun:test'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
-import { createServer, type Socket } from 'node:net'
+import { connect, createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -20,16 +20,32 @@ const attached = 'XERXES_REMOTE_ATTACH ' + JSON.stringify(address)
 const ready = 'XERXES_REMOTE_READY ' + JSON.stringify({ ...address, expectedBuildId: 'b'.repeat(16) })
 const signal = () => new AbortController().signal
 const localTunnel: NonNullable<RemoteOpenPorts['spawnTunnel']> = args => {
+  if (process.platform === 'win32') {
+    return spawn(process.execPath, ['-e', 'process.stdin.pipe(process.stdout)'], { windowsHide: true, stdio: 'pipe' })
+  }
   const socketPath = args[args.indexOf('-L') + 1]!.split(':')[0]!
   return spawn(process.execPath, ['-e', `const {createServer}=await import('node:net');createServer(()=>{}).listen(${JSON.stringify(socketPath)});`], { stdio: ['ignore', 'ignore', 'pipe'] })
 }
+const daemonPath = (root: string) => process.platform === 'win32'
+  ? `\\\\.\\pipe\\xd-attach-${createHash('sha256').update(root).digest('hex').slice(0, 16)}`
+  : join(root, 'daemon', `global-${createHash('sha256').update(root).digest('hex').slice(0, 16)}.sock`)
 const program = (home: string, workspace: string, sessions = false) =>
-  `process.env.XERXES_HOME=${JSON.stringify(home)};delete process.env.XERXES_DAEMON_SOCKET;` + remoteAttachProgram(workspace, sessions)
+  `process.env.XERXES_HOME=${JSON.stringify(home)};` + (process.platform === 'win32'
+    ? `process.env.XERXES_DAEMON_SOCKET=${JSON.stringify(daemonPath(home))};`
+    : 'delete process.env.XERXES_DAEMON_SOCKET;') + remoteAttachProgram(workspace, sessions)
+// Exercise a local named pipe on Windows. The real remote is always POSIX.
+const parseProbe = (output: string) => {
+  if (process.platform !== 'win32') return remoteAttachAddress(output)
+  const rows = output.split('\n').filter(line => line.startsWith('XERXES_REMOTE_ATTACH '))
+  expect(rows).toHaveLength(1)
+  expect(() => remoteAttachAddress(output)).toThrow('Invalid remote attach address')
+  return JSON.parse(rows[0]!.slice('XERXES_REMOTE_ATTACH '.length)) as typeof address
+}
 
 async function fixture(exercise: (root: string, path: string, requests: string[], sockets: Set<Socket>) => Promise<void>, reply: boolean | string = true): Promise<void> {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'xd-attach-')))
   await mkdir(join(root, 'daemon'))
-  const path = join(root, 'daemon', `global-${createHash('sha256').update(root).digest('hex').slice(0, 16)}.sock`)
+  const path = daemonPath(root)
   const sockets = new Set<Socket>(), requests: string[] = []
   const server = createServer(socket => {
     sockets.add(socket); socket.on('error', () => {}); socket.on('close', () => sockets.delete(socket))
@@ -56,19 +72,19 @@ async function fixture(exercise: (root: string, path: string, requests: string[]
   }
 }
 
-test.skipIf(process.platform === 'win32')('attach probe resolves XERXES_HOME global socket and reads version without setup', () => fixture(async (root, socketPath, requests) => {
-  expect(remoteAttachAddress(await runCaptured(process.execPath, ['-e', program(root, root)], signal(), 10000))).toEqual({ socketPath, projectDir: root, version: '0.8.1', buildId: 'a'.repeat(16) })
+test('attach probe resolves XERXES_HOME global socket and reads version without setup', () => fixture(async (root, socketPath, requests) => {
+  expect(parseProbe(await runCaptured(process.execPath, ['-e', program(root, root)], signal(), 10000))).toEqual({ socketPath, projectDir: root, version: '0.8.1', buildId: 'a'.repeat(16) })
   expect(requests).toEqual(['runtime.status'])
 }))
 
-test.skipIf(process.platform === 'win32')('attach lister only requests bounded main/global and history-free live sessions', () => fixture(async (root, _s, requests) => {
+test('attach lister only requests bounded main/global and history-free live sessions', () => fixture(async (root, _s, requests) => {
   const output = await runCaptured(process.execPath, ['-e', program(root, root, true)], signal(), 10000)
-  expect(remoteAttachAddress(output)?.projectDir).toBe(root)
+  expect(parseProbe(output)?.projectDir).toBe(root)
   expect(output).toContain('XERXES_REMOTE_SESSIONS ')
   expect(requests).toEqual(['runtime.status', 'session.list', 'session.active_list'])
 }))
 
-test.skipIf(process.platform === 'win32')('attach probe reports MISSING only for an absent daemon', async () => {
+test('attach probe reports MISSING only for an absent daemon', async () => {
   const root = await mkdtemp(join(tmpdir(), 'xd-absent-'))
   try {
     const output = await runCaptured(process.execPath, ['-e', program(root, root)], signal(), 10000)
@@ -77,13 +93,13 @@ test.skipIf(process.platform === 'win32')('attach probe reports MISSING only for
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 
-test.skipIf(process.platform === 'win32')('attach probe canonicalizes a git workspace to its toplevel', () => fixture(async root => {
+test('attach probe canonicalizes a git workspace to its toplevel', () => fixture(async root => {
   await runCaptured('git', ['init', '--quiet', root], signal(), 5000)
   const nested = join(root, 'nested'); await mkdir(nested)
-  expect(remoteAttachAddress(await runCaptured(process.execPath, ['-e', program(root, nested)], signal(), 10000))?.projectDir).toBe(root)
+  expect(parseProbe(await runCaptured(process.execPath, ['-e', program(root, nested)], signal(), 10000))?.projectDir).toBe(root)
 }))
 
-test.skipIf(process.platform === 'win32')('attach protocol failures never report a missing runtime or echo private RPC errors', async () => {
+test('attach protocol failures never report a missing runtime or echo private RPC errors', async () => {
   for (const reply of ['not json\n', 'null\n', '{"id":1,"result":{"ok":false}}\n', '{"id":1,"error":{"message":"private-provider-token"}}\n']) {
     await fixture(async root => { await expect(runCaptured(process.execPath, ['-e', program(root, root)], signal(), 10000)).rejects.toThrow(/Invalid remote read-only response|rejected its read-only probe/) }, reply)
   }
@@ -96,7 +112,7 @@ test('attach address parser rejects control characters, malformed metadata, and 
   expect(remoteAttachAddress('XERXES_REMOTE_ATTACH ' + JSON.stringify({ ...address, buildId: 'bun-runtime-v0.8.1' }))?.buildId).toBe('bun-runtime-v0.8.1')
 })
 
-test.skipIf(process.platform === 'win32')('openRemote attaches and reconnects without bootstrap or background updates; only explicit update installs', async () => {
+test('openRemote attaches and reconnects without bootstrap or background updates; only explicit update installs', async () => {
   const commands: string[][] = []
   const connection = await openRemote(machine, signal(), () => {}, undefined, { run: async (_b, args) => { commands.push(args); return commands.length === 1 ? attached : commands.length === 2 ? 'XERXES_REMOTE_ALIVE' : ready }, spawnTunnel: localTunnel, providerSetup: false })
   let replacement: Awaited<ReturnType<typeof openRemote>> | undefined
@@ -110,7 +126,7 @@ test.skipIf(process.platform === 'win32')('openRemote attaches and reconnects wi
   } finally { await replacement?.close(); await connection.close() }
 })
 
-test.skipIf(process.platform === 'win32')('openRemote bootstraps only after a definitive MISSING response', async () => {
+test('openRemote bootstraps only after a definitive MISSING response', async () => {
   const commands: string[][] = []
   const connection = await openRemote(machine, signal(), () => {}, undefined, { run: async (_b, args) => { commands.push(args); return commands.length === 1 ? 'XERXES_REMOTE_MISSING' : ready }, spawnTunnel: localTunnel, providerSetup: false })
   try { expect(commands).toHaveLength(2); expect(commands[1]!.join(' ')).toContain('XERXES_REMOTE_READY'); expect(connection.expectedBuildId).toBe('b'.repeat(16)) } finally { await connection.close() }
@@ -119,7 +135,7 @@ test.skipIf(process.platform === 'win32')('openRemote bootstraps only after a de
   expect(calls).toBe(1)
 })
 
-test.skipIf(process.platform === 'win32')('openRemote asks for host trust before probing, even when plain SSH could reuse a master', async () => {
+test('openRemote asks for host trust before probing, even when plain SSH could reuse a master', async () => {
   let confirmed = false; const calls: string[][] = []
   const connection = await openRemote(machine, signal(), () => {}, undefined, {
     confirmHostKey: async (target, prompt) => { expect(target).toBe(machine.target); expect(prompt).toContain('SHA256:'); confirmed = true; return true },
@@ -131,13 +147,14 @@ test.skipIf(process.platform === 'win32')('openRemote asks for host trust before
     spawnTunnel: localTunnel, providerSetup: false,
   })
   try {
-    expect(confirmed).toBe(true)
-    for (const flag of ['StrictHostKeyChecking=ask', 'ControlMaster=no', 'none']) expect(calls[0]).toContain(flag)
+    expect(confirmed).toBe(process.platform !== 'win32')
+    for (const flag of [process.platform === 'win32' ? 'StrictHostKeyChecking=yes' : 'StrictHostKeyChecking=ask', 'ControlMaster=no', 'none']) expect(calls[0]).toContain(flag)
     for (const flag of ['StrictHostKeyChecking=yes', 'ControlMaster=no']) expect(calls[1]).toContain(flag)
+    if (process.platform === 'win32') expect(calls[0]).not.toContain('StrictHostKeyChecking=ask')
   } finally { await connection.close() }
 })
 
-test.skipIf(process.platform === 'win32')('openRemote installs missing claude/codex CLIs by default without ever auto-installing agy', async () => {
+test('openRemote installs missing claude/codex CLIs by default without ever auto-installing agy', async () => {
   const commands: string[][] = []; let probes = 0, setupError = ''
   const connection = await openRemote(machine, signal(), () => {}, undefined, {
     run: async (_b, args) => {
@@ -157,13 +174,13 @@ test.skipIf(process.platform === 'win32')('openRemote installs missing claude/co
   } finally { await connection.close() }
 })
 
-test.skipIf(process.platform === 'win32')('reconnect discovers a running global daemon when a previous address disappears, without setup', async () => {
+test('reconnect discovers a running global daemon when a previous address disappears, without setup', async () => {
   let calls = 0
   const connection = await openRemote(machine, signal(), () => {}, { socketPath: '/old/daemon.sock', projectDir: machine.workspacePath }, { run: async () => ++calls === 1 ? 'XERXES_REMOTE_MISSING' : attached, spawnTunnel: localTunnel, providerSetup: false })
   try { expect(calls).toBe(2); expect(connection.expectedBuildId).toBeUndefined() } finally { await connection.close() }
 })
 
-test.skipIf(process.platform === 'win32')('attach cancellation closes an unresponsive fake daemon without bootstrapping', () => fixture(async (root, _p, requests) => {
+test('attach cancellation closes an unresponsive fake daemon without bootstrapping', () => fixture(async (root, _p, requests) => {
   const controller = new AbortController()
   const pending = runCaptured(process.execPath, ['-e', program(root, root)], controller.signal, 10000)
   while (!requests.length) await Bun.sleep(5)
@@ -177,10 +194,25 @@ test('ensureRemoteProviderClis short-circuits in 1 SSH round-trip when claude an
   expect(calls).toBe(1)
 })
 
-test.skipIf(process.platform === 'win32')('openRemote enables SSH compression on the forwarded tunnel', async () => {
+test('openRemote enables SSH compression on the forwarded tunnel', async () => {
   let spawnedArgs: string[] = []
   const connection = await openRemote(machine, signal(), () => {}, undefined, { run: async () => attached, spawnTunnel: args => { spawnedArgs = args; return localTunnel(args) }, providerSetup: false })
-  try { expect(spawnedArgs).toContain('Compression=yes') } finally { await connection.close() }
+  try {
+    if (process.platform === 'win32') {
+      const received = await new Promise<string>((resolve, reject) => {
+        const client = connect(connection.socketPath)
+        client.setTimeout(5000, () => client.destroy(new Error('Tunnel timeout')))
+        client.on('error', reject)
+        client.on('connect', () => client.write('probe'))
+        client.once('data', data => { client.destroy(); resolve(data.toString()) })
+      })
+      expect(received).toBe('probe')
+      expect(spawnedArgs).toContain('StrictHostKeyChecking=yes')
+      expect(spawnedArgs).not.toContain('-L')
+      expect(spawnedArgs.at(-1)).toContain(address.socketPath)
+    }
+    expect(spawnedArgs).toContain('Compression=yes')
+  } finally { await connection.close() }
 })
 
 test('SharedRemoteTunnelPool shares one tunnel across concurrent callers and folders, coalesces reconnects, and closes on last release', async () => {

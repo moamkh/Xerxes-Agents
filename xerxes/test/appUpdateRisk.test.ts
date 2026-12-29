@@ -8,7 +8,7 @@ import { AppUpdateTarget, type AppUpdatePorts } from '../src/update/appUpdateTar
 import type { SwapJournal } from '../src/update/swapTransaction.js'
 import { disposeAll } from './hubHarness.js'
 import { makeWorld } from './hubSupervisorHarness.js'
-import { CANDIDATE, fakeProbe, locations, pair, type FakeBundle } from './support/appUpdateFakes.js'
+import { CANDIDATE, fakeProbe, locations, pair, type FakeBundle } from './appUpdateFixtures.js'
 
 afterEach(disposeAll)
 

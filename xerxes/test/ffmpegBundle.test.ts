@@ -1,8 +1,9 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import { existsSync } from 'node:fs'
+import * as fsp from 'node:fs/promises'
 import { chmod, mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
@@ -69,11 +70,17 @@ test('installing puts both tools beside the packaged CLI as executables and the 
   await Promise.all([mkdir(build, { recursive: true }), mkdir(runtime, { recursive: true })])
   for (const tool of FFMPEG_TOOLS) { await writeFile(join(build, tool), tool); await chmod(join(build, tool), 0o600) }
   const configure = ffmpegConfigureArgs('arm64', 'arm64')
-  await installFfmpeg({ dir: build, arch: 'arm64', configure }, runtime, resources, NOTICE)
+  const originalChmod = fsp.chmod, executableModes: number[] = []
+  const chmodSpy = spyOn(fsp, 'chmod').mockImplementation(async (path, mode) => {
+    executableModes.push(Number(mode))
+    return originalChmod(path, mode)
+  })
+  try { await installFfmpeg({ dir: build, arch: 'arm64', configure }, runtime, resources, NOTICE) } finally { chmodSpy.mockRestore() }
+  expect(executableModes).toEqual(FFMPEG_TOOLS.map(() => 0o755))
   for (const tool of FFMPEG_TOOLS) {
     const path = join(runtime, FFMPEG_RUNTIME_DIR, tool)
     expect(await readFile(path, 'utf8')).toBe(tool)
-    expect((await stat(path)).mode & 0o777).toBe(0o755)
+    if (process.platform !== 'win32') expect((await stat(path)).mode & 0o777).toBe(0o755)
   }
   expect(await readFile(join(resources, FFMPEG_NOTICE), 'utf8')).toBe(await readFile(NOTICE, 'utf8'))
   const version = await readFile(join(resources, FFMPEG_VERSION_FILE), 'utf8')
@@ -114,10 +121,10 @@ test('the bundled runtime looks for FFmpeg beside its own cli.js', () => withTem
 
 const appBuilt = process.platform === 'darwin' && FFMPEG_TOOLS.every(tool => existsSync(join(APP_FFMPEG, tool)))
 
-test.skipIf(!appBuilt)('the built app runs its own ffmpeg and ffprobe without a system install', () => withTempDir(async dir => {
+if (process.platform !== 'win32') test.skipIf(!appBuilt)('the built app runs its own ffmpeg and ffprobe without a system install', () => withTempDir(async dir => {
   const env = { PATH: '/usr/bin:/bin', LC_ALL: 'C' }
   const run = (argv: string[]) => {
-    const out = Bun.spawnSync(argv, { env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
+    const out = Bun.spawnSync(argv, { env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true })
     return { code: out.exitCode, stdout: out.stdout.toString(), stderr: out.stderr.toString() }
   }
   for (const tool of FFMPEG_TOOLS) {
@@ -134,3 +141,27 @@ test.skipIf(!appBuilt)('the built app runs its own ffmpeg and ffprobe without a 
   expect(probe.code, probe.stderr).toBe(0)
   expect(JSON.parse(probe.stdout)).toMatchObject({ streams: [{ codec_name: 'png', width: 160, height: 96 }] })
 }, 'xerxes-ffmpeg-smoke-'))
+
+const windowsInstalled = process.platform === 'win32' && FFMPEG_TOOLS.every(tool => {
+  try { return mediaExecutable(tool).toLowerCase().endsWith(tool + '.exe') } catch { return false }
+})
+
+if (process.platform === 'win32') test.skipIf(!windowsInstalled)('the installed Windows ffmpeg.exe and ffprobe.exe create and inspect real media', () => withTempDir(async dir => {
+  const env = { PATH: process.env.PATH ?? '', LC_ALL: 'C' }
+  const run = (argv: string[]) => {
+    const out = Bun.spawnSync(argv, { env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true })
+    return { code: out.exitCode, stdout: out.stdout.toString(), stderr: out.stderr.toString() }
+  }
+  for (const tool of FFMPEG_TOOLS) {
+    const exe = mediaExecutable(tool)
+    expect(exe.toLowerCase().endsWith(tool + '.exe')).toBe(true)
+    const version = run([exe, '-version'])
+    expect(version.code, version.stderr).toBe(0)
+  }
+  const still = join(dir, 'frame.png')
+  const made = run([mediaExecutable('ffmpeg'), '-v', 'error', '-nostdin', '-f', 'lavfi', '-i', 'testsrc2=size=160x96', '-frames:v', '1', still])
+  expect(made.code, made.stderr).toBe(0)
+  const probe = run([mediaExecutable('ffprobe'), '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,width,height', '-of', 'json', still])
+  expect(probe.code, probe.stderr).toBe(0)
+  expect(JSON.parse(probe.stdout)).toMatchObject({ streams: [{ codec_name: 'png', width: 160, height: 96 }] })
+}, 'xerxes-ffmpeg-windows-smoke-'))

@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { expect, test } from 'bun:test'
+import { join } from 'node:path'
 
 import { GENERATE_IMAGE_DEFINITION, generateImageTool } from '../src/tools/imageGen.js'
 import { WorkspacePathError } from '../src/tools/pathSafety.js'
@@ -34,15 +35,15 @@ test('generate_image saves images inside the workspace and reports usage', () =>
     const saved = res.saved as { bytes: number; media_type: string; path: string }[]
     expect(saved).toHaveLength(1)
     expect(saved[0]).toMatchObject({ media_type: 'image/png', bytes: PNG_BYTES.length })
-    expect(saved[0]?.path.startsWith('images/openai-gpt-image-2-')).toBe(true)
+    expect(saved[0]?.path.startsWith(join('images', 'openai-gpt-image-2-'))).toBe(true)
   }, 'xerxes-image-gen-test-'))
 
 test('generate_image honors explicit output paths and multiple images', () =>
   withTempDir(async root => {
     const res = await generateImageTool({ prompt: 'two variants', output_path: 'assets/cover.png' }, opts(root, () => imageRes('', 2)))
     expect(res.saved).toEqual([
-      { bytes: PNG_BYTES.length, media_type: 'image/png', path: 'assets/cover-1.png' },
-      { bytes: PNG_BYTES.length, media_type: 'image/png', path: 'assets/cover-2.png' },
+      { bytes: PNG_BYTES.length, media_type: 'image/png', path: join('assets', 'cover-1.png') },
+      { bytes: PNG_BYTES.length, media_type: 'image/png', path: join('assets', 'cover-2.png') },
     ])
   }, 'xerxes-image-gen-test-'))
 

@@ -129,10 +129,10 @@ export function LiveVoiceHost({ children, requests }: { children: ReactNode; req
     const failed = (error?: unknown) => {
       retryAfter = Date.now() + 15000
       if (error instanceof HeadsetOnlyError) { if (!disposed) setWakeStatus('Headset only'); return }
-      if (!disposed) setWakeStatus('Mic error'); console.warn('Wake word paused. Check microphone access and on-device English Speech.')
+      if (!disposed) setWakeStatus('Mic error'); console.warn('Wake word paused. Check microphone access and the installed speech recognizer.')
     }
     const listener = listenForWake(capture, async clip => {
-      const words = await voice('wake-recognize', { token, bytes: speechPcm(clip) })
+      const words = await voice('wake-recognize', { token, name: wakeName, bytes: speechPcm(clip) })
       return typeof words === 'string' ? words : ''
     }, heard => {
       const prefs = readVoicePreferences()
@@ -382,7 +382,7 @@ function LiveVoice({ destination, exit, slot, setReady, returnTo }: {
       if (voiceEngine !== 'phonon') console.warn(`Live voice is using the ${voiceEngine} voice. ${voiceReason ?? ''}`.trim())
       setNotice(voiceEngine === 'phonon'
         ? 'Starting local speech… Allow microphone access if prompted.'
-        : `Starting local speech with the ${voiceEngine === 'apple' ? 'Apple' : 'basic fallback'} voice (${voiceReason ?? 'Phonon voice unavailable.'}) Allow microphone access if prompted.`)
+        : `Starting local speech with the ${voiceEngine === 'apple' ? 'Apple' : voiceEngine === 'windows' ? 'Windows' : 'basic fallback'} voice (${voiceReason ?? 'Phonon voice unavailable.'}) Allow microphone access if prompted.`)
       engine = new CallEngine({
         capture: { async open(signal) {
           const stream = await capture.open(signal)

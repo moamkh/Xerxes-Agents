@@ -180,13 +180,18 @@ test('a successful guardedWrite replaces content atomically without stray temp f
 }))
 
 test('guardedWrite preserves permission bits through the atomic rename', () => withFile('run.sh', '#!/bin/sh\necho one\n', ({ ws, path, tracker }) => {
-  chmodSync(path, 0o755); recordCur(tracker, path); gWrite(path, cur => cur.replace('one', 'two'), { tracker })
+  chmodSync(path, 0o755); recordCur(tracker, path)
+  const executableMode = statSync(path).mode
+  gWrite(path, cur => cur.replace('one', 'two'), { tracker })
   expect(readFileSync(path, 'utf8')).toBe('#!/bin/sh\necho two\n')
-  expect(statSync(path).mode & 0o777).toBe(0o755)
+  if (process.platform === 'win32') expect(statSync(path).mode).toBe(executableMode)
+  else expect(statSync(path).mode & 0o777).toBe(0o755)
   expect(readdirSync(ws).filter(n => n !== 'run.sh')).toEqual([])
   const secret = join(ws, 'secret.env'); writeFileSync(secret, 'TOKEN=a\n'); chmodSync(secret, 0o600); recordCur(tracker, secret)
+  const secretMode = statSync(secret).mode
   gWrite(secret, cur => cur.replace('a', 'b'), { tracker })
-  expect(statSync(secret).mode & 0o777).toBe(0o600)
+  if (process.platform === 'win32') expect(statSync(secret).mode).toBe(secretMode)
+  else expect(statSync(secret).mode & 0o777).toBe(0o600)
 }))
 
 test('read state serializes into session metadata without pinning file contents', () => {

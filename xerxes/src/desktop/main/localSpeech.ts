@@ -3,7 +3,7 @@
 
 /** App side of on-device dictation: one helper process shared by every window, ended when idle. */
 
-import { fork } from 'node:child_process'
+import { fork, type ForkOptions } from 'node:child_process'
 
 type Unsent<T> = T extends unknown ? Omit<T, 'id'> : never
 export type SpeechRequest = { readonly id: number } & (
@@ -36,7 +36,8 @@ export function forkSpeech(script: string, execPath = process.execPath): LaunchS
   return (onReply, onExit) => {
     const env: Record<string, string> = { ELECTRON_RUN_AS_NODE: '1' }
     for (const key of HELPER_ENV) { const value = process.env[key]; if (value !== undefined) env[key] = value }
-    const child = fork(script, [], { execPath, execArgv: [], env, serialization: 'advanced', stdio: ['ignore', 'ignore', 'pipe', 'ipc'] })
+    const options: ForkOptions & { windowsHide: boolean } = { execPath, execArgv: [], env, serialization: 'advanced', stdio: ['ignore', 'ignore', 'pipe', 'ipc'], windowsHide: true }
+    const child = fork(script, [], options)
     let detail = '', ended = false
     const exit = (reason: string): void => { if (!ended) { ended = true; onExit(reason) } }
     child.stderr?.setEncoding('utf8').on('data', (chunk: string) => { detail = (detail + chunk).slice(-600) })

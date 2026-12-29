@@ -243,6 +243,7 @@ export class ManagedPlugins {
   }
 
   clearCommands(): void { if (!this.synced) return; for (const n of this.synced.names) this.synced.registry.unregister(n); this.synced = undefined }
+  [Symbol.dispose](): void { this.close() }
   close(): void { for (const item of this.modules) item.runtime?.terminate(); this.project.close() }
 
   private async runCommand(path: string, name: string, args: string, context: SlashPluginContext): Promise<unknown> {

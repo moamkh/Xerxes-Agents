@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 
+import { protectNewWindowsPath } from './windowsPrivate.js'
 import { atomicWriteTextSync } from '../core/atomicFs.js'
 import { isRecord } from '../core/parse.js'
 
@@ -150,7 +151,7 @@ export class ApprovalStore {
       if (!seen.has(key)) { seen.add(key); durable.push(data) }
     }
     mkdirSync(dirname(this.persistencePath), { recursive: true, mode: 0o700 })
-    atomicWriteTextSync(this.persistencePath, `${JSON.stringify(durable, null, 2)}\n`, { mode: 0o600 })
+    atomicWriteTextSync(this.persistencePath, `${JSON.stringify(durable, null, 2)}\n`, { mode: 0o600, beforeRename: protectNewWindowsPath })
   }
 
   private timestamp(): string {

@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { protectNewWindowsPath } from './windowsPrivate.js'
 import { createPublicKey, type KeyObject } from 'node:crypto'
 import { mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
@@ -334,6 +335,7 @@ function parseRecord(value: unknown): HubEnrollmentRecord {
 function writeEnrollmentFile(path: string, hubs: readonly HubEnrollmentRecord[]): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   atomicWriteTextSync(path, `${JSON.stringify({ version: 1, hubs }, null, 2)}\n`, { mode: 0o600 })
+  protectNewWindowsPath(path)
   const key = resolve(path)
   if (writeEpochs.size >= MAX_EPOCH_ENTRIES && !writeEpochs.has(key)) writeEpochs.clear()
   writeEpochs.set(key, (writeEpochs.get(key) ?? 0) + 1)
@@ -347,6 +349,7 @@ function canonicalDirectory(path: string): string {
 function projectEnrolled(enrolled: readonly string[], projectDir: string): boolean {
   const project = canonicalDirectory(projectDir)
   return enrolled.some(dir => {
+    if (dir === '/') return true
     const rel = relative(dir, project)
     return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel) && !rel.startsWith(`..${sep}`))
   })
@@ -360,7 +363,7 @@ export function enrollHub(path: string, input: HubEnrollmentInput): HubEnrollmen
   if (key.asymmetricKeyType !== 'ed25519') throw new Error('hub keys must be Ed25519')
   const projectDirs = (input.project_dirs ?? []).map(dir => {
     if (typeof dir !== 'string' || !isAbsolute(dir)) throw new Error('project_dirs must be absolute paths')
-    return canonicalDirectory(dir)
+    return dir === '/' ? '/' : canonicalDirectory(dir)
   })
   const workspaceIds = (input.workspace_ids ?? []).map(id => {
     if (typeof id !== 'string' || !id.trim()) throw new Error('workspace_ids must be non-empty strings')

@@ -70,7 +70,7 @@ describe('daemon memory, storage & process lifecycle property invariants', () =>
     const daemonDir = '/srv/tester/.xerxes/daemon'
     for (let trial = 0; trial < 80; trial += 1) {
       const digest = `global-${randHex(rng, 16)}`; const foreignDigest = `global-${randHex(rng, 16)}`; const targetTag = randHex(rng, 8)
-      const targetPidPath = join(daemonDir, `${digest}-${targetTag}.pid`); const targetSocketPath = join(daemonDir, `${digest}-${targetTag}.sock`)
+      const targetPidPath = join(daemonDir, `${digest}-${targetTag}.pid`); const targetSocketPath = `${daemonDir}/${digest}-${targetTag}.sock`
       const entries: string[] = [
         `${digest}.pid`, `${digest}.sock`, `${digest}-${targetTag}.pid`, `${digest}-${targetTag}.sock`, `${foreignDigest}-${randHex(rng, 8)}.pid`,
         `${foreignDigest}-${randHex(rng, 8)}.sock`
@@ -81,7 +81,7 @@ describe('daemon memory, storage & process lifecycle property invariants', () =>
       let nextPid = 10_000 + trial * 100
       for (let s = 0; s < siblingCount; s += 1) {
         const tag = randHex(rng, 8); if (seenTags.has(tag)) continue; seenTags.add(tag); const pidFile = `${digest}-${tag}.pid`
-        const sockFile = `${digest}-${tag}.sock`; const pidPath = join(daemonDir, pidFile); const sockPath = join(daemonDir, sockFile)
+        const sockFile = `${digest}-${tag}.sock`; const pidPath = join(daemonDir, pidFile); const sockPath = `${daemonDir}/${sockFile}`
         const kind = randInt(rng, 0, 3)
         if (kind === 0) {
           entries.push(pidFile, sockFile); pidMap.set(pidPath, nextPid++); expectedCleanedFiles.add(pidPath); expectedCleanedFiles.add(sockPath)
@@ -106,9 +106,9 @@ describe('daemon memory, storage & process lifecycle property invariants', () =>
         requestRestartIfIdle: async sockPath => { requestedSockets.push(sockPath); return idleReply.get(sockPath) === true }
       })
 
-      expect(removed).not.toContain(join(daemonDir, `${digest}.pid`)); expect(removed).not.toContain(join(daemonDir, `${digest}.sock`))
+      expect(removed).not.toContain(join(daemonDir, `${digest}.pid`)); expect(removed).not.toContain(`${daemonDir}/${digest}.sock`)
       expect(removed).not.toContain(targetPidPath); expect(removed).not.toContain(targetSocketPath)
-      expect(requestedSockets).not.toContain(join(daemonDir, `${digest}.sock`)); expect(requestedSockets).not.toContain(targetSocketPath)
+      expect(requestedSockets).not.toContain(`${daemonDir}/${digest}.sock`); expect(requestedSockets).not.toContain(targetSocketPath)
       expect(new Set(res.cleanedFiles)).toEqual(expectedCleanedFiles); expect(new Set(res.requestedShutdown)).toEqual(expectedReapedPids)
       expect(new Set(res.skippedBusyOrForeign)).toEqual(expectedSkippedPids)
     }

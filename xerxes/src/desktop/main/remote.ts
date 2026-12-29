@@ -2,6 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { spawn, type ChildProcess } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { createServer, type Socket } from 'node:net'
 import { rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -57,7 +59,7 @@ export function remoteAddress(output: string): {
 export function runCaptured(binary: string, args: string[], signal: AbortSignal, timeout: number, env?: NodeJS.ProcessEnv): Promise<string> {
   return new Promise((accept, reject) => {
     signal.throwIfAborted()
-    const child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'], ...(env ? { env } : {}) })
+    const child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'], ...(env ? { env } : {}), windowsHide: true })
     let output = '', errors = '', settled = false
     const finish = (error?: Error) => {
       if (settled) return
@@ -111,6 +113,58 @@ export interface RemoteOpenPorts {
   onProviderSetupError?: (error: Error) => void
 }
 
+/** Windows OpenSSH cannot bind a local Unix socket. Keep the listener private
+ * to a random pipe and attach each client to one SSH stdio stream. */
+async function windowsForwarder(
+  path: string, destination: string, remote: string, signal: AbortSignal,
+  onFailure: (error: Error) => void, spawnTunnel?: RemoteOpenPorts['spawnTunnel'],
+): Promise<() => void> {
+  const program = 'import {connect} from "node:net";const s=connect(' + JSON.stringify(remote)
+    + ');s.once("error",()=>process.exit(1));s.once("close",()=>process.exit());process.stdin.pipe(s);s.pipe(process.stdout)'
+  const args = [...sshOptions, '-T', '-o', 'Compression=yes', '--', destination, remoteProbeCommand(program)]
+  const launch = spawnTunnel ?? (argv => spawn('ssh', argv, { stdio: 'pipe', windowsHide: true }))
+  const clients = new Set<Socket>()
+  let closed = false
+  const server = createServer(client => {
+    if (closed || clients.size >= 32) { client.destroy(); return }
+    let child: ChildProcess
+    try { child = launch(args) } catch { client.destroy(); onFailure(new Error('Could not launch SSH tunnel')); return }
+    clients.add(client)
+    let done = false
+    const finish = (failed: boolean) => {
+      if (done) return
+      done = true
+      clients.delete(client)
+      if (child.exitCode === null && !child.killed) child.kill()
+      client.destroy()
+      if (failed && !closed) onFailure(new Error('SSH connection to the remote daemon closed'))
+    }
+    child.once('error', () => finish(true))
+    child.once('close', code => finish(code !== 0))
+    client.once('close', () => finish(false))
+    client.once('error', () => finish(false))
+    child.stderr?.resume()
+    if (!child.stdin || !child.stdout) { finish(true); return }
+    child.stdin.on('error', () => finish(true))
+    child.stdout.on('error', () => finish(true))
+    client.pipe(child.stdin)
+    child.stdout.pipe(client)
+  })
+  const close = () => {
+    if (closed) return
+    closed = true
+    server.close()
+    for (const client of clients) client.destroy()
+  }
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(path, () => { server.off('error', reject); resolve() })
+  })
+  server.on('error', error => { close(); onFailure(error) })
+  if (signal.aborted) { close(); signal.throwIfAborted() }
+  return close
+}
+
 /** Own only the forwarding process; the remote daemon and its durable sessions survive disconnect. */
 export async function openRemote(
   value: unknown, signal: AbortSignal, onFailure: (error: Error) => void,
@@ -136,30 +190,40 @@ export async function openRemote(
   if (!address) address = remoteAddress(await bootstrap(signal))
   await setupProviders(signal)
   signal.throwIfAborted()
-  const directory = await mkdtempSafe('xd-'), socketPath = join(directory, 'rpc.sock'), updateController = new AbortController()
+  const directory = process.platform === 'win32' ? undefined : await mkdtempSafe('xd-')
+  const socketPath = directory ? join(directory, 'rpc.sock') : String.raw`\\.\pipe\xerxes-remote-` + randomUUID()
+  const updateController = new AbortController()
+  let closePipe: (() => void) | undefined
   let tunnel: ChildProcess | undefined, closing = false, failure: Error | undefined, errors = ''
   const close = async () => {
     if (closing) return
     closing = true; updateController.abort(); signal.removeEventListener('abort', abort)
-    tunnel?.kill('SIGKILL'); await rm(directory, { recursive: true, force: true })
+    closePipe?.()
+    tunnel?.kill('SIGKILL')
+    if (directory) await rm(directory, { recursive: true, force: true })
   }
   const abort = () => { failure = new Error('Remote connection cancelled'); void close() }
   try {
     signal.addEventListener('abort', abort, { once: true }); signal.throwIfAborted()
-    tunnel = (ports.spawnTunnel ?? (args => spawn('ssh', args, { stdio: ['ignore', 'ignore', 'pipe'] })))([
-      ...ssh, '-N', '-T', '-o', 'Compression=yes', '-o', 'ExitOnForwardFailure=yes', '-L', `${socketPath}:${address.socketPath}`, '--', destination,
-    ])
-    const failed = (error: Error) => { if (!closing) { failure = error; onFailure(error) } }
-    tunnel.stderr?.on('data', c => { errors = (errors + String(c)).slice(-8192) })
-    tunnel.once('error', failed)
-    tunnel.once('close', code => failed(new Error(`SSH tunnel closed (${code}). ${errors}`)))
-    for (const deadline = Date.now() + 15000; ;) {
-      signal.throwIfAborted()
-      if (failure) throw failure
-      const sock = await stat(socketPath).catch(e => { if (e.code === 'ENOENT') return null; throw e })
-      if (sock?.isSocket()) break
-      if (Date.now() > deadline) throw new Error('SSH tunnel startup timed out')
-      await delay(25, undefined, { signal })
+    if (!directory) {
+      closePipe = await windowsForwarder(socketPath, destination, address.socketPath, signal, onFailure, ports.spawnTunnel)
+      if (signal.aborted) { closePipe(); signal.throwIfAborted() }
+    } else {
+      tunnel = (ports.spawnTunnel ?? (args => spawn('ssh', args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })))([
+        ...ssh, '-N', '-T', '-o', 'Compression=yes', '-o', 'ExitOnForwardFailure=yes', '-L', `${socketPath}:${address.socketPath}`, '--', destination,
+      ])
+      const failed = (error: Error) => { if (!closing) { failure = error; onFailure(error) } }
+      tunnel.stderr?.on('data', c => { errors = (errors + String(c)).slice(-8192) })
+      tunnel.once('error', failed)
+      tunnel.once('close', code => failed(new Error(`SSH tunnel closed (${code}). ${errors}`)))
+      for (const deadline = Date.now() + 15000; ;) {
+        signal.throwIfAborted()
+        if (failure) throw failure
+        const sock = await stat(socketPath).catch(e => { if (e.code === 'ENOENT') return null; throw e })
+        if (sock?.isSocket()) break
+        if (Date.now() > deadline) throw new Error('SSH tunnel startup timed out')
+        await delay(25, undefined, { signal })
+      }
     }
     let reconnectAddress = address
     const { confirmHostKey: _skip, ...reconnectPorts } = ports; void _skip

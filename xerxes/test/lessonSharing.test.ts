@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { expectPrivate } from './support/privatePaths.js'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -243,7 +244,7 @@ test('a committed lessons folder is read without opt-in; writing back needs the 
   expect(await sharing.sync(root)).toMatchObject({ enabled: true, applied: 0 })
   expect(await Bun.file(join(folder, `${loc.id}.json`)).exists()).toBe(true)
   expect(await readJson(settingsPath)).toMatchObject({ repos: { [repo]: { enabled_at: expect.any(String) } } })
-  expect((await stat(settingsPath)).mode & 0o777).toBe(0o600)
+  expectPrivate(settingsPath)
   sharing.close(); sharing = new LessonSharing({ memory, lessons, settingsPath, resolveRoot: async () => root })
   expect(await sharing.syncRepoFolder(root)).toMatchObject({ enabled: true, applied: 0 })
 })

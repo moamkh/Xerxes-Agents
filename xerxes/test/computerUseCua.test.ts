@@ -1171,8 +1171,9 @@ test('MCP transport and incomplete permission replies do not direct users to cha
   }
 })
 
-test('screen control is on by default on macOS only, with opt-out and force-enable paths', () => {
+test('screen control is on by default on macOS and Windows, with opt-out and force-enable paths', () => {
   expect(new MacOSComputerUseHost({ platform: 'linux' }).toolOptions({}, {})).toBeUndefined()
+  expect(new MacOSComputerUseHost({ platform: 'win32', inputActivity: () => 'stable' }).toolOptions({}, {})).toBeDefined()
   expect(createMacOSComputerUseToolOptions({}, {}, () => true)).toBeDefined()
   expect(createMacOSComputerUseToolOptions({}, {}, () => false)).toBeUndefined()
   expect(createMacOSComputerUseToolOptions({ computer_use_enabled: true }, {}, () => false)).toBeDefined()

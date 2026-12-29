@@ -10,7 +10,7 @@ import { patchOverlayState } from '../app/overlayStore.js'
 import { $uiTheme } from '../app/uiStore.js'
 import type { ReasoningLevelsResponse } from '../gatewayTypes.js'
 import { fitHints } from '../lib/keyHints.js'
-import { isPageDownKey, isPageUpKey } from '../lib/pageKeys.js'
+import { isPageDownKey, isPageUpKey, PAGE_KEY_LABEL } from '../lib/pageKeys.js'
 import { asRpcResult, rpcErrorMessage } from '../lib/rpc.js'
 import { wrappedLines } from '../lib/virtualHeights.js'
 import type { Theme } from '../theme.js'
@@ -77,7 +77,7 @@ export function ReasoningPicker({ onCancel, onSelect, t }: ReasoningPickerProps)
                 {error ? <text fg={activeTheme.color.error} wrapMode="word">{`error: ${error}`}</text> : null}
               </box>
             </scrollbox>
-            <InfoRow color={activeTheme.color.muted}>{fitHints(['PgUp/PgDn scroll details'], ['⌃b/⌃f'], panelWidth - 4)}</InfoRow>
+            <InfoRow color={activeTheme.color.muted}>{fitHints(['PgUp/PgDn scroll details'], [PAGE_KEY_LABEL], panelWidth - 4)}</InfoRow>
           </>
         )
       } : {})}

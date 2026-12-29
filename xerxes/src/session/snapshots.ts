@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { protectNewWindowsPath } from '../security/windowsPrivate.js'
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
@@ -355,8 +356,9 @@ export class SnapshotManager {
     const cacheKey = `${this.shadowDirectory}\0${this.workspaceDirectory}\0${this.shadowRoot}\0${xerxesHome()}`
     if (ensuredRepos.has(cacheKey) && (await stat(gitDir).catch(() => undefined))?.isDirectory()) return
     if (!(await stat(gitDir).catch(() => undefined))?.isDirectory()) {
-      await mkdir(this.shadowDirectory, { recursive: true, mode: 0o700 })
-      await chmod(this.shadowDirectory, 0o700)
+      const created = await mkdir(this.shadowDirectory, { recursive: true, mode: 0o700 })
+      if (process.platform !== 'win32') await chmod(this.shadowDirectory, 0o700)
+      else if (created) protectNewWindowsPath(this.shadowDirectory, true)
       await runGitProcess(['init', '--bare', '--quiet', '--initial-branch', 'main', gitDir], { cwd: this.workspaceDirectory, env: { ...process.env } })
     }
     const infoDir = join(gitDir, 'info'), excludePath = join(infoDir, 'exclude')
@@ -441,7 +443,7 @@ function runGitProcess(
   options: { readonly cwd: string; readonly env: Record<string, string | undefined>; readonly maxOutputBytes?: number },
 ): Promise<string> {
   return new Promise((resolveOut, reject) => {
-    const child = spawn('git', [...args], { cwd: options.cwd, env: options.env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn('git', [...args], { cwd: options.cwd, env: options.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     const outLimit = options.maxOutputBytes ?? 16 * 1024 * 1024, errLimit = 64 * 1024
     const outChunks: Buffer[] = [], errChunks: Buffer[] = []
     let outSize = 0, errSize = 0, settled = false, timedOut = false

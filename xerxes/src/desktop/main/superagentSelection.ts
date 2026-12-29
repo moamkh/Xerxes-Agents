@@ -3,6 +3,7 @@
 
 import { lstat, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { protectNewWindowsPath, windowsPrivate } from '../../security/windowsPrivate.js'
 import { ATTACH_LIMIT, IMAGE_LIMIT, type AttachmentResult } from '../superagentDrop.js'
 
 let pending = 0
@@ -16,10 +17,12 @@ export async function registerSelection(home: string, source: unknown, extension
     if (!(source instanceof Uint8Array) || typeof extension !== 'string' || !/^(png|jpeg|gif|webp)$/.test(extension)) throw new Error('Unsupported clipboard image.')
     if (source.length > IMAGE_LIMIT) throw new Error('Image too large (24 MiB maximum).')
     const root = join(home, 'superagent-clipboard')
-    await mkdir(root, { mode: 0o700, recursive: true })
+    if (await mkdir(root, { mode: 0o700, recursive: true })) protectNewWindowsPath(root, true)
     const info = await lstat(root)
-    if (!info.isDirectory() || (info.mode & 0o777) !== 0o700 || info.uid !== process.getuid?.() || await realpath(root) !== root) {
-      throw new Error('XERXES needs a private clipboard directory (0700).')
+    const windows = process.platform === 'win32'
+    if (!info.isDirectory() || info.isSymbolicLink() || await realpath(root) !== root ||
+        (windows ? !windowsPrivate(root) : (info.mode & 0o777) !== 0o700 || info.uid !== process.getuid?.())) {
+      throw new Error(windows ? 'Xerxes needs a private Windows clipboard directory.' : 'XERXES needs a private clipboard directory (0700).')
     }
     // A previous process may have crashed between writing the image and removing it.
     let active = 0
@@ -33,8 +36,10 @@ export async function registerSelection(home: string, source: unknown, extension
     if (active >= 4) return { ok: false, error: 'Clipboard storage is full. Try again after the temporary files expire.' }
     const dir = await mkdtemp(join(root, 'paste-'))
     try {
+      protectNewWindowsPath(dir, true)
       const file = join(dir, 'Pasted image.' + extension)
       await writeFile(file, source, { flag: 'wx', mode: 0o600 })
+      protectNewWindowsPath(file)
       return await attach(file)
     } finally { await rm(dir, { recursive: true, force: true }) }
   } catch (error) {

@@ -4,6 +4,15 @@ import { expect, test } from 'bun:test'
 import { preferencesKey, readVoicePreferences } from '../src/desktop/renderer/voiceInput.js'
 import { listenForWake, wakeMatches, wakeSegments } from '../src/desktop/renderer/wakeWord.js'
 
+function withNavigator(platform: string, userAgent: string, run: () => void): void {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { platform, userAgent } })
+  try { run() } finally {
+    if (original) Object.defineProperty(globalThis, 'navigator', original)
+    else Reflect.deleteProperty(globalThis, 'navigator')
+  }
+}
+
 function withSavedVoice(saved: unknown, run: () => void): void {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => key === preferencesKey ? JSON.stringify(saved) : null } })
@@ -14,15 +23,32 @@ function withSavedVoice(saved: unknown, run: () => void): void {
 }
 
 test('every hands-free switch defaults on; old saved off defaults turn on once, later choices stick', () => {
-  const allOn = { wake: true, backgroundWake: true, screenLook: true, overlayCaptions: true }
-  expect(readVoicePreferences()).toMatchObject(allOn)
-  withSavedVoice({ wake: true, backgroundWake: false, screenLook: false, overlayCaptions: false }, () => expect(readVoicePreferences()).toMatchObject(allOn))
-  withSavedVoice({ defaultsVersion: 2, wake: true, backgroundWake: false, screenLook: false, overlayCaptions: true }, () => {
-    expect(readVoicePreferences()).toMatchObject({ wake: true, backgroundWake: false, screenLook: false, overlayCaptions: true, defaultsVersion: 2 })
+  withNavigator('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', () => {
+    const allOn = { wake: true, backgroundWake: true, screenLook: true, overlayCaptions: true }
+    expect(readVoicePreferences()).toMatchObject(allOn)
+    withSavedVoice({ wake: true, backgroundWake: false, screenLook: false, overlayCaptions: false }, () => expect(readVoicePreferences()).toMatchObject(allOn))
+    withSavedVoice({ defaultsVersion: 2, wake: true, backgroundWake: false, screenLook: false, overlayCaptions: true }, () => {
+      expect(readVoicePreferences()).toMatchObject({ wake: true, backgroundWake: false, screenLook: false, overlayCaptions: true, defaultsVersion: 2 })
+    })
+    // Wake off silences background wake, but its own setting survives turning wake back on.
+    withSavedVoice({ defaultsVersion: 2, wake: false, backgroundWake: true }, () => expect(readVoicePreferences()).toMatchObject({ wake: false, backgroundWake: false }))
+    withSavedVoice({ defaultsVersion: 2, wake: true }, () => expect(readVoicePreferences()).toMatchObject(allOn))
   })
-  // Wake off silences background wake, but its own setting survives turning wake back on.
-  withSavedVoice({ defaultsVersion: 2, wake: false, backgroundWake: true }, () => expect(readVoicePreferences()).toMatchObject({ wake: false, backgroundWake: false }))
-  withSavedVoice({ defaultsVersion: 2, wake: true }, () => expect(readVoicePreferences()).toMatchObject(allOn))
+})
+
+test('Windows wake is separately opt-in and never inherits legacy Apple consent', () => {
+  withNavigator('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', () => {
+    expect(readVoicePreferences()).toMatchObject({ engine: 'windows', wake: false, backgroundWake: false })
+    for (const saved of [{}, { wake: true, backgroundWake: true }, { defaultsVersion: 2 }, { defaultsVersion: 2, wake: true, backgroundWake: true, engine: 'apple' }]) {
+      withSavedVoice(saved, () => expect(readVoicePreferences()).toMatchObject({ wake: false, backgroundWake: false }))
+    }
+    withSavedVoice({ defaultsVersion: 2, windowsWakeOptIn: true, wake: true }, () => {
+      expect(readVoicePreferences()).toMatchObject({ wake: true, backgroundWake: false })
+    })
+    withSavedVoice({ defaultsVersion: 2, windowsWakeOptIn: true, wake: true, backgroundWake: true }, () => {
+      expect(readVoicePreferences()).toMatchObject({ wake: true, backgroundWake: true })
+    })
+  })
 })
 
 test('wake word accepts only the entire final utterance', () => {

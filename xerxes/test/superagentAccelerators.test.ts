@@ -22,7 +22,7 @@ function gitSync(cwd: string, args: readonly string[]): void {
   const res = Bun.spawnSync(['git', ...args], {
     cwd,
     env: {
-      PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin', GIT_AUTHOR_NAME: 'Xerxes Test', GIT_AUTHOR_EMAIL: 'test@example.invalid',
+      ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot!, PATH: join(process.env.ProgramFiles!, 'Git', 'cmd') } : { PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin' }), GIT_AUTHOR_NAME: 'Xerxes Test', GIT_AUTHOR_EMAIL: 'test@example.invalid',
       GIT_COMMITTER_NAME: 'Xerxes Test', GIT_COMMITTER_EMAIL: 'test@example.invalid'
     },
     stdout: 'pipe', stderr: 'pipe'

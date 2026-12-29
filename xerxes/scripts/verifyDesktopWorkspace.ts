@@ -1,11 +1,11 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
-// Opt-in macOS native acceptance. Run bun run --cwd xerxes build:desktop first.
+// Opt-in native acceptance. Run bun run --cwd xerxes build:desktop first.
 import {mkdtemp, mkdir, writeFile, readdir, readFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {join,resolve} from 'node:path'
 // Short owned home keeps the macOS Unix socket below its path-length limit.
-const out=await mkdtemp('/tmp/xerxes-ui-native-')
+const out=await mkdtemp(join(process.platform==='darwin'?'/tmp':tmpdir(),'xerxes-ui-native-'))
 const workspace=join(out,'workspace'),home=join(out,'home')
 await mkdir(workspace);await mkdir(home)
 for(const folder of ['f1','f2','f3','f4','f5','f6','f7/p1'])await mkdir(join(workspace,folder),{recursive:true})
@@ -20,9 +20,18 @@ await writeFile(join(home,'desktop.json'),JSON.stringify({workspace}))
 
 console.log(out)
 
-const repo=new URL('../../', import.meta.url).pathname
-const child=Bun.spawn([repo+'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron',repo+'xerxes/test/fixtures/desktop/workspaceVerification.cjs'],{env:{...process.env,XERXES_HOME:home,XERXES_AUTO_INSTALL_COMPANIONS:'0',XERXES_BUN:process.execPath,XERXES_BUN_DAEMON:repo+'xerxes/dist/cli.js',XERXES_QA_ROOT:out,XERXES_QA_ENTRY:repo+'xerxes/dist/desktop/main.js'},stdout:'inherit',stderr:'inherit'})
-try { process.exitCode=await child.exited } finally {
+const repo=resolve(import.meta.dir,'../..')
+const electronExecutable=process.platform==='darwin'
+  ?join(repo,'node_modules','electron','dist','Electron.app','Contents','MacOS','Electron')
+  :join(repo,'node_modules','electron','dist',process.platform==='win32'?'electron.exe':'electron')
+const child=Bun.spawn([electronExecutable,join(repo,'xerxes','test','fixtures','desktop','workspaceVerification.cjs')],{env:{...process.env,XERXES_HOME:home,XERXES_AUTO_INSTALL_COMPANIONS:'0',XERXES_BUN:process.execPath,XERXES_BUN_DAEMON:join(repo,'xerxes','dist','cli.js'),XERXES_QA_ROOT:out,XERXES_QA_ENTRY:join(repo,'xerxes','dist','desktop','main.js')},stdout:'inherit',stderr:'inherit'})
+try {
+  process.exitCode=await child.exited
+  if(process.exitCode===0)try{
+    const result:unknown=JSON.parse(await readFile(join(out,'result.json'),'utf8'))
+    if(!result||typeof result!=='object'||!('passed' in result)||result.passed!==true)throw new Error('Native verification result.json did not pass.')
+  }catch(error){process.exitCode=1;throw error}
+} finally {
   // Only this verification's daemon; user daemons and workspaces are untouched.
   for(const name of await readdir(join(home,'daemon')).catch(()=>[])) if(name.endsWith('.pid')) {
     const pid=Number(await readFile(join(home,'daemon',name),'utf8'));if(Number.isInteger(pid)&&pid>1)try{process.kill(pid,'SIGTERM')}catch{}

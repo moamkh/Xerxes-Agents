@@ -6,6 +6,7 @@ import { constants } from 'node:fs'
 import { chmod, lstat, link, mkdir, open, readdir, readlink, realpath, rename, symlink, unlink } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
+import { openRegularFile } from '../security/regularFile.js'
 import { isRecord } from '../core/parse.js'
 import { openTunedSqlite } from '../core/sqlite.js'
 
@@ -38,7 +39,7 @@ async function capture(root: string, paths: readonly string[]): Promise<Captured
     if (!info) { result.push({ state: { path, kind: 'missing' } }); continue }
     if (info.isSymbolicLink()) { result.push({ state: { path, kind: 'symlink', target: await readlink(target) } }); continue }
     if (!info.isFile() || info.nlink > 1) throw new Error('Integration requires an ordinary file without hard links: ' + path)
-    const file = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW), chunks: Uint8Array[] = []
+    const file = await openRegularFile(target, constants.O_RDONLY), chunks: Uint8Array[] = []
     try {
       for (;;) { const buf = new Uint8Array(65536), { bytesRead } = await file.read(buf); if (!bytesRead) break; if ((bytes += bytesRead) > MAX_BACKUP) throw new Error('Integration backup exceeds 64 MiB'); chunks.push(buf.subarray(0, bytesRead)) }
     } finally { await file.close() }
@@ -48,7 +49,11 @@ async function capture(root: string, paths: readonly string[]): Promise<Captured
   return result
 }
 
-async function durableWrite(path: string, bytes: string | Uint8Array): Promise<void> { await Bun.write(path, bytes, { mode: 0o600 }); const f = await open(path, 'r'); try { await f.sync() } finally { await f.close() } }
+async function durableWrite(path: string, bytes: string | Uint8Array): Promise<void> {
+  // Flush the writable handle. FlushFileBuffers rejects read-only handles on Windows.
+  const file = await openRegularFile(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL)
+  try { await file.writeFile(bytes); await file.sync() } finally { await file.close() }
+}
 async function syncDir(path: string): Promise<void> { if (process.platform !== 'win32') { const d = await open(path, 'r'); try { await d.sync() } finally { await d.close() } } }
 async function writeRecord(dir: string, value: unknown): Promise<void> { const tmp = join(dir, 'record-' + randomUUID() + '.tmp'); await durableWrite(tmp, JSON.stringify(value)); await rename(tmp, join(dir, 'record.json')); await syncDir(dir) }
 async function publishLock(dir: string, lockPath: string, owner: unknown): Promise<void> {
@@ -66,7 +71,7 @@ export async function inspectDestination(git: WorkspaceGit, destination: string,
 }
 
 async function readPrivateFile(path: string, limit: number, lockRecord = false): Promise<Buffer> {
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  const file = await openRegularFile(path, constants.O_RDONLY)
   try {
     const info = await file.stat()
     if (!info.isFile() || (!lockRecord && info.nlink !== 1) || info.size > limit) throw new Error('Invalid integration artifact: ' + path)
@@ -165,7 +170,7 @@ export async function recoverWorkspaceApply(options: { git: WorkspaceGit; destin
   const lockPath = join(options.storage, 'integration.lock')
   if (await lstatOrNull(join(options.storage, 'integration-recovery.lock'))) throw new Error('Legacy recovery guard requires owner inspection before migration')
   const guardPath = join(options.storage, 'integration-recovery.sqlite')
-  const gf = await open(guardPath, constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600)
+  const gf = await openRegularFile(guardPath, constants.O_RDWR | constants.O_CREAT)
   try { const info = await gf.stat(); if (!info.isFile() || info.nlink !== 1) throw new Error('Invalid recovery guard file') } finally { await gf.close() }
   const guard = openTunedSqlite(guardPath, { create: true, busyTimeoutMs: 0, wal: false })
   try { guard.exec('BEGIN IMMEDIATE') } catch (error) { guard.close(); throw new Error('Another recovery is active or its guard is unavailable', { cause: error }) }
@@ -177,7 +182,24 @@ export async function recoverWorkspaceApply(options: { git: WorkspaceGit; destin
       if (owner.id !== options.id || owner.host !== hostname() || typeof owner.pid !== 'number' || !Number.isSafeInteger(owner.pid) || owner.pid <= 0) throw new Error('Integration lock owner cannot be verified')
       try { process.kill(owner.pid, 0); throw new Error('Integration owner is still running') } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e }
       const tmp = join(options.storage, 'recovery-owner-' + token)
-      await durableWrite(tmp, JSON.stringify({ id: options.id, token, pid: process.pid, host: hostname() })); await rename(tmp, lockPath)
+      await durableWrite(tmp, JSON.stringify({ id: options.id, token, pid: process.pid, host: hostname() }))
+      // Windows readers can hold the dead owner's file without FILE_SHARE_DELETE.
+      // Retain the guard and original lock until the replacement is atomic.
+      try {
+        const deadline = performance.now() + 3_000
+        for (let delay = 20; ; delay = Math.min(delay * 2, 250)) {
+          try { await rename(tmp, lockPath); break }
+          catch (error) {
+            const remaining = deadline - performance.now()
+            if (process.platform !== 'win32' || remaining <= 0 || !['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+            await Bun.sleep(Math.min(delay, remaining))
+            if (!(await readPrivateFile(lockPath, 4096, true)).equals(held)) throw new Error('Integration lock owner changed')
+          }
+        }
+      } catch (error) {
+        await unlink(tmp).catch(cleanup => { if (!missing(cleanup)) throw new AggregateError([error, cleanup], 'Recovery lock replacement and cleanup failed') })
+        throw error
+      }
     } else await publishLock(join(options.storage, 'integration-' + options.id), lockPath, { id: options.id, token, pid: process.pid, host: hostname() })
     owned = true
     const { directory, record, original } = await readIntegration(options.storage, options.id, options.destination)
@@ -214,7 +236,29 @@ export async function applyWorkspacePatch(options: { git: WorkspaceGit; destinat
       if (file.state.kind === 'file') { await durableWrite(join(directory, `original-${index}`), file.bytes!); await Bun.write(target, file.bytes!); await chmod(target, file.state.mode!) }
       else await symlink(file.state.target!, target)
     }
-    await git(['-c', 'init.templateDir=', 'init', stage], original.destination); await git(['apply', '--whitespace=nowarn', patch], stage)
+    // Predict the bytes Git will write with the destination's checkout policy,
+    // including unchanged attributes above each file. Git paths always use '/'.
+    const attributes = new Set<string>()
+    for (const path of original.paths) {
+      const parts = path.split('/')
+      while (parts.length) { parts.pop(); attributes.add([...parts, '.gitattributes'].join('/')) }
+    }
+    for (const path of attributes) {
+      if (original.paths.includes(path)) continue
+      const source = await safePath(original.destination, path)
+      const info = await lstatOrNull(source)
+      if (!info || info.isSymbolicLink()) continue
+      const bytes = await readPrivateFile(source, 1024 * 1024)
+      const target = await safePath(stage, path)
+      await mkdir(dirname(target), { recursive: true })
+      await durableWrite(target, bytes)
+    }
+    await git(['-c', 'init.templateDir=', 'init', stage], original.destination)
+    for (const key of ['core.autocrlf', 'core.eol']) {
+      const value = await git(['config', '--get', key], original.destination).catch(() => '')
+      if (value) await git(['config', key, value], stage)
+    }
+    await git(['apply', '--whitespace=nowarn', patch], stage)
     const expected = await capture(stage, original.paths)
     const record = { id, reviewId: options.reviewId, destination: original.destination, head: original.head, original: original.files.map(f => f.state), expected: expected.map(f => f.state), status: 'prepared', at: new Date().toISOString() }
     await writeRecord(directory, record)
@@ -225,7 +269,7 @@ export async function applyWorkspacePatch(options: { git: WorkspaceGit; destinat
       const actual = await capture(original.destination, original.paths)
       if (JSON.stringify(actual.map(f => f.state)) !== JSON.stringify(expected.map(f => f.state))) throw new Error('Destination differs from the prepared result')
       if (await git(['rev-parse', 'HEAD'], original.destination) !== original.head) throw new Error('Destination HEAD changed during integration')
-      for (const file of actual) { const p = await safePath(original.destination, file.state.path); if (file.state.kind === 'file') { const h = await open(p, constants.O_RDONLY | constants.O_NOFOLLOW); try { await h.sync() } finally { await h.close() } }; await syncDir(dirname(p)) }
+      for (const file of actual) { const p = await safePath(original.destination, file.state.path); if (file.state.kind === 'file') { const h = await openRegularFile(p, process.platform === 'win32' ? constants.O_RDWR : constants.O_RDONLY); try { await h.sync() } finally { await h.close() } }; await syncDir(dirname(p)) }
       await writeRecord(directory, { ...record, status: 'applied' })
       return { id, status: 'applied', destination: original.destination, backupPath: directory }
     } catch (failure) {

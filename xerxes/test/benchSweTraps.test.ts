@@ -54,6 +54,7 @@ function naiveHarness(): { adapter: HarnessAdapter; runner: CommandRunner } {
       void finish
       const file = typeof parsed.file_path === 'string' ? join(ws, parsed.file_path) : ''
       if (['ReadFile', 'FileEditTool', 'WriteFile'].includes(name) && !file) result = 'error: missing required parameter file_path'
+      else if (name === 'exec_command' && parsed.cmd === process.execPath && String(parsed.args).includes('big.log')) result = await readFile(join(ws, 'big.log'), 'utf8')
       else if (name === 'exec_command' && parsed.cmd === 'cat') result = await readFile(join(ws, String((parsed.args as string[])[0])), 'utf8')
       else if (name === 'ReadFile') {
         // Naive: old fixed 4k preview for any large file read, even inside the read window.

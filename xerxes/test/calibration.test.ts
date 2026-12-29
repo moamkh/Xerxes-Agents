@@ -46,7 +46,11 @@ describe('CalibrationStore', () => {
   })
   test('creates the directory 0700 and the file 0600', () => {
     new CalibrationStore({ path }).record({ workload: 'w', hardwareKey: 'h', strategy: 's', accepted: true, wallMs: 1 })
-    expect(statSync(join(dir, 'nested')).mode & 0o777).toBe(0o700); expect(statSync(path).mode & 0o777).toBe(0o600)
+    if (process.platform === 'win32') {
+      expect(statSync(join(dir, 'nested')).isDirectory()).toBeTrue(); expect(statSync(path).isFile()).toBeTrue()
+    } else {
+      expect(statSync(join(dir, 'nested')).mode & 0o777).toBe(0o700); expect(statSync(path).mode & 0o777).toBe(0o600)
+    }
   })
   test('stats: median with even counts, accept rate, and per-workload+hardware filtering', () => {
     const store = new CalibrationStore({ path })

@@ -1,8 +1,9 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { protectNewWindowsPath } from '../security/windowsPrivate.js'
 import { randomUUID } from 'node:crypto'
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, openSync, chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 import { ValidationError } from '../core/errors.js'
@@ -253,10 +254,14 @@ export class ProfileStore {
   private write(doc: ProfilesDocument): void {
     mkdirSync(dirname(this.filePath), { recursive: true, mode: 0o700 })
     const temporary = `${this.filePath}.${process.pid}.${randomUUID()}.tmp`
+    const fd = openSync(temporary, 'wx', 0o600)
     try {
-      writeFileSync(temporary, `${JSON.stringify(doc, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+      try {
+        protectNewWindowsPath(temporary)
+        writeFileSync(fd, `${JSON.stringify(doc, null, 2)}\n`, { encoding: 'utf8' })
+      } finally { closeSync(fd) }
       renameSync(temporary, this.filePath)
-      chmodSync(this.filePath, 0o600)
+      if (process.platform !== 'win32') chmodSync(this.filePath, 0o600)
     } finally { rmSync(temporary, { force: true }) }
   }
 }

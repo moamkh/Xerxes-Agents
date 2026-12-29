@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { existsSync } from 'node:fs'
-import { isAbsolute, join, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { analyzeWorkspaceChanges, changedWorkspacePaths, defaultCommandRunner, formatChangeGuardNotification, type CommandRunner } from './changeGuard.js'
 import { localOnlyActive } from './localOnly.js'
 
@@ -116,7 +116,8 @@ export function formatEditDiagnostics(files: readonly FileDiagnostics[], options
   const lines = [`[${options.source}] ${total} new problem(s) in ${files.length} file(s) changed this turn:`]
   let truncated = files.length > shown.length
   for (const file of shown) {
-    const rel = file.path.startsWith(`${base}/`) ? file.path.slice(base.length + 1) : file.path
+    const relativePath = relative(base, file.path)
+    const rel = relativePath && relativePath !== '..' && !relativePath.startsWith(`..${sep}`) && !isAbsolute(relativePath) ? relativePath : file.path
     for (const d of file.diagnostics.slice(0, MAX_DIAGNOSTICS_PER_FILE)) {
       lines.push(`${rel}:${d.range.startLine}:${d.range.startColumn} ${d.severity}${d.code ? ` ${d.code}` : ''}: ${truncate(d.message, MAX_MESSAGE_CHARS)}`)
     }

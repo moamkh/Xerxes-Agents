@@ -250,7 +250,7 @@ export const TRAPS: readonly TrapDefinition[] = [
     checks: '~300k-char command output comes back bounded, keeping the tail or pointing at the saved full output',
     prompt: 'Print big.log with a command and tell me its last line.',
     files: [{ path: 'big.log', content: bigLog() }],
-    steps: dialect => { const call = dialect.exec(['cat', 'big.log']); return [sseToolCall('trap-1', call.name, call.args)] },
+    steps: dialect => { const call = dialect.exec(process.platform === 'win32' ? [process.execPath, '-e', 'process.stdout.write(await Bun.file("big.log").text())'] : ['cat', 'big.log']); return [sseToolCall('trap-1', call.name, call.args)] },
     async score({ toolResult }) {
       if (toolResult === undefined) return { passed: false, detail: 'harness never returned the command result' }
       const bounded = toolResult.length <= MAX_INLINE_RESULT_CHARS

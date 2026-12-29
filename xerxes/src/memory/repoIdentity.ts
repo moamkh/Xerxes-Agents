@@ -29,7 +29,7 @@ export async function lessonGit(root: string, args: readonly string[]): Promise<
   let proc: Bun.Subprocess<'ignore', 'pipe', 'pipe'>
   try {
     proc = Bun.spawn(['git', '-C', root, ...args], {
-      stdin: 'ignore', stdout: 'pipe', stderr: 'pipe',
+      stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true,
       env: { ...Bun.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' },
     })
   } catch (error) { if (isMissing(error)) return undefined; throw error }

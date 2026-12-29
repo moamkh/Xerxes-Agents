@@ -30,7 +30,7 @@ test('evaluation isolation creates private home/workspace paths and only copies 
   await writeFile(join(profileSource, 'profiles.json'), '{"active":"test"}\n', 'utf8')
   const isolation = await createEvaluationIsolation({ profileSourceDirectory: profileSource, rootDirectory: runs, runId: 'run-test-isolation' })
   expect(await readFile(join(isolation.homeDirectory, 'profiles.json'), 'utf8')).toContain('"test"')
-  expect(isolation.workspaceDirectory).toContain('run-test-isolation/workspace')
+  expect(isolation.workspaceDirectory).toContain(join('run-test-isolation', 'workspace'))
   expect(process.env.XERXES_HOME).toBe(originalHome)
   await expect(createEvaluationIsolation({ rootDirectory: runs, runId: 'run-test-isolation' })).rejects.toThrow('still owned')
   await isolation.cleanup()

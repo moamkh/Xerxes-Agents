@@ -41,7 +41,7 @@ async function runGitRaw(
   signal?.throwIfAborted()
   const timeout = AbortSignal.timeout(60_000)
   const proc = Bun.spawn(['git', '-c', 'core.hooksPath=/dev/null', ...args], {
-    cwd, env: sanitizedGitEnv(), stdout: 'pipe', stderr: 'pipe',
+    cwd, env: sanitizedGitEnv(), stdout: 'pipe', stderr: 'pipe', windowsHide: true,
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   })
   const [exitCode, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])

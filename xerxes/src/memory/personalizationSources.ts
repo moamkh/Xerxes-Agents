@@ -38,7 +38,7 @@ async function collect(result: LocalProfilePreview, seen: Set<string>, root: str
     const text = await readPrivateText(join(root, ...parts, name), result.source === 'legacy' ? 32 * 1024 : 64_000, 0o022, safe)
     if (text === undefined) return
     if (/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/.test(text)) throw new PrivateReadError('binary')
-    const file = result.source === 'legacy' ? result.path : join('~', ...parts, name)
+    const file = result.source === 'legacy' ? result.path : ['~', ...parts, name].join('/')
     result.files++
     for (const draft of extractProfileDrafts(text, 'summary', 'global', undefined, result)) {
       const key = comparableText(draft.text)
@@ -80,7 +80,7 @@ async function claudeProjects(root: string, result: LocalProfilePreview) {
 /** Called only by the explicit owner preview RPC. Do not scan raw transcripts,
  * rollouts, tool instructions, credentials, or arbitrary Markdown below home. */
 export async function scanUserProfile(home: string, userHome: string): Promise<LocalProfilePreview> {
-  const legacy = preview('legacy', join(home === join(userHome, '.xerxes') ? '~/.xerxes' : home, 'memory', 'USER.md'))
+  const legacy = preview('legacy', home === join(userHome, '.xerxes') ? '~/.xerxes/memory/USER.md' : join(home, 'memory', 'USER.md'))
   await collect(legacy, new Set(), home, ['memory'], 'USER.md')
   return legacy
 }

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { connect, createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -13,10 +14,11 @@ import { RemoteProviderBindings } from '../../daemon/remoteProviderBindings.js'
 import { InMemoryDaemonRuntime } from '../../daemon/runtime.js'
 import { DaemonServer } from '../../daemon/server.js'
 import { AgentTurnRunner } from '../../daemon/turnRunner.js'
+import { controlChannelPath } from '../lib/hostPlatform.js'
 import { GatewayClient } from '../gatewayClient.js'
 import { prepareRemoteTask, shareableLocalProfiles, type RemoteTaskDecision, type RemoteTaskReview } from '../lib/remoteTaskSetup.js'
 
-const storage = (dir: string) => ({ cronLeasePath: join(dir, 'cron.lease'), cronStoreFactory: () => new JobStore(join(dir, 'jobs.json')), cronArchiveDirectory: join(dir, 'cron-archive'), legacyScheduleDirectory: join(dir, 'scheduler') })
+const storage = (dir: string) => ({ pidPath: join(dir, 'daemon.pid'), cronLeasePath: join(dir, 'cron.lease'), cronStoreFactory: () => new JobStore(join(dir, 'jobs.json')), cronArchiveDirectory: join(dir, 'cron-archive'), legacyScheduleDirectory: join(dir, 'scheduler') })
 const approve: RemoteTaskDecision = { kind: 'local', profile: 'local', durationMinutes: 15, maxRequests: 50, maxOutputTokens: 4096, maxConcurrent: 1, consentProviderControlledOutput: false }
 type Prepared = Awaited<ReturnType<typeof prepareRemoteTask>>
 
@@ -25,20 +27,24 @@ async function withFixture(run: (f: Awaited<ReturnType<typeof fixture>>, track: 
   try { await run(f, p => (tracked.push(p), p)) } finally { for (const p of tracked.reverse()) await p.close(); await f.close() }
 }
 
+const testSocketPath = (dir: string, name: string) => process.platform === 'win32'
+  ? controlChannelPath(dir, `${name}-${randomUUID()}`) : join(dir, name + '.sock')
+
 async function fixture() {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'xr-task-setup-')))
+  const localSocket = testSocketPath(dir, 'local'), remoteSocket = testSocketPath(dir, 'remote')
   let localCalls = 0, remoteCalls = 0
   const profiles = new ProfileStore(join(dir, 'local-profiles.json')), remoteProfiles = new ProfileStore(join(dir, 'remote-profiles.json'))
   profiles.save({ name: 'local', provider: 'openai', baseUrl: 'https://provider.invalid/v1', model: 'gpt-4o', apiKey: 'synthetic-private-key' })
   remoteProfiles.save({ name: 'remote', provider: 'openai', baseUrl: 'https://provider.invalid/v1', model: 'gpt-4o', apiKey: 'synthetic-remote-key' })
   const localRuntime = new InMemoryDaemonRuntime(undefined, { currentProjectDirectory: dir, sessionDirectory: join(dir, 'local-sessions') })
-  const localServer = new DaemonServer({ ...storage(join(dir, 'local')), runtime: localRuntime, projectDirectory: dir, socketPath: join(dir, 'local.sock'), profileStore: profiles, relayClientFactory: () => ({ async *stream() { localCalls++; yield { content: 'LOCAL REPLY' } } }) })
+  const localServer = new DaemonServer({ ...storage(join(dir, 'local')), runtime: localRuntime, projectDirectory: dir, socketPath: localSocket, profileStore: profiles, relayClientFactory: () => ({ async *stream() { localCalls++; yield { content: 'LOCAL REPLY' } } }) })
   const bindings = new RemoteProviderBindings()
   const runtime = new InMemoryDaemonRuntime(new AgentTurnRunner({ model: 'gpt-4o', tools: [], remoteProviderBindings: bindings, llm: { async *stream() { remoteCalls++; yield { content: 'REMOTE REPLY' } } } }), { model: 'gpt-4o', currentProjectDirectory: dir, sessionDirectory: join(dir, 'remote-sessions') })
-  const server = new DaemonServer({ ...storage(join(dir, 'remote')), runtime, projectDirectory: dir, socketPath: join(dir, 'remote.sock'), remoteProviderBindings: bindings, profileStore: remoteProfiles })
+  const server = new DaemonServer({ ...storage(join(dir, 'remote')), runtime, projectDirectory: dir, socketPath: remoteSocket, remoteProviderBindings: bindings, profileStore: remoteProfiles })
   await localServer.start(); await server.start()
-  const local = new GatewayClient({ externalSocketPath: join(dir, 'local.sock'), projectDir: dir })
-  let renderer = new GatewayClient({ externalSocketPath: join(dir, 'remote.sock'), projectDir: dir })
+  const local = new GatewayClient({ externalSocketPath: localSocket, projectDir: dir })
+  let renderer = new GatewayClient({ externalSocketPath: remoteSocket, projectDir: dir })
   await local.start(); await renderer.start()
   const rpc = vi.fn((m: string, p: Record<string, unknown>) => local.request(m, p)), controller = new AbortController()
   return {
@@ -48,10 +54,10 @@ async function fixture() {
     rpcCount: (m: string) => rpc.mock.calls.filter(([method]) => method === m).length,
     async attach(prepared: Prepared) {
       renderer.close()
-      renderer = new GatewayClient({ externalSocketPath: join(dir, 'remote.sock'), projectDir: dir, preparedSession: { id: prepared.sessionId, key: prepared.sessionKey! } })
+      renderer = new GatewayClient({ externalSocketPath: remoteSocket, projectDir: dir, preparedSession: { id: prepared.sessionId, key: prepared.sessionKey! } })
       await renderer.start(); await renderer.request('session.resume', { session_id: prepared.sessionId }); return renderer
     },
-    remote: { machine: { alias: 'test', target: 'fixture-host', workspacePath: dir }, projectDir: dir, socketPath: join(dir, 'remote.sock'), signal: controller.signal },
+    remote: { machine: { alias: 'test', target: 'fixture-host', workspacePath: dir }, projectDir: dir, socketPath: remoteSocket, signal: controller.signal },
     async close() { controller.abort(); renderer.close(); local.close(); await server.stop(); await localServer.stop(); await runtime.shutdown(); await localRuntime.shutdown(); bindings.close(); await rm(dir, { recursive: true, force: true }) }
   }
 }
@@ -110,10 +116,15 @@ it('prepares and reviews before authorizing, then serves the exact remote task w
   const renderer = await f.attach(prepared), session = f.sessionFor(prepared.sessionId)
   expect(f.runtime.listSessions().filter(s => s.id === prepared.sessionId)).toHaveLength(1)
   await renderer.request('turn.submit', { text: 'Run the approved task.' })
-  await vi.waitFor(() => expect(session.messages.at(-1)?.content).toBe('LOCAL REPLY'))
-  await vi.waitFor(() => expect(f.localCalls).toBe(2)); expect(f.remoteCalls).toBe(0)
+  await vi.waitFor(() => expect(session.messages.at(-1)?.content).toBe('LOCAL REPLY'), { timeout: 5000 })
+  await vi.waitFor(() => expect(f.localCalls).toBe(2), { timeout: 5000 }); expect(f.remoteCalls).toBe(0)
   expect(session.messages.at(-1)?.content).toBe('LOCAL REPLY'); expect(JSON.stringify(session)).not.toContain('synthetic-private-key')
-  await prepared.close(); await f.runtime.submitTurn(session.sessionKey, 'Try after revocation.', () => {})
+  await vi.waitFor(() => expect(session.activeTurnId).toBe(''), { timeout: 5000 })
+  await prepared.close()
+  // The owner releases its binding before ending the Windows pipe.
+  if (process.platform === 'win32') expect(f.bindings.lost(session)).toBe(true)
+  await vi.waitFor(() => expect(() => f.bindings.client(session, 'gpt-4o')).toThrow('unavailable'), { timeout: 5000 })
+  await f.runtime.submitTurn(session.sessionKey, 'Try after revocation.', () => {})
   expect(f.localCalls).toBe(2); expect(f.remoteCalls).toBe(0); expect(session.messages.at(-1)?.turn_outcome).toMatchObject({ reason: 'turn_failed' })
 }))
 
@@ -148,7 +159,7 @@ it('reopens saved tasks with the daemon-confirmed key and requires fresh approva
   const status = await renderer.request<{ session: { id: string; key: string } }>('session.status', { structured: true, history_limit: 0 })
   expect(status.session.id).toBe(first.sessionId); expect(status.session.key).toBe(second.sessionKey)
   await renderer.request('turn.submit', { text: 'Continue the same saved task.' })
-  await vi.waitFor(() => expect(f.localCalls).toBeGreaterThan(before)); expect(f.remoteCalls).toBe(0)
+  await vi.waitFor(() => expect(f.localCalls).toBeGreaterThan(before), { timeout: process.platform === 'win32' ? 5_000 : 1_000 }); expect(f.remoteCalls).toBe(0)
 }))
 
 it('preflight omits history on the actual wire while ordinary child resume still restores it', () => withFixture(async (f, track) => {
@@ -163,7 +174,7 @@ it('preflight omits history on the actual wire while ordinary child resume still
     seed.messages.push({ role: 'user', content: 'Existing conversation' })
     for (let i = 0; i < 100; i++) seed.messages.push({ role: 'assistant', content: marker })
     seed.metadata.local_provider_binding = { profile: 'p'.repeat(512) }; await f.runtime.flushSessions()
-    const socketPath = join(f.dir, 'proxy.sock'); await new Promise<void>(r => proxy.listen(socketPath, r))
+    const socketPath = testSocketPath(f.dir, 'proxy'); await new Promise<void>(r => proxy.listen(socketPath, r))
     let inspected: RemoteTaskReview | undefined
     const prepared = track(await prepareRemoteTask({ ...f.remote, socketPath, resumeSessionId: seed.id }, f.rpc, async v => { inspected = v; return { kind: 'remote' } }))
     expect(inspected?.localRequirement).toContain('p'.repeat(512))

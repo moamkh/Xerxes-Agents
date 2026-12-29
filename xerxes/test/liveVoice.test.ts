@@ -1,10 +1,11 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { removeTestDirectory } from './support/tempWorkspace.js'
 import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -41,7 +42,7 @@ async function fixture(completeModel: LocalSuperagentHost['completeModel'], cloc
     root, databasePath, events, agent,
     say: (id: string, text: string) => agent.send({ message_id: id, text, source: 'voice' }),
     done: (id: string) => waitUntil(() => events.some(p => p.kind === 'voice' && p.message_id === id && !!p.stop), 2000, 5),
-    async close() { agent.close(); await rm(root, { recursive: true, force: true }) },
+    async close() { agent.close(); await removeTestDirectory(root) },
   }
 }
 
@@ -166,7 +167,7 @@ test('desktop RPC blocks bare answers during a permission, waits for the tool bo
     await expect(permission).resolves.toBe('reject')
     expect(await client.call('superagent.send', { ...params, text: 'Yes.', message_id: 'after' })).toMatchObject({ accepted: true })
     await waitUntil(() => events().some(e => e.message_id === 'after' && e.stop === 'completed'))
-  } finally { gate.resolve(); client?.close(); await server.stop(); await rm(root, { recursive: true, force: true }) }
+  } finally { gate.resolve(); client?.close(); await server.stop(); await removeTestDirectory(root) }
 })
 
 test('idle social voice streams once in the writer, but a follow-up request keeps the tool boundary', async () => {
@@ -599,7 +600,7 @@ test('closing the last preflight aborts downloads while another waiting surface 
     models.cancel(2)
     await expect(pending).rejects.toThrow()
     expect(active?.aborted).toBe(true)
-  } finally { await models.close(); await rm(root, { recursive: true, force: true }) }
+  } finally { await models.close(); await removeTestDirectory(root) }
 })
 
 test('the Electron protocol cannot initiate downloads, traverse directories, or proxy arbitrary URLs', async () => {

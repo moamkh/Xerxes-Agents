@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { expectPrivate } from './support/privatePaths.js'
 import { afterEach, expect, test } from 'bun:test'
 import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -61,7 +62,7 @@ test('an unconfigured Hub: save the app once, then Sign in with Slack and confir
   expect(await s.client.fails('supervisor.slack.connect')).toBe('unconfigured')
   const saved = await s.client.ok('supervisor.slack.app.save', { client_id: ` ${app.client_id} `, client_secret: `${app.client_secret}\n` })
   expect(saved).toMatchObject({ browser_sign_in: true, app: 'saved', connection: null }); expect(JSON.stringify(saved)).not.toContain(app.client_secret)
-  expect(s.calls).toEqual(['check']); expect((await stat(join(s.stateDir, 'slack-app.json'))).mode & 0o777).toBe(0o600)
+  expect(s.calls).toEqual(['check']); expectPrivate(join(s.stateDir, 'slack-app.json'))
   await s.signIn(); expect(s.calls).toEqual(['check', 'exchange', 'auth.test'])
   expect(await s.client.ok('supervisor.slack.status')).toMatchObject({ connection: null, pending_identity: account }); expect(await s.client.fails('supervisor.slack.app.remove')).toBe('conflict')
   expect(await s.client.ok('supervisor.slack.confirm_connection', account)).toMatchObject({ connection: account, pending_identity: null })

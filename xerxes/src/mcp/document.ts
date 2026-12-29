@@ -1,11 +1,12 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { openRegularFileSync } from '../security/regularFile.js'
 import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs'
 
 export function readMcpDocument(path: string, forEditing = false): string | undefined {
   let fd: number
-  try { fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | (forEditing ? constants.O_NOFOLLOW : 0)) }
+  try { fd = forEditing ? openRegularFileSync(path, constants.O_RDONLY) : openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0)) }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error }
   try {
     const stat = fstatSync(fd)

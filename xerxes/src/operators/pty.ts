@@ -30,6 +30,8 @@ const DEFAULT_MAX_PENDING_OUTPUT_CHARS = 1_000_000
 const DEFAULT_MAX_OUTPUT_CHARS = 4_000
 const DEFAULT_YIELD_MS = 1_000
 const OUTPUT_SETTLE_MS = 50
+// ConPTY opens a terminal with CSI sequences and an OSC window title before the shell is ready.
+const WINDOWS_CSI_CONTROL_PATTERN = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]/g
 
 export interface PtySessionSummary { readonly command: string; readonly exitCode: number | null; readonly running: boolean; readonly sessionId: string; readonly workdir: string }
 export interface PtyOutput extends PtySessionSummary { readonly maxOutputChars: number; readonly outputTruncated: boolean; readonly stdout: string; readonly yieldTimeMs: number; readonly note?: string }
@@ -91,7 +93,10 @@ export class PtySessionManager {
     try {
       terminal = new Bun.Terminal({
         cols: options.cols ?? 80, rows: options.rows ?? 24,
-        data: (_t, bytes) => { const text = decoder.decode(bytes, { stream: true }); output.append(text); mirror?.append(text); resolveWaiters(waiters) },
+        data: (_t, bytes) => {
+          const text = decoder.decode(bytes, { stream: true }); output.append(text); mirror?.append(text)
+          if (!isWindows() || output.hasActivity()) resolveWaiters(waiters)
+        },
         exit: () => { markTerminalExited(); resolveWaiters(waiters) },
       })
     } catch (error) {
@@ -109,7 +114,8 @@ export class PtySessionManager {
       workdir, process: child, terminal, terminalExited, markTerminalExited, ownsTerminal: wrapped.claimed, output, waiters, decoder, ...(mirror ? { mirror } : {}),
     }
     this.sessions.set(id, session)
-    void child.exited.then(code => {
+    void child.exited.then(async code => {
+      await settlePromise(terminalExited, OUTPUT_SETTLE_MS)
       const trailing = decoder.decode()
       if (trailing) { output.append(trailing); mirror?.append(trailing) }
       resolveWaiters(waiters)
@@ -195,7 +201,7 @@ export class PtySessionManager {
   private async read(session: PtySession, yieldTimeMs = DEFAULT_YIELD_MS, maxOutputChars = DEFAULT_MAX_OUTPUT_CHARS): Promise<PtyOutput> {
     const normYield = requireInt(yieldTimeMs, 'yieldTimeMs', 0)
     const normMax = requireInt(maxOutputChars, 'maxOutputChars', 0)
-    if (!session.output.hasData() && session.process.exitCode === null && normYield > 0) await waitForSessionActivity(session, normYield)
+    if (!session.output.hasActivity() && session.process.exitCode === null && normYield > 0) await waitForSessionActivity(session, normYield)
     if (session.output.hasData() && session.process.exitCode === null && normYield > 0) await waitForExit(session.process, Math.min(normYield, OUTPUT_SETTLE_MS))
     if (session.process.exitCode !== null && normYield > 0) await settlePromise(session.terminalExited, Math.min(normYield, OUTPUT_SETTLE_MS))
     const drained = session.output.take(normMax)
@@ -229,6 +235,7 @@ export class PtySessionManager {
 }
 
 class OutputBuffer {
+  private activity = false
   private dropped = false
   private chunks: string[] = []
   private head = 0
@@ -238,6 +245,7 @@ class OutputBuffer {
 
   append(value: string): void {
     if (!value) return
+    if (!isWindows() || value.replace(WINDOWS_CSI_CONTROL_PATTERN, '').length > 0) this.activity = true
     this.chunks.push(value)
     this.length += value.length
     while (this.length > this.limit && this.head < this.chunks.length) {
@@ -254,6 +262,7 @@ class OutputBuffer {
     this.compact()
   }
 
+  hasActivity(): boolean { return this.activity }
   hasData(): boolean { return this.length > 0 || this.dropped }
 
   take(maxChars: number): { readonly text: string; readonly truncated: boolean } {
@@ -275,6 +284,7 @@ class OutputBuffer {
       }
     }
     this.compact()
+    if (this.length === 0) this.activity = false
     return { text: values.join(''), truncated: this.length > 0 }
   }
 
@@ -297,7 +307,7 @@ function waitForSessionActivity(session: PtySession, timeoutMs: number): Promise
     const timer = setTimeout(() => { session.waiters.delete(wake); resolve() }, timeoutMs)
     const wake = () => { clearTimeout(timer); resolve() }
     session.waiters.add(wake)
-    if (session.output.hasData() || session.process.exitCode !== null) wake()
+    if (session.output.hasActivity() || session.process.exitCode !== null) wake()
   })
 }
 

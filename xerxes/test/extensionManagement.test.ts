@@ -18,7 +18,7 @@ const exec = (tools: ToolRegistry, name: string, args: JsonObject = { args: [] }
 test('installed native tool modules execute, disable immediately, and retain settings across restart', () => withTempDir(async root => {
   const p = join(root, 'fixture.ts'), manifest = join(root, 'settings.json')
   await writeFile(p, `export function register(registry) { registry.registerTool('fixture_echo', (...args) => args.join(' '), {name: 'fixture'}); }`)
-  const mgr = new ManagedPlugins(manifest)
+  using mgr = new ManagedPlugins(manifest)
   await mgr.change('install', p)
   const tools = new ToolRegistry()
   mgr.registerTools(tools)
@@ -26,7 +26,7 @@ test('installed native tool modules execute, disable immediately, and retain set
   await mgr.change('disable', 'fixture')
   await expect(exec(tools, 'plugin_fixture_echo', { args: ['hello', 'world'] })).rejects.toThrow('not registered')
   expect(tools.definitions().map(d => d.function.name)).not.toContain('plugin_fixture_echo')
-  const restarted = new ManagedPlugins(manifest)
+  using restarted = new ManagedPlugins(manifest)
   await restarted.load()
   expect(restarted.inventory()[0]).toMatchObject({ name: 'fixture', enabled: false })
   await restarted.change('enable', 'fixture')
@@ -39,7 +39,7 @@ test('installed native tool modules execute, disable immediately, and retain set
 test('plugin registration errors are actionable and do not persist a successful install', () => withTempDir(async root => {
   const p = join(root, 'bad.ts'), manifest = join(root, 'settings.json')
   await writeFile(p, `export function register(registry) { registry.registerHook('before', () => {}, {name: 'bad'}); }`)
-  const mgr = new ManagedPlugins(manifest)
+  using mgr = new ManagedPlugins(manifest)
   await expect(mgr.change('install', p)).rejects.toThrow('embedding host')
   expect(mgr.inventory()).toEqual([])
   expect(await Bun.file(manifest).exists()).toBe(false)
@@ -59,7 +59,8 @@ test('local skill installation preserves resources and rejects overwrites and sy
 }, 'local-skill-install-'))
 
 test('plugin mutations serialize across managers and repeated loads do not duplicate modules', () => withTempDir(async root => {
-  const manifest = join(root, 'plugins.json'), first = new ManagedPlugins(manifest), second = new ManagedPlugins(manifest)
+  const manifest = join(root, 'plugins.json')
+  using first = new ManagedPlugins(manifest), second = new ManagedPlugins(manifest)
   for (const n of ['one', 'two']) await writeFile(join(root, `${n}.ts`), `export function register(r) { r.registerTool('${n}', () => '${n}', {name: '${n}'}); }`)
   await Promise.all([first.change('install', join(root, 'one.ts')), second.change('install', join(root, 'two.ts'))])
   await first.load(); await first.load()
@@ -82,7 +83,7 @@ test('structured plugin tools reach the model with their own schema and receive 
     r.registerTool('forecast', { description: 'Forecast for a city', parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] }, execute: (i, ctx) => ({ city: i.city, aborted: ctx.signal?.aborted ?? null }) }, undefined, 'weather')
     r.registerTool('legacy', (...args) => args.length, undefined, 'weather')
   }`)
-  const mgr = new ManagedPlugins(join(root, 'plugins.json'))
+  using mgr = new ManagedPlugins(join(root, 'plugins.json'))
   await mgr.change('install', p)
   const tools = new ToolRegistry()
   mgr.registerTools(tools)
@@ -101,7 +102,7 @@ test('reload runs edited code, including edited helpers, and a failed reload kee
   const p = join(root, 'index.ts'), helper = join(root, 'helper.ts')
   await writeFile(helper, `export const word = 'first'`)
   await writeFile(p, `import { word } from './helper.ts'\nexport function register(r) { r.registerTool('word', () => word, {name: 'words'}); }`)
-  const mgr = new ManagedPlugins(join(root, 'plugins.json')), tools = new ToolRegistry()
+  using mgr = new ManagedPlugins(join(root, 'plugins.json')); const tools = new ToolRegistry()
   await mgr.change('install', p)
   mgr.registerTools(tools)
   expect(await exec(tools, 'plugin_word')).toBe('first')
@@ -122,7 +123,7 @@ test('reload runs edited code, including edited helpers, and a failed reload kee
 test('uninstall removes the manifest entry and refuses live calls but leaves the module file', () => withTempDir(async root => {
   const p = join(root, 'gone.ts'), manifest = join(root, 'plugins.json')
   await writeFile(p, `export function register(r) { r.registerTool('gone', () => 'here', {name: 'gone'}); }`)
-  const mgr = new ManagedPlugins(manifest), tools = new ToolRegistry()
+  using mgr = new ManagedPlugins(manifest); const tools = new ToolRegistry()
   await mgr.change('install', p)
   mgr.registerTools(tools)
   await expect(mgr.change('uninstall', 'gone')).resolves.toContain('Uninstalled')
@@ -138,7 +139,7 @@ test('uninstall removes the manifest entry and refuses live calls but leaves the
 test('managed plugins publish their slash commands with arguments and withdraw them when disabled', () => withTempDir(async root => {
   const p = join(root, 'cmd.ts')
   await writeFile(p, `export function register(r) { r.registerCommand('xshout', (args, ctx) => args.toUpperCase() + ' @' + ctx.cwd, { description: 'Shout' }, { name: 'shout' }) }`)
-  const mgr = new ManagedPlugins(join(root, 'plugins.json')), reg = new SlashPluginRegistry()
+  using mgr = new ManagedPlugins(join(root, 'plugins.json')); const reg = new SlashPluginRegistry()
   await mgr.change('install', p)
   expect(mgr.syncCommands(reg)).toEqual([])
   const cmd = reg.resolve('/xshout hi there')
@@ -179,13 +180,13 @@ test('broken enabled modules can still be disabled without reading their edited 
   for (const failure of ['edited', 'missing']) {
     const p = join(root, `${failure}.ts`), manifest = join(root, `${failure}.json`)
     await writeFile(p, `export function register(r) { r.registerTool('${failure}', () => 'ok', {name: '${failure}'}); }`)
-    const mgr = new ManagedPlugins(manifest)
+    using mgr = new ManagedPlugins(manifest)
     await mgr.change('install', p)
     if (failure === 'edited') await writeFile(p, 'invalid module contents')
     else await rm(p)
     await expect(mgr.change('disable', failure)).resolves.toContain('Disabled')
     expect(mgr.inventory()[0]?.enabled).toBe(false)
-    const restarted = new ManagedPlugins(manifest)
+    using restarted = new ManagedPlugins(manifest)
     await expect(restarted.load()).resolves.toBeUndefined()
     expect(restarted.inventory()[0]?.enabled).toBe(false)
   }
@@ -205,7 +206,7 @@ test('a missing, broken or renamed enabled module does not stop startup and leav
     { path: good, enabled: true, names: ['good'] },
   ]
   await writeFile(manifest, JSON.stringify(entries))
-  const mgr = new ManagedPlugins(manifest)
+  using mgr = new ManagedPlugins(manifest)
   await expect(mgr.load()).resolves.toBeUndefined()
   const inv = mgr.inventory()
   expect(inv.find(i => i.name === 'good')?.enabled).toBe(true)

@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { expect, test } from 'bun:test'
+import { join, resolve } from 'node:path'
 
 import { PromptSection, PromptTemplate, agentsSubdirFor, coerceImage, downloadImage, serializeImage, xerxesSubdirFor } from '../src/index.js'
 
@@ -12,8 +13,9 @@ test('prompt templates preserve canonical ordering while rendering only populate
 })
 
 test('core path helpers retain explicit home/environment routing without creating paths', () => {
-  expect(xerxesSubdirFor({ XERXES_HOME: '/tmp/xerxes-home' }, 'sessions', 'one.json')).toBe('/tmp/xerxes-home/sessions/one.json')
-  expect(agentsSubdirFor('/tmp/home', 'skills', 'demo')).toBe('/tmp/home/.agents/skills/demo')
+  const home = resolve('/tmp/xerxes-home'), agents = resolve('/tmp/home')
+  expect(xerxesSubdirFor({ XERXES_HOME: home }, 'sessions', 'one.json')).toBe(join(home, 'sessions', 'one.json'))
+  expect(agentsSubdirFor(agents, 'skills', 'demo')).toBe(join(agents, '.agents', 'skills', 'demo'))
 })
 
 test('multimodal helpers serialize binary images and bound HTTP downloads', async () => {

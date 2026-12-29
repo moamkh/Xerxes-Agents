@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { cosineSimilarity, getDefaultEmbedder, type Embedder } from './embedders.js'
-import { isAlreadyExists, isMissing, isRecord, openPreparedSqlite, statSig, statSigMatches, type FileStatSig, type PreparedSqlite } from './shared.js'
+import { errnoCode, isAlreadyExists, isMissing, isRecord, openPreparedSqlite, statSig, statSigMatches, type FileStatSig, type PreparedSqlite } from './shared.js'
 
 export type AccessStateUpdateResult = 'updated' | 'missing' | 'failed'
 export interface SemanticSearchResult { readonly data: unknown; readonly key: string; readonly similarity: number }
@@ -77,6 +77,22 @@ function bumpGen(map: Map<string, number>, key: string): number {
   return next
 }
 function tryStat(path: string): FileStatSig | undefined { try { return statSig(statSync(path)) } catch { return undefined } }
+
+const windowsSharingError = (error: unknown): boolean =>
+  process.platform === 'win32' && ['EPERM', 'EACCES', 'EBUSY'].includes(errnoCode(error) ?? '')
+
+// On Windows a reader can briefly block replacement of an existing file.
+// Retry just the rename while holding the same lock, never the transaction.
+function replaceMemoryFile(source: string, target: string, touchLock: () => void): void {
+  for (let delay = 5; ; delay *= 2) {
+    try { renameSync(source, target); return }
+    catch (error) {
+      if (delay > 160 || !windowsSharingError(error)) throw error
+      touchLock()
+      Atomics.wait(SLEEP_BUF, 0, 0, delay)
+    }
+  }
+}
 
 /** JSON-file key/value backend with stat-gated index/item caching and cross-process locking. */
 export class FileStorage implements MemoryStorage {
@@ -167,28 +183,34 @@ export class FileStorage implements MemoryStorage {
   save(key: string, data: unknown): boolean {
     const fn = `${new Bun.CryptoHasher('md5').update(key).digest('hex')}.json`, path = join(this.directory, fn)
     const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`, backup = `${path}.${process.pid}.${randomUUID()}.replaced`
+    let committed = false
     try {
       const raw = JSON.stringify(data)
       return this.withIndexLock(touchLock => {
-        const current = this.syncIndex(true), replaced = existsSync(path)
+        const current = this.syncIndex(true)
+        let moved = false, published = false
         try {
           writeFileSync(temporary, raw, 'utf8')
-          if (replaced) renameSync(path, backup)
-          renameSync(temporary, path)
+          if (existsSync(path)) { replaceMemoryFile(path, backup, touchLock); moved = true }
+          replaceMemoryFile(temporary, path, touchLock); published = true
           current[key] = fn
-          this.persistIndex(current, touchLock); this.commitIndexCache(current)
-          const gen = bumpGen(fileGenerations, path), sig = tryStat(path)
-          if (sig) this.cacheItem(key, sig, gen, raw, data); else this.itemCache.delete(key)
-          return true
+          this.persistIndex(current, touchLock)
+          committed = true
         } catch (error) {
-          rmSync(temporary, { force: true }); rmSync(path, { force: true })
-          if (replaced && existsSync(backup)) renameSync(backup, path)
+          // Never unlink the old payload on a staging failure. If restoration fails,
+          // leave the unique backup intact for recovery.
+          if (moved) replaceMemoryFile(backup, path, touchLock)
+          else if (published) rmSync(path, { force: true })
           throw error
         }
+        this.commitIndexCache(current)
+        const gen = bumpGen(fileGenerations, path), sig = tryStat(path)
+        if (sig) this.cacheItem(key, sig, gen, raw, data); else this.itemCache.delete(key)
+        return true
       })
     } catch { return false } finally {
       try { rmSync(temporary, { force: true }) } catch { /* ignore */ }
-      try { rmSync(backup, { force: true }) } catch { /* ignore */ }
+      if (committed) try { rmSync(backup, { force: true }) } catch { /* ignore */ }
     }
   }
 
@@ -219,7 +241,9 @@ export class FileStorage implements MemoryStorage {
     const sig = tryStat(this.indexFile)
     if (!sig) return strict ? { ...this.index } : this.index
     const gen = dirGenerations.get(this.directory) ?? 0
-    if (this.indexGen === gen && statSigMatches(this.indexStat, sig)) return strict ? { ...this.index } : this.index
+    // Windows can reuse an index signature after atomic replacements by another writer.
+    // Always read the current file while holding the cross-process write lock.
+    if (!(strict && process.platform === 'win32') && this.indexGen === gen && statSigMatches(this.indexStat, sig)) return strict ? { ...this.index } : this.index
     const current = this.readIndexFile()
     if (!current) { if (strict) throw new Error(`Memory index became corrupt: ${this.indexFile}`); return this.index }
     this.index = current; this.indexKeys = undefined; this.indexStat = sig; this.indexGen = gen
@@ -233,18 +257,20 @@ export class FileStorage implements MemoryStorage {
     } catch { return undefined }
   }
 
-  private persistIndex(index: Record<string, string>, touchLock?: () => void): void {
+  private persistIndex(index: Record<string, string>, touchLock: () => void): void {
     const tmp = `${this.indexFile}.${process.pid}.${randomUUID()}.tmp`
-    try { writeFileSync(tmp, JSON.stringify(index), 'utf8'); renameSync(tmp, this.indexFile) }
-    catch (error) { rmSync(tmp, { force: true }); touchLock?.(); throw error }
+    try { writeFileSync(tmp, JSON.stringify(index), 'utf8'); replaceMemoryFile(tmp, this.indexFile, touchLock) }
+    catch (error) { rmSync(tmp, { force: true }); touchLock(); throw error }
   }
 
   private withIndexLock<T>(transaction: (touchLock: () => void) => T): T {
     const lock = `${this.indexFile}.lock`, deadline = Date.now() + this.lockTimeoutMs
     while (true) {
       try { mkdirSync(lock); break } catch (error) {
-        if (!isAlreadyExists(error)) throw error
-        if (this.isStaleAndUnchanged(lock)) {
+        // A just-removed Windows directory may still be pending deletion.
+        // Wait within the original timeout without disturbing its owner.
+        if (!isAlreadyExists(error) && !windowsSharingError(error)) throw error
+        if (isAlreadyExists(error) && this.isStaleAndUnchanged(lock)) {
           try { rmSync(lock, { force: true, recursive: true }) } catch (e) { if (!isMissing(e)) throw e }
           continue
         }
@@ -258,11 +284,11 @@ export class FileStorage implements MemoryStorage {
 
   private isStaleAndUnchanged(lock: string): boolean {
     let firstMtime: number, firstSeen: number
-    try { firstMtime = statSync(lock).mtimeMs; firstSeen = Date.now() } catch (e) { if (isMissing(e)) return false; throw e }
+    try { firstMtime = statSync(lock).mtimeMs; firstSeen = Date.now() } catch (e) { if (isMissing(e) || windowsSharingError(e)) return false; throw e }
     if (firstSeen - firstMtime < this.staleLockMs) return false
     while (true) {
       let curMtime: number
-      try { curMtime = statSync(lock).mtimeMs } catch (e) { return isMissing(e) }
+      try { curMtime = statSync(lock).mtimeMs } catch { return false }
       if (curMtime !== firstMtime || Date.now() - curMtime < this.staleLockMs) return false
       if (Date.now() - firstSeen >= this.staleLockMs) return true
       Atomics.wait(SLEEP_BUF, 0, 0, 5)

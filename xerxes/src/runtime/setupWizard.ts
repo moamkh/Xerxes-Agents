@@ -1,7 +1,9 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
-import { chmod, mkdir, writeFile } from 'node:fs/promises'
+import { atomicWriteText } from '../core/atomicFs.js'
+import { protectNewWindowsPath } from '../security/windowsPrivate.js'
+import { mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
 import { DEFAULT_PERMISSION_MODE } from '../streaming/permissions.js'
@@ -37,9 +39,8 @@ const yamlScalar = (v: unknown): string =>
   typeof v === 'number' || typeof v === 'boolean' ? String(v) : (v === undefined || v === null) ? 'null' : JSON.stringify(v)
 
 export async function writeSetupConfig(answers: Readonly<Record<string, unknown>>, target: string): Promise<string> {
-  await mkdir(dirname(target), { recursive: true, mode: 0o700 })
+  if (await mkdir(dirname(target), { recursive: true, mode: 0o700 })) protectNewWindowsPath(dirname(target), true)
   const body = `${Object.entries(answers).map(([k, v]) => `${k}: ${yamlScalar(v)}`).join('\n')}\n`
-  await writeFile(target, body, { encoding: 'utf8', mode: 0o600 })
-  await chmod(target, 0o600)
+  await atomicWriteText(target, body, { mode: 0o600, beforeRename: protectNewWindowsPath })
   return target
 }

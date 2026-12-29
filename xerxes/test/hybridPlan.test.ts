@@ -2,7 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { expectPrivate } from './support/privatePaths.js'
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -273,8 +274,8 @@ test('PlanStore round trip with 0600 file and 0700 directory', async () => {
   expect(listing).toEqual([
     { id: 'plan-test', name: 'My plan', objective: 'test objective', reviewed: true, savedAt: '2026-11-03T10:00:00.000Z', steps: 4 },
   ])
-  expect((await stat(join(dir, 'plans', 'plan-test.json'))).mode & 0o777).toBe(0o600)
-  expect((await stat(join(dir, 'plans'))).mode & 0o777).toBe(0o700)
+  expectPrivate(join(dir, 'plans', 'plan-test.json'), 0o600)
+  expectPrivate(join(dir, 'plans'), 0o700)
   expect(await readdir(join(dir, 'plans'))).toEqual(['plan-test.json'])
 
   expect(await store.remove('plan-test')).toBe(true)

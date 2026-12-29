@@ -92,7 +92,7 @@ export function workflowPreflightPorts(profileStore: ProfileStore, workspaceRoot
   return {
     worktreeAvailable: () => {
       const cwd = getActiveSession<{ cwd: string }>()?.cwd ?? workspaceRoot
-      const probe = Bun.spawnSync(['git', '-C', cwd, 'rev-parse', '--is-inside-work-tree'], { stdout: 'pipe', stderr: 'ignore' })
+      const probe = Bun.spawnSync(['git', '-C', cwd, 'rev-parse', '--is-inside-work-tree'], { stdout: 'pipe', stderr: 'ignore', windowsHide: true })
       return probe.exitCode === 0 && probe.stdout.toString().trim() === 'true'
     },
     resolveModel: (profile?: string) => !profile || profileStore.get(profile) ? 'ok' : `no provider profile named ${JSON.stringify(profile)} is configured (see /provider list)`,
@@ -235,7 +235,14 @@ async function createHeadlessWorkspace(input: {
   if (!connection) throw input.missingConnectionError()
   const permissionMode = input.permissionModeOverride ?? input.permissionModeFor?.(connection.permissionMode) ?? connection.permissionMode
   const mcpManager = new MCPManager(), lspManager = loadConfiguredLsp(xerxesHome()), computerUseHost = new MacOSComputerUseHost()
-  const disposeBase = async () => { try { await computerUseHost.dispose() } finally { try { await lspManager.close() } finally { await mcpManager.disconnectAll() } } }
+  const settingsStore = new AgentSettingsStore(join(xerxesHome(), 'daemon', 'agent-settings.sqlite'))
+  const disposeBase = async () => {
+    try { await computerUseHost.dispose() } finally {
+      try { await lspManager.close() } finally {
+        try { await mcpManager.disconnectAll() } finally { settingsStore.close() }
+      }
+    }
+  }
   try {
     await startConfiguredMcpServers(mcpManager, mcpHostOptions(workspaceRoot))
     const tools = new ToolRegistry(input.deferredToolLoading === true ? { deferredToolLoading: true } : {}), mcpTools = registerMcpTools(tools, mcpManager)
@@ -244,7 +251,6 @@ async function createHeadlessWorkspace(input: {
     await skillRegistry.refresh(...defaultSkillDiscoveryRoots({ cwd: workspaceRoot }))
     const memoryToolContext = memoryToolContextResolver(workspaceRoot), agentMemory = new AgentMemory({ projectRoot: workspaceRoot })
     const computerUseTool = computerUseHost.toolOptions(config.runtime), extraTools = parseExtraTools(config.runtime, process.env)
-    const settingsStore = new AgentSettingsStore(join(xerxesHome(), 'daemon', 'agent-settings.sqlite'))
     registerCoreTools(tools, {
       ...extraToolOptions(extraTools), modelInventory: profileInventoryHost(profileStore, settingsStore),
       workspaceRoot, activeWorkspaceRoot: () => getActiveSession<{ cwd: string }>()?.cwd,
@@ -411,8 +417,8 @@ async function runOneShot(
     missingConnectionError: () => new RuntimeConnectionRequiredError('One-shot execution requires a configured runtime connection or active provider profile'),
   })
   let oneShotSwarmHost: DaemonSwarmHost | undefined
+  const sessionId = saveRun ? newOneShotSessionId() : `oneshot-${crypto.randomUUID()}`
   try {
-    const sessionId = saveRun ? newOneShotSessionId() : `oneshot-${crypto.randomUUID()}`
     oneShotSwarmHost = new DaemonSwarmHost({
       profileStore: ws.profileStore, fallbackLlm: ws.llm, defaultModel: () => ws.model,
       permissionMode: () => ws.permissionMode, lspManager: ws.lspManager, mcpManager: ws.mcpManager,
@@ -563,7 +569,15 @@ async function runOneShot(
       })
     } else if (wroteText) process.stdout.write('\n')
     if (terminalProviderError !== undefined) process.exitCode = 1
-  } finally { try { await oneShotSwarmHost?.close() } finally { await ws.dispose() } }
+  } finally {
+    try { try { await oneShotSwarmHost?.close() } finally { await ws.dispose() } }
+    finally {
+      // A pooled socket keeps a completed CLI invocation alive. Leave other sessions alone.
+      const codex = await import('../streaming/codexWebSocket.js')
+      codex.closeCodexWebSocketSessions(sessionId)
+      codex.clearCodexWebSocketFallback(sessionId)
+    }
+  }
 }
 
 export async function runResumedOneShot(

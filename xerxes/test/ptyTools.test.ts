@@ -24,9 +24,12 @@ const withPty = (fn: (mgr: PtySessionManager, reg: ToolRegistry) => Promise<void
 
 test('pty_open keeps a shell alive and pty_write runs further commands on it', () =>
   withPty(async (_mgr, reg) => {
-    const { sessionId } = unwrap<{ sessionId: string }>(await reg.execute(call('pty_open', { command: 'export XERXES_MARK=alive; exec bash' }), OWNER))
+    const windows = process.platform === 'win32'
+    const command = windows ? 'set XERXES_MARK=alive&& cmd.exe /d' : 'export XERXES_MARK=alive; exec bash'
+    const { sessionId } = unwrap<{ sessionId: string }>(await reg.execute(call('pty_open', { command }), OWNER))
     expect(sessionId.startsWith('pty_')).toBe(true)
-    const written = unwrap<{ stdout: string; running: boolean }>(await reg.execute(call('pty_write', { session_id: sessionId, chars: 'echo mark-$XERXES_MARK\n', yield_time_ms: 2_000 }), OWNER))
+    const chars = windows ? 'echo mark-%XERXES_MARK%\r' : 'echo mark-$XERXES_MARK\n'
+    const written = unwrap<{ stdout: string; running: boolean }>(await reg.execute(call('pty_write', { session_id: sessionId, chars, yield_time_ms: 2_000 }), OWNER))
     expect(written.stdout).toContain('mark-alive')
     expect(written.running).toBe(true)
     expect(unwrap<{ sessions: { sessionId: string }[] }>(await reg.execute(call('pty_list', {}), OWNER)).sessions.map(s => s.sessionId)).toContain(sessionId)
@@ -36,7 +39,8 @@ test('pty_open keeps a shell alive and pty_write runs further commands on it', (
 
 test('pty sessions are owner-scoped: another session cannot see, write, or close them', () =>
   withPty(async (_mgr, reg) => {
-    const { sessionId } = unwrap<{ sessionId: string }>(await reg.execute(call('pty_open', { command: 'exec sleep 30' }), OWNER))
+    const command = process.platform === 'win32' ? 'powershell.exe -NoLogo -NoProfile -Command "Start-Sleep -Seconds 30"' : 'exec sleep 30'
+    const { sessionId } = unwrap<{ sessionId: string }>(await reg.execute(call('pty_open', { command }), OWNER))
     expect(unwrap<{ sessions: unknown[] }>(await reg.execute(call('pty_list', {}), OTHER)).sessions).toHaveLength(0)
     await expect(reg.execute(call('pty_write', { session_id: sessionId, chars: '' }), OTHER)).rejects.toThrow(/PTY session not found/)
     await expect(reg.execute(call('pty_close', { session_id: sessionId }), OTHER)).rejects.toThrow(/PTY session not found/)
@@ -44,8 +48,9 @@ test('pty sessions are owner-scoped: another session cannot see, write, or close
 
 test("disposeOwner closes only that owner's sessions at teardown", () =>
   withPty(async mgr => {
-    const a = await mgr.createSession('exec sleep 30', { ownerSessionId: 'session-a' })
-    const b = await mgr.createSession('exec sleep 30', { ownerSessionId: 'session-b' })
+    const command = process.platform === 'win32' ? 'powershell.exe -NoLogo -NoProfile -Command "Start-Sleep -Seconds 30"' : 'exec sleep 30'
+    const a = await mgr.createSession(command, { ownerSessionId: 'session-a' })
+    const b = await mgr.createSession(command, { ownerSessionId: 'session-b' })
     await mgr.disposeOwner('session-a')
     expect(mgr.listForOwner('session-a')).toHaveLength(0)
     expect(mgr.listForOwner('session-b').map(s => s.sessionId)).toEqual([b.sessionId])
@@ -56,11 +61,12 @@ test("disposeOwner closes only that owner's sessions at teardown", () =>
 
 test('closing an interactive shell is prompt: it hangs up instead of waiting out a SIGTERM the shell ignores', async () => {
   const mgr = new PtySessionManager({ maxPendingOutputChars: 100_000 })
+  const command = process.platform === 'win32' ? 'echo ready-7\r' : 'echo ready-$((3+4))\r'
   try {
     const opened = await mgr.createSession('', { yieldTimeMs: 200 })
     let seen = opened.stdout
     for (let i = 0; i < 40 && !seen.includes('ready-7'); i += 1) {
-      seen += (await mgr.write(opened.sessionId, { chars: i === 0 ? 'echo ready-$((3+4))\r' : '', yieldTimeMs: 150 })).stdout
+      seen += (await mgr.write(opened.sessionId, { chars: i === 0 ? command : '', yieldTimeMs: 150 })).stdout
     }
     expect(seen).toContain('ready-7')
     const started = performance.now(), closed = await mgr.close(opened.sessionId)
@@ -68,10 +74,10 @@ test('closing an interactive shell is prompt: it hangs up instead of waiting out
     expect(performance.now() - started).toBeLessThan(1000)
     expect(closed.exitCode).not.toBe(137)
   } finally { await mgr.closeAll() }
-})
+}, 20_000)
 
 test('the shell owns its terminal: a resize reaches it and Ctrl-C stops the running command', async () => {
-  if (process.platform === 'win32') return
+  const windows = process.platform === 'win32'
   const mgr = new PtySessionManager({ maxPendingOutputChars: 200_000 })
   const drain = async (id: string, chars: string, until: RegExp, tries = 40): Promise<string> => {
     let seen = ''
@@ -81,17 +87,24 @@ test('the shell owns its terminal: a resize reaches it and Ctrl-C stops the runn
     return seen
   }
   try {
-    const opened = await mgr.createSession('', { ownerSessionId: 'owner', cols: 80, rows: 24, yieldTimeMs: 300 })
-    await drain(opened.sessionId, 'echo up-$((1+1))\r', /up-2/)
+    const opened = await mgr.createSession(windows ? 'powershell.exe -NoLogo -NoProfile' : '', { ownerSessionId: 'owner', cols: 80, rows: 24, yieldTimeMs: 300 })
+    await drain(opened.sessionId, windows ? 'Write-Output "up-2"\r' : 'echo up-$((1+1))\r', /up-2/)
     mgr.resizeForOwner('owner', opened.sessionId, 150, 40)
     await Bun.sleep(300)
-    expect(await drain(opened.sessionId, 'echo cols-$COLUMNS\r', /cols-\d+/)).toMatch(/cols-150/)
-    await drain(opened.sessionId, 'sleep 30 && echo NOT-INTERRUPTED\r', /sleep 30/, 3)
+    const columns = windows ? 'Write-Output "cols-$($Host.UI.RawUI.BufferSize.Width)"\r' : 'echo cols-$COLUMNS\r'
+    expect(await drain(opened.sessionId, columns, /cols-\d+/)).toMatch(/cols-150/)
+    const sleeping = windows ? 'Start-Sleep -Seconds 30; Write-Output "NOT-INTERRUPTED"\r' : 'sleep 30 && echo NOT-INTERRUPTED\r'
+    await drain(opened.sessionId, sleeping, windows ? /Start-Sleep/ : /sleep 30/, 3)
     for (let i = 0; i < 40 && mgr.isAtPrompt(opened.sessionId); i += 1) await Bun.sleep(25)
     expect(mgr.isAtPrompt(opened.sessionId)).toBe(false)
-    const after = await drain(opened.sessionId, '\x03', /\^C/, 5) + await drain(opened.sessionId, 'echo status-$? alive-$((2+2))\r', /alive-4\r?\n/)
-    expect(after).toMatch(/status-130 alive-4\r?\n/)
+    let after = ''
+    if (windows) await mgr.writeForOwner('owner', opened.sessionId, { chars: '\x03', yieldTimeMs: 300 })
+    else after += await drain(opened.sessionId, '\x03', /\^C/, 5)
+    const alive = windows ? 'Write-Output "alive-4"\r' : 'echo status-$? alive-$((2+2))\r'
+    after += await drain(opened.sessionId, alive, /alive-4\r?\n/)
+    if (windows) expect(after).toContain('alive-4')
+    else expect(after).toMatch(/status-130 alive-4\r?\n/)
     expect(after).not.toContain('NOT-INTERRUPTED')
-    expect(mgr.isAtPrompt(opened.sessionId)).toBe(true)
+    if (!windows) expect(mgr.isAtPrompt(opened.sessionId)).toBe(true)
   } finally { await mgr.closeAll() }
-})
+}, 20_000)

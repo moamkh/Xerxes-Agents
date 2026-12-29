@@ -13,7 +13,8 @@ import { LearnedBadge } from './LearnedPanel.js'
 import { PickerLayer } from './Overlays.js'
 import { useDismissHandlers, useFixedPlacement } from './pickerPrimitives.js'
 import { ProjectMonogram } from './ProjectMonogram.js'
-import { isMacPlatform } from './runModeView.js'
+import { isWindowsPlatform, shortcutKeys } from './platform.js'
+import { isMacPlatform, localMachineLabel } from './runModeView.js'
 import { ageOf, store, type Snapshot } from './store.js'
 import { T3Icon } from './T3Icons.js'
 import { RuntimeBrandIcon } from './T3ModelPicker.js'
@@ -93,11 +94,7 @@ function BranchLabel({ branch }: { readonly branch: string }): ReactElement {
   return <span className="t3-thread__branch-label"><T3Icon name="gitBranch" size={11} className="t3-thread__branch-ico" /><span className="t3-thread__branch">{branch}</span></span>
 }
 const focusFirstMenuItem = (p: HTMLElement): void => { p.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true }) }
-const revealLabel = (): string => {
-  if (typeof navigator === 'undefined') return 'Reveal in Finder'
-  const ua = `${navigator.platform ?? ''} ${navigator.userAgent ?? ''}`
-  return /Win/i.test(ua) ? 'Show in Explorer' : !/Mac/i.test(ua) ? 'Show in Files' : 'Reveal in Finder'
-}
+const revealLabel = (): string => isMacPlatform() ? 'Reveal in Finder' : isWindowsPlatform() ? 'Show in File Explorer' : 'Show in Files'
 
 type FolderMenuState =
   | { readonly kind: 'local'; readonly key: string; readonly cwd: string; readonly label: string; readonly contextId?: number; readonly x: number; readonly y: number }
@@ -167,7 +164,7 @@ export function T3Sidebar({
   const hiddenWs = useMemo(() => new Set(inbox.hiddenWorkspaces.map(normalizeWorkspacePath).filter(Boolean)), [inbox.hiddenWorkspaces])
   const isWsVisible = (cwd: string, remote: boolean): boolean => remote || !cwd || !hiddenWs.has(normalizeWorkspacePath(cwd))
   const visibleSections = useMemo(() => sections.filter(s => isWsVisible(s.cwd, s.kind === 'context' && s.context.remote)), [sections, hiddenWs])
-  const currentHost = snap.contextHost ?? hostOfScope(snap.storageScope) ?? THIS_MAC
+  const currentHost = snap.contextHost ?? hostOfScope(snap.storageScope) ?? THIS_MAC, localLabel = localMachineLabel(true)
   const threadMeta = useThreadMetaCache()
 
   const observations = useMemo((): readonly ThreadMetaObservation[] => {
@@ -256,9 +253,10 @@ export function T3Sidebar({
   const renderCard = (r: T3SidebarRow, variant: 'inbox' | 'folder' | 'snoozed' | 'settled'): ReactElement => {
     const title = r.snippet ?? r.title, proj = workspaceName(r.cwd) || 'workspace'
     const host = r.host || (r.contextId === undefined ? currentHost : ''), showHost = Boolean(host && (host !== THIS_MAC || hasMultiHost))
+    const displayHost = host === THIS_MAC ? localLabel : host
     if (variant === 'settled') return (
       <div key={r.id} className={`t3-thread-wrap t3-thread-wrap--settled${r.current ? ' is-current' : ''}`}>
-        <button type="button" className={`sess t3-settled-row${r.current ? ' is-current' : ''}`} onClick={() => openRow(r)} onContextMenu={e => { e.preventDefault(); openMenu(r, e.clientX, e.clientY) }} title={`${proj}${showHost ? ` · ${host}` : ''} · ${title}`}>
+        <button type="button" className={`sess t3-settled-row${r.current ? ' is-current' : ''}`} onClick={() => openRow(r)} onContextMenu={e => { e.preventDefault(); openMenu(r, e.clientX, e.clientY) }} title={`${proj}${showHost ? ` · ${displayHost}` : ''} · ${title}`}>
           <ProjectMonogram name={proj} seed={r.cwd} size={14} /><span className="sess__t t3-settled-row__title">{title}</span><RuntimeBrandIcon provider={r.provider ?? 'xerxes'} size={12} />{r.age && <span className="sess__age t3-thread__age">{r.age}</span>}
         </button>
         <div className="t3-thread__hover-actions"><button type="button" className="t3-thread__act" title="Pin thread" aria-label={`Pin ${title}`} onClick={e => { e.stopPropagation(); onTogglePin(r.id, title) }}><T3Icon name="pin" size={13} /></button></div>
@@ -272,7 +270,7 @@ export function T3Sidebar({
       <div key={r.id} className={`t3-thread-wrap${nested ? ' t3-thread-wrap--nested' : ''}${r.current ? ' is-current' : ''}${r.offline ? ' is-offline' : ''}${snoozeOpen ? ' has-menu' : ''}`}
         data-thread-id={r.id} data-thread-status={r.offline && tone === 'idle' ? 'offline' : tone} data-thread-provider={prov}>
         <button type="button" className={`sess t3-thread${nested ? ' t3-thread--nested' : ''}${rich ? ' t3-thread--nested-rich' : ''}${r.current ? ' is-current' : ''}`}
-          aria-haspopup={r.contextId === undefined ? 'menu' : undefined} title={r.opensWindow ? 'Open this session while the current task continues' : `${proj}${showHost ? ` · ${host}` : ''} · ${title}`}
+          aria-haspopup={r.contextId === undefined ? 'menu' : undefined} title={r.opensWindow ? 'Open this session while the current task continues' : `${proj}${showHost ? ` · ${displayHost}` : ''} · ${title}`}
           onClick={() => openRow(r)} onContextMenu={e => { e.preventDefault(); openMenu(r, e.clientX, e.clientY) }}
           onKeyDown={e => { if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); const b = e.currentTarget.getBoundingClientRect(); openMenu(r, b.left, b.bottom) } }}>
           {nested ? (
@@ -286,7 +284,7 @@ export function T3Sidebar({
             </div>
           ) : (
             <div className="t3-thread__card">
-              <div className="t3-thread__meta"><ProjectMonogram name={proj} seed={r.cwd} size={14} /><span className="t3-thread__project">{proj}</span>{showHost && <span className="t3-thread__host">· {host}</span>}<span className="t3-thread__spacer" /><span className="t3-thread__right">{renderStatus(r, tone, age, true, variant, wakeAt)}</span></div>
+              <div className="t3-thread__meta"><ProjectMonogram name={proj} seed={r.cwd} size={14} /><span className="t3-thread__project">{proj}</span>{showHost && <span className="t3-thread__host">· {displayHost}</span>}<span className="t3-thread__spacer" /><span className="t3-thread__right">{renderStatus(r, tone, age, true, variant, wakeAt)}</span></div>
               <div className="t3-thread__title-row"><span className="sess__t t3-thread__title">{title}</span></div>
               <div className="t3-thread__sub">{branch ? <BranchLabel branch={branch} /> : <span className="t3-thread__branch" />}{prov !== 'xerxes' && <span className="t3-thread__provider" aria-hidden="true"><RuntimeBrandIcon provider={prov} size={13} /></span>}</div>
             </div>
@@ -375,7 +373,7 @@ export function T3Sidebar({
           {addProjectOpen && (
             <PickerLayer><div ref={addProjectPopRef} className="t3-add-pop" role="menu" onKeyDown={e => moveMenuFocus(e, e.currentTarget)} aria-label="Add project source" style={PORTALED_POPOVER_STYLE}>
               <div className="t3-scope-pop__label">Add project</div>
-              <button type="button" role="menuitem" className="t3-add-pop__option" onClick={() => { setAddProjectOpen(false); store.chooseWorkspace() }}><span className="t3-add-pop__icon" aria-hidden="true"><T3Icon name="monitor" size={14} /></span><span className="t3-add-pop__text"><strong>Local folder</strong><small>Open a project on This Mac</small></span></button>
+              <button type="button" role="menuitem" className="t3-add-pop__option" onClick={() => { setAddProjectOpen(false); store.chooseWorkspace() }}><span className="t3-add-pop__icon" aria-hidden="true"><T3Icon name="monitor" size={14} /></span><span className="t3-add-pop__text"><strong>Local folder</strong><small>Open a project on {localLabel}</small></span></button>
               <button type="button" role="menuitem" className="t3-add-pop__option" onClick={() => { setAddProjectOpen(false); requestWorkspaceSshForm(); onOpen('workspace') }}><span className="t3-add-pop__icon" aria-hidden="true"><T3Icon name="server" size={14} /></span><span className="t3-add-pop__text"><strong>Connect via SSH</strong><small>Open a project on a remote host</small></span></button>
             </div></PickerLayer>
           )}
@@ -423,16 +421,16 @@ export function T3Sidebar({
                 <section key={mKey} className={`t3-machine${machine.isLocal ? ' t3-machine--local' : ' t3-machine--remote'}`} data-machine-group={machine.host} data-collapsed={mFold || undefined}>
                   <div className="t3-machine__head">
                     <button type="button" className="t3-machine__cap" aria-expanded={!mFold} aria-haspopup={!machine.isLocal ? 'menu' : undefined}
-                      title={`${machine.host} · ${rendered.length} ${rendered.length === 1 ? 'project' : 'projects'}${!machine.isLocal ? ' (right-click for options)' : ''}`}
+                      title={`${machine.isLocal ? localLabel : machine.host} · ${rendered.length} ${rendered.length === 1 ? 'project' : 'projects'}${!machine.isLocal ? ' (right-click for options)' : ''}`}
                       onClick={() => toggleCollapsed(mKey)}
                       onContextMenu={e => { if (machine.isLocal) return; e.preventDefault(); const f = rendered[0]?.section; setFolderMenu({ kind: 'remote', key: mKey, cwd: f?.cwd ?? '', label: machine.host, alias: (f?.kind === 'context' ? f.context.alias : undefined) || machine.host, ...(f?.kind === 'context' ? { contextId: f.context.id } : {}), x: e.clientX, y: e.clientY }) }}>
                       <T3Icon name={machine.isLocal ? 'monitor' : 'server'} size={12} className="t3-machine__ico" />
-                      <span className="t3-machine__name">{machine.host}</span>
+                      <span className="t3-machine__name">{machine.isLocal ? localLabel : machine.host}</span>
                       {mDot && <span className="t3-folder__dot" data-tone={mDot} aria-hidden="true" />}
                       {mFold && allMRows.length > 0 && <span className="t3-machine__count">{allMRows.length}</span>}
                       <T3Icon name="chevronDown" size={11} className={`t3-folder__chev${mFold ? ' is-collapsed' : ''}`} />
                     </button>
-                    {machine.isLocal && <button type="button" className="t3-machine__action" title="Add project folder on This Mac…" aria-label="Add project on This Mac" onClick={() => store.chooseWorkspace()}><T3Icon name="plus" size={12} /></button>}
+                    {machine.isLocal && <button type="button" className="t3-machine__action" title={`Add project folder on ${localLabel}…`} aria-label={`Add project on ${localLabel}`} onClick={() => store.chooseWorkspace()}><T3Icon name="plus" size={12} /></button>}
                   </div>
                   {!mFold && (
                     <div className="t3-machine__projects">
@@ -542,7 +540,7 @@ export function T3Sidebar({
           {runtimeStatus}
           <span className="t3-side__foot-utils" role="group" aria-label="App">
             <button type="button" className="t3-foot-link t3-foot-link--icon" disabled={!online} title="Usage & provider plans" aria-label="Usage" onClick={() => onOpen('usage')}><T3Icon name="barChart" size={14} /></button>
-            <button type="button" className="t3-foot-link t3-foot-link--icon vibes-foot__settings" title="Settings (⌘,)" aria-label="Settings" onClick={() => store.openSettings()}><T3Icon name="settingsGear" size={14} /></button>
+            <button type="button" className="t3-foot-link t3-foot-link--icon vibes-foot__settings" title={`Settings (${shortcutKeys('⌘,', isMacPlatform())})`} aria-label="Settings" onClick={() => store.openSettings()}><T3Icon name="settingsGear" size={14} /></button>
           </span>
         </div>
       </footer>

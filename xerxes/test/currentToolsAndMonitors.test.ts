@@ -1,7 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, jest, test } from 'bun:test'
 import { createHmac } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
@@ -125,7 +125,12 @@ describe('Session Monitors End-to-End (Terminal, File, WebSocket, Webhook)', () 
     try {
       const started = await callTool<{ procId: string; running: boolean }>(
         tools, 'exec_command',
-        { cmd: 'sh', args: ['-c', 'sleep 0.12; echo "SERVER_READY port=4321"; sleep 0.22; echo "DRAIN_COMPLETE"; exit 0'], run_in_background: true }, ctx
+        {
+          ...(process.platform === 'win32'
+            ? { cmd: process.execPath, args: ['-e', 'await Bun.sleep(120); console.log("SERVER_READY port=4321"); await Bun.sleep(220); console.log("DRAIN_COMPLETE")'] }
+            : { cmd: 'sh', args: ['-c', 'sleep 0.12; echo "SERVER_READY port=4321"; sleep 0.22; echo "DRAIN_COMPLETE"; exit 0'] }),
+          run_in_background: true,
+        }, ctx
       )
       expect(started.running).toBe(true)
       const outputWatch = await callTool<{ id: string; state: string; trigger: string }>(
@@ -347,10 +352,16 @@ describe('Core File, Process, Interactive PTY, and Skill Tools End-to-End', () =
       const grepOut = await callTool<string>(tools, 'GrepTool', { pattern: 'verified edit', output_mode: 'content' }, ctx)
       expect(JSON.stringify(grepOut)).toContain('adder.ts'); expect(JSON.stringify(grepOut)).toContain('verified edit')
 
-      const fg = await callTool<{ exitCode: number; stdout: string }>(tools, 'exec_command', { cmd: 'sh', args: ['-c', 'printf "fg-ok"'] }, ctx)
+      const fgCommand = process.platform === 'win32'
+        ? { cmd: process.execPath, args: ['-e', 'process.stdout.write("fg-ok")'] }
+        : { cmd: 'sh', args: ['-c', 'printf "fg-ok"'] }
+      const fg = await callTool<{ exitCode: number; stdout: string }>(tools, 'exec_command', fgCommand, ctx)
       expect(fg.exitCode).toBe(0); expect(fg.stdout).toBe('fg-ok')
+      const bgCommand = process.platform === 'win32'
+        ? { cmd: process.execPath, args: ['-e', 'console.log("bg-line-1"); await Bun.sleep(10_000)'] }
+        : { cmd: 'sh', args: ['-c', 'echo "bg-line-1"; sleep 10'] }
       const bg = await callTool<{ procId: string; running: boolean }>(
-        tools, 'exec_command', { cmd: 'sh', args: ['-c', 'echo "bg-line-1"; sleep 10'], run_in_background: true }, ctx
+        tools, 'exec_command', { ...bgCommand, run_in_background: true }, ctx
       )
       expect(bg.running).toBe(true); const listedCmds = await callTool<{ processes: Array<{ procId: string }> }>(tools, 'list_commands', {}, ctx)
       expect(listedCmds.processes.some(p => p.procId === bg.procId)).toBe(true)
@@ -361,15 +372,18 @@ describe('Core File, Process, Interactive PTY, and Skill Tools End-to-End', () =
       const killed = await callTool<{ killed?: boolean; signalled?: boolean }>(tools, 'kill_command', { proc_id: bg.procId, signal: 'SIGKILL' }, ctx)
       expect(killed).toBeDefined()
 
+      const windows = process.platform === 'win32'
+      const ptyCommand = windows ? 'set XERXES_PTY_STATE=persisted_42&& cmd.exe /d' : 'export XERXES_PTY_STATE=persisted_42; exec bash'
       const openedPty = await callTool<{ sessionId: string; running: boolean }>(
-        tools, 'pty_open', { command: 'export XERXES_PTY_STATE=persisted_42; exec bash', yield_time_ms: 250 }, ctx
+        tools, 'pty_open', { command: ptyCommand, yield_time_ms: 250 }, ctx
       )
       expect(typeof openedPty.sessionId).toBe('string'); expect(openedPty.sessionId.startsWith('pty_')).toBe(true)
       const deadline = Date.now() + 2_000
+      const chars = windows ? 'echo OUT:%XERXES_PTY_STATE%\r' : 'echo "OUT:$XERXES_PTY_STATE"\n'
       let chunk = await callTool<{ stdout: string; running: boolean }>(
-        tools, 'pty_write', { session_id: openedPty.sessionId, chars: 'echo "OUT:$XERXES_PTY_STATE"\n', yield_time_ms: 2_000 }, ctx
+        tools, 'pty_write', { session_id: openedPty.sessionId, chars, yield_time_ms: 2_000 }, ctx
       )
-      // The terminal can return the echoed input before Bash runs it. Drain
+      // The terminal can return the echoed input before the shell runs it. Drain
       // subsequent chunks without resending the command or resetting the deadline.
       let output = chunk.stdout
       while (chunk.running && !output.includes('OUT:persisted_42') && Date.now() < deadline) {
@@ -391,7 +405,7 @@ describe('Core File, Process, Interactive PTY, and Skill Tools End-to-End', () =
     } finally {
       await Promise.all([backgroundCommands.disposeAll(), ptySessions.disposeAll()]); history.close()
     }
-  })
+  }, 20_000)
 })
 
 describe('DaemonSwarmHost Permission Mode Enforcement & Shared Terminals/Monitors Visibility', () => {
@@ -447,7 +461,7 @@ describe('DaemonSwarmHost Permission Mode Enforcement & Shared Terminals/Monitor
             toolCalls: [
               { id: 'aw_write', type: 'function', function: { name: 'WriteFile', arguments: { file_path: 'auto-created.txt', content: 'auto-ok\n' } } },
               { id: 'aw_mon', type: 'function', function: { name: 'monitor_file', arguments: { file_path: 'existing.txt', duration_seconds: 120 } } },
-              { id: 'aw_cmd', type: 'function', function: { name: 'exec_command', arguments: { cmd: 'sh', args: ['-c', 'echo "auto-cmd-ran"'] } } },
+              { id: 'aw_cmd', type: 'function', function: { name: 'exec_command', arguments: process.platform === 'win32' ? { cmd: process.execPath, args: ['-e', 'console.log("auto-cmd-ran")'] } : { cmd: 'sh', args: ['-c', 'echo "auto-cmd-ran"'] } } },
             ],
             finishReason: 'tool_calls',
           }]
@@ -704,7 +718,7 @@ describe('Swarm Silent-Stall Monitor, TimerCondition Early-Cancel, Narrator Feed
       await manager.add({ name: 'narrator', brief: 'Curate overview via swarm_overview.' })
       await manager.add({ name: 'monitor', brief: 'Monitor swarm for silent stalls.' }); await manager.add({ name: 'author', brief: 'Implement module.ts.' })
 
-      await waitUntil(() => verifierCompleted, 5_000); await manager.waitForIdle()
+      await waitUntil(() => verifierCompleted, process.platform === 'win32' ? 15_000 : 5_000); await manager.waitForIdle()
 
       expect(monitorWakePrompts.some(p => p.startsWith('[schedule] Check swarm roster and board for silent stall'))).toBe(true)
       const boardSnapshot = await manager.readBoard({ limit: 50 }); const allMessages = 'messages' in boardSnapshot ? boardSnapshot.messages : []
@@ -714,17 +728,18 @@ describe('Swarm Silent-Stall Monitor, TimerCondition Early-Cancel, Narrator Feed
       expect(allMessages.filter(m => m.agent === 'narrator')).toHaveLength(0); expect(manager.status().overview?.author).toBe('narrator')
 
       await client.call('swarm.post', { session_id: sessionId, text: 'Highlight @author and @verifier test status concisely.', as_feedback: true })
-      await waitUntil(() => {
-        const summary = manager.status().overview?.summary ?? ''
-        return summary.includes('Incorporated feedback: @narrator user feedback: Highlight author and verifier test status concisely.')
-      }, 3_000)
+      // The overview becomes visible before the board write finishes. Wait for
+      // the narrator and monitor to park before sending the next board event.
+      await manager.waitForIdle()
+      expect(manager.status().overview?.summary).toContain('Incorporated feedback: @narrator user feedback: Highlight author and verifier test status concisely.')
 
       const boardAfterFeedback = await manager.readBoard({ limit: 50 })
       const msgsAfterFeedback = 'messages' in boardAfterFeedback ? boardAfterFeedback.messages : []
       expect(msgsAfterFeedback.filter(m => m.agent === 'narrator')).toHaveLength(0)
 
       await manager.postMessage({ caller: 'coordinator', text: '@monitor [done] All slices verified and integrated.' })
-      await waitUntil(() => monitorCleanedUpOnDone, 3_000); await manager.waitForIdle()
+      await manager.waitForIdle()
+      expect(monitorCleanedUpOnDone).toBe(true)
       expect(swarmHost.activeWorkerScheduleCount(sessionId, 'monitor')).toBe(0)
     } finally {
       client.close(); await server.stop()
@@ -806,6 +821,9 @@ describe('Swarm Silent-Stall Monitor, TimerCondition Early-Cancel, Narrator Feed
       return [{ content: '', finishReason: 'stop' }]
     })
     const swarmHost = new DaemonSwarmHost({ storageRootDir: join(root, 'swarm-state'), fallbackLlm: timerLlm, defaultModel: () => 'gpt-4.1' })
+    // Arming later workers can take longer than either cancellation deadline.
+    // Keep board I/O real, but advance timer time only after the two posts.
+    jest.useFakeTimers()
     try {
       const sessionA = 'sess-timer-a'; const managerA = await swarmHost.ensureSession({ id: sessionA, cwd: workspace, model: 'gpt-4.1' })
       await managerA.add({ name: 'author', brief: 'Passive author.' }); await managerA.add({ name: 'verifier', brief: 'Passive verifier.' })
@@ -825,7 +843,9 @@ describe('Swarm Silent-Stall Monitor, TimerCondition Early-Cancel, Narrator Feed
       await managerA.postMessage({ caller: 'verifier', text: 'Review note from verifier.' })
       expect(swarmHost.activeWorkerScheduleCount(sessionA, 'watcher-sender')).toBe(0)
 
-      await Bun.sleep(360); expect(scheduleWakes).toEqual([])
+      jest.advanceTimersByTime(360)
+      await managerA.waitForIdle()
+      expect(scheduleWakes).toEqual([])
 
       await managerA.killFromHost('long-timer-worker'); expect(swarmHost.activeWorkerScheduleCount(sessionA, 'long-timer-worker')).toBe(0)
 
@@ -838,7 +858,7 @@ describe('Swarm Silent-Stall Monitor, TimerCondition Early-Cancel, Narrator Feed
       expect(swarmHost.activeWorkerScheduleCount(sessionB)).toBe(0); expect(swarmHost.activeWorkerScheduleCount(sessionC)).toBe(2); await swarmHost.close()
       expect(swarmHost.activeWorkerScheduleCount()).toBe(0)
     } finally {
-      await swarmHost.close()
+      try { await swarmHost.close() } finally { jest.useRealTimers() }
     }
   })
 })

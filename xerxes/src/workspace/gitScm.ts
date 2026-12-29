@@ -5,7 +5,7 @@ import { copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-import { GIT_NO_HOOKS_ARGS, sanitizedGitEnv } from '../core/git.js'
+import { GIT_NO_HOOKS_ARGS, GIT_NULL_DEVICE, sanitizedGitEnv } from '../core/git.js'
 import { errorMessage } from '../core/parse.js'
 import { assertNotLocalOnly } from '../runtime/localOnly.js'
 import { isValidRepoRelativePath, parseUnifiedDiff, readBoundedStream, type DiffLine } from './gitDiff.js'
@@ -35,7 +35,7 @@ const XY_STATUS = new Set<string>(['M', 'A', 'D', 'R', 'C', 'T', 'U'])
 
 export const defaultScmRunner: ScmRunner = async (args, cwd, options = {}) => {
   const proc = Bun.spawn(['git', ...GIT_NO_HOOKS_ARGS, ...args], {
-    cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe',
+    cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true,
     env: sanitizedGitEnv(process.env, {
       GIT_ASKPASS: process.env.GIT_ASKPASS ?? '', SSH_ASKPASS: process.env.SSH_ASKPASS ?? '',
       GCM_INTERACTIVE: 'never', GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? 'ssh -o BatchMode=yes',
@@ -189,7 +189,7 @@ export class GitScm {
   async diff(path: string, options: { staged?: boolean; untracked?: boolean } = {}): Promise<{ lines: readonly DiffLine[]; truncated: boolean }> {
     assertScmPath(path)
     const args = options.untracked
-      ? ['diff', '--no-index', '--no-color', '--no-ext-diff', '--', '/dev/null', path]
+      ? ['diff', '--no-index', '--no-color', '--no-ext-diff', '--', GIT_NULL_DEVICE, path]
       : ['--literal-pathspecs', 'diff', '--no-color', '--no-ext-diff', ...(options.staged ? ['--cached'] : []), '--', path]
     const out = await this.run(args, this.root)
     if (out.code !== 0 && !(options.untracked && out.code === 1)) throw failure(out, 'git diff failed')

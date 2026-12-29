@@ -119,20 +119,51 @@ test('the limit is the environment override, else the saved setting, else half t
 
 test.skipIf(!memoryGuardSupported())('a real command that outgrows the limit is stopped and noted', async () => {
   const spawnedAt = Date.now()
-  const child = Bun.spawn([process.execPath, '-e', 'const keep = Buffer.alloc(300 * 1024 * 1024, 1); setInterval(() => keep[0]++, 50)'], { stdout: 'ignore', stderr: 'ignore' })
+  const child = Bun.spawn([process.execPath, '-e', 'const keep = Buffer.alloc(300 * 1024 * 1024, 1); setInterval(() => keep[0]++, 50)'], { stdout: 'ignore', stderr: 'ignore', windowsHide: true })
   try {
     const ports = hostMemoryGuardPorts()
     for (let i = 0; i < 50 && (ports.footprintBytes(child.pid) ?? 0) < 200 * 1024 ** 2; i++) await Bun.sleep(100)
     expect(ports.footprintBytes(child.pid) ?? 0).toBeGreaterThan(200 * 1024 ** 2)
     const guard = new MemoryGuard({
-      rootPid: process.pid, limitBytes: () => 150 * 1024 ** 2, ports, graceMs: 500,
-      exclude: () => new Set(Bun.spawnSync(['ps', '-A', '-o', 'pid=,ppid=']).stdout.toString().split('\n')
-        .map(l => l.trim().split(/\s+/).map(Number)).filter(([pid, ppid]) => ppid === process.pid && pid !== child.pid).map(([pid]) => pid!)),
+      rootPid: process.pid, limitBytes: () => 150 * 1024 ** 2, graceMs: 500,
+      ports: { ...ports, listProcesses: async () => (await ports.listProcesses()).filter(r => r.pid === child.pid) },
     })
     expect((await guard.tick()).map(s => s.rootPid)).toContain(child.pid)
     expect(await child.exited).not.toBe(0)
     expect(memoryGuardNote(child.pid, spawnedAt)).toContain('[memory guard] Stopped')
   } finally { child.kill('SIGKILL') }
+})
+
+if (process.platform === 'win32') test('the Windows guard tracks a nested helper and refuses unsampled or delayed stops', async () => {
+  const ports = hostMemoryGuardPorts()
+  const hidden = { windowsHide: true, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' } as const
+  const child = Bun.spawn([process.execPath, '-e', `
+    const helper = Bun.spawn([process.execPath, '-e', 'await Bun.sleep(10000)'], ${JSON.stringify(hidden)})
+    await helper.exited
+  `], hidden)
+  try {
+    let nested: ProcessRow | undefined
+    for (let i = 0; i < 80 && !nested; i++) {
+      await Bun.sleep(25)
+      nested = (await ports.listProcesses()).find(row => row.ppid === child.pid && /bun\.exe$/i.test(row.command))
+    }
+    expect(nested).toBeDefined()
+    const sibling = Bun.spawn([process.execPath, '-e', 'await Bun.sleep(10000)'], hidden)
+    try {
+      ports.kill(sibling.pid, 'SIGTERM') // Not present at sample time.
+      expect((await ports.listProcesses()).some(row => row.pid === sibling.pid)).toBe(true)
+      ports.kill(sibling.pid, 'SIGKILL') // Never escalate against a newer sample.
+      const guard = new MemoryGuard({
+        rootPid: process.pid, limitBytes: () => 1,
+        ports: { ...ports, listProcesses: async () => (await ports.listProcesses()).filter(r => r.pid === child.pid || r.pid === nested?.pid) },
+      })
+      expect((await guard.tick())[0]?.pids).toEqual([child.pid, nested!.pid])
+      await child.exited
+      await Bun.sleep(50)
+      expect(sibling.exitCode).toBeNull()
+      expect((await ports.listProcesses()).some(row => row.pid === sibling.pid)).toBe(true)
+    } finally { sibling.kill(); await sibling.exited }
+  } finally { child.kill(); await child.exited }
 })
 
 test.skipIf(!memoryGuardSupported())('the command tool tells the agent its command was stopped by the guard', () => withTempDir(async dir => {

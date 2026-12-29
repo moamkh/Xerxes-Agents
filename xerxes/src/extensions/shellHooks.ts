@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { spawnInWindowsJob, stopWindowsCommand, windowsShellScript } from '../core/windowsSpawn.js'
 import { readFileSync, statSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 
@@ -158,7 +159,7 @@ function parseJsonObject(stdout: string): Record<string, unknown> | undefined {
 function defaultShellHookExecutor(cwd?: string): ShellHookExecutor {
   return async (command, input, timeoutMs) => {
     const grouped = process.platform !== 'win32'
-    const proc = Bun.spawn(grouped ? ['/bin/sh', '-c', command] : ['cmd.exe', '/d', '/s', '/c', command], { cwd: cwd ?? process.cwd(), stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', ...(grouped ? { detached: true } : {}) })
+    const { proc, job } = spawnInWindowsJob(() => Bun.spawn(grouped ? ['/bin/sh', '-c', command] : windowsShellScript(command), { cwd: cwd ?? process.cwd(), stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', windowsHide: true, ...(grouped ? { detached: true } : { windowsVerbatimArguments: true }) }))
     const readers = [proc.stdout.getReader(), proc.stderr.getReader()]
     const readCapped = async (reader: ReadableStreamDefaultReader<Uint8Array>): Promise<string> => {
       const chunks: Uint8Array[] = []; let total = 0
@@ -175,7 +176,7 @@ function defaultShellHookExecutor(cwd?: string): ShellHookExecutor {
     }
     const errors: string[] = []
     const signal = (name: 'SIGTERM' | 'SIGKILL') => {
-      try { grouped ? process.kill(-proc.pid, name) : proc.kill(name) }
+      try { if (grouped) process.kill(-proc.pid, name); else if (!job?.terminate()) stopWindowsCommand(proc) }
       catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ESRCH') errors.push(String(e)) }
     }
     let timedOut = false, timer: ReturnType<typeof setTimeout> | undefined
@@ -186,12 +187,12 @@ function defaultShellHookExecutor(cwd?: string): ShellHookExecutor {
       }, timeoutMs)
     })
     try {
-      const fed = (async () => { await proc.stdin.write(input); await proc.stdin.end() })().catch((e: unknown) => { if ((e as NodeJS.ErrnoException).code !== 'EPIPE') throw e })
+      const fed = (async () => { await proc.stdin.write(input); await proc.stdin.end() })().catch((e: unknown) => { const code = (e as NodeJS.ErrnoException).code; if (code !== 'EPIPE' && (grouped || code !== 'EOF')) throw e })
       const result = Promise.all([readCapped(readers[0]!), readCapped(readers[1]!), proc.exited, fed]).then(([stdout, stderr, code]) => (timedOut ? timeout : { code, stderr, stdout }))
       return await Promise.race([result, timeout])
     } catch (error) {
       if (!timedOut) { signal('SIGKILL'); for (const r of readers) void r.cancel().catch(() => undefined) }
       throw error
-    } finally { clearTimeout(timer) }
+    } finally { clearTimeout(timer); job?.close() }
   }
 }

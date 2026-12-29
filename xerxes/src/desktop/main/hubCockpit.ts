@@ -235,9 +235,10 @@ export function createHubCockpit(deps: HubCockpitDeps): HubCockpit {
     }
     const checked = checkHubTarget(p.target); if (!checked.ok) return fail('invalid_input', checked.message)
     const current = needTarget(); if (isFailure(current)) return current
-    if (modeOf(current) !== 'remote' || current.target !== checked.value) return fail('no_target', 'Save this Hub SSH address first, then link this Mac.')
+    const localLabel = process.platform === 'darwin' ? 'Mac' : 'computer'
+    if (modeOf(current) !== 'remote' || current.target !== checked.value) return fail('no_target', `Save this Hub SSH address first, then link this ${localLabel}.`)
     return exclusive('link', async () => {
-      const json = jsonOf(await deps.runner.run(['link', current.target!, '--json'], { timeoutMs: LINK_TIMEOUT_MS, onStderrLine }), 'link this Mac')
+      const json = jsonOf(await deps.runner.run(['link', current.target!, '--json'], { timeoutMs: LINK_TIMEOUT_MS, onStderrLine }), `link this ${localLabel}`)
       if (!json.ok) return json
       const linked = parseLink(json.json); if (isFailure(linked)) return linked
       const updated: StoredHub = { ...current, linkedMachineId: linked.machineId }

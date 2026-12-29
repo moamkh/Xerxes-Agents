@@ -4,9 +4,10 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { desktopCall, desktopError, records, text, type RpcRecord } from './desktopRpc.js'
 import { Icon, type IconName } from './Icon.js'
+import { finalPathSegment } from './platform.js'
 
 const isDir = (row: RpcRecord): boolean => row.meta === 'dir' || row.kind === 'directory'
-const rowName = (row: RpcRecord): string => (text(row.label) || text(row.value)).replace(/\/$/, '').split('/').at(-1) ?? ''
+const rowName = (row: RpcRecord): string => finalPathSegment(text(row.label) || text(row.value))
 
 export function sortTreeRows(rows: readonly RpcRecord[]): RpcRecord[] {
   const key = (row: RpcRecord): string => rowName(row).replace(/^\./, '').toLowerCase()

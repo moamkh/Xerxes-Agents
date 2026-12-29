@@ -1,7 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
-import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, readdir, rm, unlink, writeFile } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
 
 import { requiredDirectory, safeChildPath } from './cliCommon.js'
@@ -72,7 +72,12 @@ export async function sweepStaleEvaluationRuns(rootDirectory: string): Promise<v
     .filter(e => (e.isDirectory() || e.isSymbolicLink()) && e.name.startsWith(RUN_PREFIX))
     .map(async entry => {
       const runDirectory = childPath(resolvedRoot, entry.name)
-      if (entry.isSymbolicLink()) { await rm(runDirectory, { force: true }); return }
+      if (entry.isSymbolicLink()) {
+        if (process.platform === 'win32') {
+          try { await unlink(runDirectory) } catch (error) { if (!isNodeError(error, 'ENOENT')) throw error }
+        } else await rm(runDirectory, { force: true })
+        return
+      }
       const owner = await readOwner(runDirectory)
       if (owner !== undefined && processIsAlive(owner.pid)) return
       await rm(runDirectory, { force: true, recursive: true })

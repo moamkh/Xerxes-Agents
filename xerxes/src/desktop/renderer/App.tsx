@@ -18,7 +18,7 @@ import { connectionFailureKind } from './connectionFailure.js'
 import { failureView } from './turnFailure.js'
 import type { AgentMember, ApprovalResponse, Block } from './types.js'
 import { applyCompletion, wantsHints } from './hints.js'
-import { SIDEBAR_SECTION_ROWS, THIS_MAC, groupByWorkspace, hostOfScope, recentWorkspaces, limitRows, loadCollapsedSections, saveCollapsedSections, sidebarOrder, sidebarSections } from './workspaceGroups.js'
+import { SIDEBAR_SECTION_ROWS, THIS_MAC, groupByWorkspace, hostDisplayName, hostOfScope, recentWorkspaces, limitRows, loadCollapsedSections, saveCollapsedSections, sidebarOrder, sidebarSections } from './workspaceGroups.js'
 import { CopyButton } from './CopyButton.js'
 import { currentSessionDensity, subscribeSessionDensity } from './displayPrefs.js'
 import { ChangesTab, LogTab, PlanTab } from './Workspaces.js'
@@ -63,6 +63,7 @@ import { Icon } from './Icon.js'
 import { RelayBadge } from './RelayBadge.js'
 import { isVscodeHost } from './host.js'
 import { pageIsInactive } from './pageVisibility.js'
+import { finalPathSegment, shortcutKeys } from './platform.js'
 import { RailStatus, currentActionOf, orbStateOf } from './RailStatus.js'
 import { AgentOrb } from './AgentOrb.js'
 import { AgentsCard } from './AgentsCard.js'
@@ -485,7 +486,7 @@ export function Shell({ snap }: { snap: Snapshot }): ReactElement {
       const p = workspaceFilePath(filePath, snap.cwd)
       setFilesTarget(t => ({ path: filePath, count: t.count + 1 }))
       setPageInspector(page !== null)
-      setRail('files', p, p.split('/').filter(Boolean).at(-1) ?? p)
+      setRail('files', p, finalPathSegment(p))
     }
     else if (next !== null && (RAIL_PANELS as readonly string[]).includes(next)) { setPage(null); setRail(next as RailPanel, next === 'docs' ? filePath : undefined) }
     else if (next === 'agents' || next === 'xerxes' || next === 'extensions' || next === 'artifacts' || next === 'schedules') { setPage(next); setPanel(null); setSelectedAgent('') }
@@ -714,7 +715,7 @@ function WorkspaceMenu({ snap }: { snap: Snapshot }): ReactElement {
     snap.cwd, currentHost, snap.workspaceDirectories ?? [], sidebarOrder([...snap.live, ...snap.sessions], snap.sessionActivity),
     snap.contexts ?? [], chrome.inbox?.state.hiddenWorkspaces ?? [],
   ), [snap.cwd, currentHost, snap.workspaceDirectories, snap.live, snap.sessions, snap.sessionActivity, snap.contexts, chrome.inbox?.state.hiddenWorkspaces])
-  const matches = choices.filter(item => `${item.host} ${item.cwd}`.toLowerCase().includes(needle))
+  const matches = choices.filter(item => `${hostDisplayName(item.host)} ${item.cwd}`.toLowerCase().includes(needle))
   return <>
     <div className="backdrop backdrop--clear" onClick={() => store.closeWorkspaceMenu()} />
     <div className="wsmenu" ref={menu} role="dialog" aria-label={newThread ? 'Choose workspace for new thread' : 'Switch workspace'} aria-modal="true" onKeyDown={e => {
@@ -729,12 +730,12 @@ function WorkspaceMenu({ snap }: { snap: Snapshot }): ReactElement {
     }}>
       <label className="wsmenu__search"><Icon name="search" size={14} /><input ref={input} aria-label="Search workspaces" placeholder="Search workspaces" value={query} onChange={e => setQuery(e.target.value)} /></label>
       <div className="wsmenu__list">
-        {!needle && snap.cwd && <div className="wsrow is-cur" aria-current="true"><Icon name="folder" size={15} /><span className="wsrow__main"><span className="wsrow__t">{workspaceLabel(snap.cwd) || snap.cwd}</span><span className="wsrow__s">{currentHost} · {snap.cwd}</span></span><span className="kbd" aria-hidden="true"><Icon name="check" size={11} /></span></div>}
+        {!needle && snap.cwd && <div className="wsrow is-cur" aria-current="true"><Icon name="folder" size={15} /><span className="wsrow__main"><span className="wsrow__t">{workspaceLabel(snap.cwd) || snap.cwd}</span><span className="wsrow__s">{hostDisplayName(currentHost)} · {snap.cwd}</span></span><span className="kbd" aria-hidden="true"><Icon name="check" size={11} /></span></div>}
         {matches.length > 0 && <div className="cap wsmenu__cap">Recent workspaces</div>}
         {matches.map(choice => {
           const { cwd, host } = choice
-          return <button key={`${host}\0${cwd}`} type="button" className="wsrow" title={`${newThread ? 'New thread in' : 'Switch to'} ${cwd} · ${host}`} onClick={() => void store.selectWorkspace(choice)}>
-            <Icon name="folder" size={15} /><span className="wsrow__main"><span className="wsrow__t">{workspaceLabel(cwd) || cwd}</span><span className="wsrow__s">{host} · {cwd}</span></span>
+          return <button key={`${host}\0${cwd}`} type="button" className="wsrow" title={`${newThread ? 'New thread in' : 'Switch to'} ${cwd} · ${hostDisplayName(host)}`} onClick={() => void store.selectWorkspace(choice)}>
+            <Icon name="folder" size={15} /><span className="wsrow__main"><span className="wsrow__t">{workspaceLabel(cwd) || cwd}</span><span className="wsrow__s">{hostDisplayName(host)} · {cwd}</span></span>
           </button>
         })}
         {!matches.length && <div className="wsmenu__empty" role="status">{needle ? 'No matching workspaces' : 'No other recent workspaces'}</div>}
@@ -900,7 +901,7 @@ function SessionMenu({ menu }: { menu: Snapshot['sessionMenu'] }): ReactElement 
           <button type="button" className="btn btn--solid" onClick={submitRename} disabled={menu.pending || !draft.trim()} aria-label="Save session title">{menu.pending ? 'Saving…' : 'Save'}</button>
         </div>
       ) : <>
-        <button type="button" role="menuitem" className="menu__item" onClick={() => { store.closeSessionMenu(); void store.openSession(menu.id) }}><Icon name="arrow" size={13} /> Open <kbd className="kbd">⏎</kbd></button>
+        <button type="button" role="menuitem" className="menu__item" onClick={() => { store.closeSessionMenu(); void store.openSession(menu.id) }}><Icon name="arrow" size={13} /> Open <kbd className="kbd">{shortcutKeys('⏎')}</kbd></button>
         <button type="button" role="menuitem" className="menu__item" onClick={() => setRenaming(true)}><Icon name="note" size={13} /> Rename…</button>
         <div className="menu__sep" />
         <button type="button" role="menuitem" className="menu__item" onClick={() => { if (chrome.inbox) chrome.inbox.togglePin(menu.id, title); else setThreadInboxState(c => togglePinInState(c, menu.id)); store.closeSessionMenu() }}><T3Icon name={pinned ? 'pinOff' : 'pin'} size={13} /> {pinned ? 'Unpin' : 'Pin'}</button>
@@ -1028,7 +1029,7 @@ const SidebarContents = memo(function SidebarContents({ snap, page, chrome }: {
       {vibes ? <div className="side__pad vibes-side"><VibesSideNav snap={snap} page={page} filter={filter} setFilter={setFilter} /></div> : <div className="side__pad">
         <div className="sidebar-wordmark" aria-label="Xerxes">XERXES</div>
         <SidebarViews page={page} open={open} />
-        <button className="newchat" disabled={!online} onClick={() => { if (!snap.turnActive) open(null); store.newChat() }} title={homeLabel(snap) ? `Start a new task in ${homeLabel(snap)} (⌘N, or ⌥⌘N to choose a preset and worktree)` : 'Start a new task (⌘N)'}><Icon name="plus" /><span>New task</span><kbd>⌘ N</kbd></button>
+        <button className="newchat" disabled={!online} onClick={() => { if (!snap.turnActive) open(null); store.newChat() }} title={homeLabel(snap) ? `Start a new task in ${homeLabel(snap)} (${shortcutKeys('⌘N')}, or ${shortcutKeys('⌥⌘N')} to choose a preset and worktree)` : `Start a new task (${shortcutKeys('⌘N')})`}><Icon name="plus" /><span>New task</span><kbd>{shortcutKeys('⌘N')}</kbd></button>
         <button className={`studio-nav${page === 'extensions' ? ' is-selected' : ''}`} aria-pressed={page === 'extensions'} disabled={!online} onClick={() => open('extensions')}><Icon name="tools" /><span>Skills & tools</span><LearnedBadge snap={snap} /></button>
         <button className={`studio-nav${page === 'schedules' ? ' is-selected' : ''}`} aria-pressed={page === 'schedules'} disabled={!online} onClick={() => open('schedules')}><Icon name="clock" /><span>Scheduled jobs</span></button>
         <input className="side__search" value={filter} onChange={e => setFilter(e.target.value)} placeholder="Filter tasks…" disabled={!online} aria-label="Filter tasks in this list" spellCheck={false} />
@@ -1116,7 +1117,7 @@ export function VibesSideNav({ snap, page, filter, setFilter, defaultMoreOpen = 
   const row = (sel: boolean) => `vibes-nav__row${sel ? ' is-selected' : ''}`
   return (
     <nav className="vibes-nav" aria-label="Navigation">
-      <button className="vibes-nav__row" disabled={!online} onClick={() => { if (!snap.turnActive) open(null); store.newChat() }} title={homeLabel(snap) ? `Start a new task in ${homeLabel(snap)} (⌘N)` : 'Start a new task (⌘N)'}><Icon name="plus" /><span>New</span></button>
+      <button className="vibes-nav__row" disabled={!online} onClick={() => { if (!snap.turnActive) open(null); store.newChat() }} title={homeLabel(snap) ? `Start a new task in ${homeLabel(snap)} (${shortcutKeys('⌘N')})` : `Start a new task (${shortcutKeys('⌘N')})`}><Icon name="plus" /><span>New</span></button>
       <button className="vibes-nav__row" disabled={!online} title="Search the messages of every saved task" onClick={() => store.openSessionSearch()}><Icon name="search" /><span>Search</span></button>
       <button className={row(page === 'artifacts')} aria-pressed={page === 'artifacts'} disabled={!online} onClick={() => open('artifacts')}><Icon name="stack" /><span>Artifacts</span></button>
       <button className={row(page === 'extensions')} aria-pressed={page === 'extensions'} disabled={!online} title="Skills & tools" onClick={() => open('extensions')}><Icon name="tools" /><span>Customize</span><LearnedBadge snap={snap} /></button>
@@ -1254,9 +1255,9 @@ function Chat({ snap: propSnap, page, agent = '', openAgent = () => {} }: { snap
         {vibes ? (
           !onPage && !snap.noWorkspace && (
             <div className="t3-panel-controls" data-panel-layout-controls="true" role="group" aria-label="Panel layout controls">
-              <button type="button" className={`t3-icon-btn${chrome.terminalDrawerOpen ? ' is-selected' : ''}`} aria-pressed={Boolean(chrome.terminalDrawerOpen)} aria-label="Toggle terminal drawer" title="Toggle terminal drawer (⌘J)" onClick={() => chrome.toggleTerminalDrawer?.()}><T3Icon name="panelBottom" size={15} /></button>
+              <button type="button" className={`t3-icon-btn${chrome.terminalDrawerOpen ? ' is-selected' : ''}`} aria-pressed={Boolean(chrome.terminalDrawerOpen)} aria-label="Toggle terminal drawer" title={`Toggle terminal drawer (${shortcutKeys('⌘J')})`} onClick={() => chrome.toggleTerminalDrawer?.()}><T3Icon name="panelBottom" size={15} /></button>
               {chrome.toggleDetails && <button type="button" className={`t3-icon-btn${chrome.detailsOpen ? ' is-selected' : ''}`} data-thread-details-toggle="true" aria-pressed={Boolean(chrome.detailsOpen)} aria-label="Toggle thread details" title="Thread details" onClick={chrome.toggleDetails}><T3Icon name="squareMenu" size={15} /></button>}
-              <button type="button" className={`t3-icon-btn task-views-trigger${chrome.inspectorOpen ? ' is-selected' : ''}`} aria-pressed={chrome.inspectorOpen} aria-label="Views" title="Toggle views (⌘\)" onClick={() => chrome.toggleRightPanel?.()}><T3Icon name="panelRight" size={15} /> Views</button>
+              <button type="button" className={`t3-icon-btn task-views-trigger${chrome.inspectorOpen ? ' is-selected' : ''}`} aria-pressed={chrome.inspectorOpen} aria-label="Views" title={`Toggle views (${shortcutKeys('⌘\\')})`} onClick={() => chrome.toggleRightPanel?.()}><T3Icon name="panelRight" size={15} /> Views</button>
             </div>
           )
         ) : <>
@@ -1822,7 +1823,7 @@ function PlanApprovalDecision({ approval, planId, policy, external = false }: Pl
             {reviewing ? 'XERXES is reviewing…' : 'Ask XERXES to review'}
           </button>
         )}
-        <button type="button" className="plancard__submit" disabled={!canSubmit} onClick={submit}>{choice === 'keep' ? 'Send feedback' : 'Continue with the plan'} <kbd>⌘</kbd><kbd>↵</kbd></button>
+        <button type="button" className="plancard__submit" disabled={!canSubmit} onClick={submit}>{choice === 'keep' ? 'Send feedback' : 'Continue with the plan'} <kbd>{shortcutKeys('⌘↵')}</kbd></button>
       </div>
     </div>
   )
@@ -1861,7 +1862,7 @@ function ToolApprovalCard({ approval, policy, inline }: { approval: NonNullable<
             {dynamicOptions ? renderDynamic(true) : <>
               <button type="button" className="vq__skip" onClick={() => store.approve(approval.id, 'deny')}>Deny <kbd>{canAllowSession ? '3' : '2'}</kbd></button>
               {canAllowSession && <button type="button" className="vq__skip" onClick={() => store.approve(approval.id, 'allow_session')}>Allow for this session <kbd>2</kbd></button>}
-              <button type="button" className="vq__submit" onClick={() => store.approve(approval.id, 'allow_once')}>Allow once <kbd>⌘</kbd><kbd>↵</kbd></button>
+              <button type="button" className="vq__submit" onClick={() => store.approve(approval.id, 'allow_once')}>Allow once <kbd>{shortcutKeys('⌘↵')}</kbd></button>
             </>}
           </div>
         </div>
@@ -2174,7 +2175,7 @@ export function QuestionCard({ question, plan, initialIndex = 0 }: { question: N
             <div className="vq__actions-right">
               {skippable && <button type="button" className="vq__skip" title="Answer “Skipped” and let the agent continue" disabled={Boolean(question.replyState)} onClick={skip}>Skip</button>}
               {showNext && <button type="button" className={`vq__next${!showSubmit && currentAnswered ? ' is-primary' : ''}`} onClick={() => goToStep(safeIndex + 1)}><span>Next</span><T3Icon name="arrowRight" size={12} /></button>}
-              {showSubmit && <button type="button" className="vq__submit" disabled={!canSubmit} onClick={submit}>{total === 1 ? 'Send answer' : 'Submit'} <kbd aria-hidden="true">⌘↵</kbd></button>}
+              {showSubmit && <button type="button" className="vq__submit" disabled={!canSubmit} onClick={submit}>{total === 1 ? 'Send answer' : 'Submit'} <kbd aria-hidden="true">{shortcutKeys('⌘↵')}</kbd></button>}
             </div>
           </div>
         </div>
@@ -2197,7 +2198,7 @@ export function QuestionCard({ question, plan, initialIndex = 0 }: { question: N
         {delegation}
         {total > 1 && safeIndex > 0 && <button type="button" className="btn" onClick={() => goToStep(safeIndex - 1)}>Back</button>}
         {total > 1 && safeIndex < total - 1 && <button type="button" className="btn" onClick={() => goToStep(safeIndex + 1)}>Next</button>}
-        {(total === 1 || safeIndex === total - 1 || canSubmit) && <button type="button" className="btn btn--solid" disabled={!canSubmit} onClick={submit}>{total === 1 ? 'Send answer' : 'Send answers'} <kbd>⏎</kbd></button>}
+        {(total === 1 || safeIndex === total - 1 || canSubmit) && <button type="button" className="btn btn--solid" disabled={!canSubmit} onClick={submit}>{total === 1 ? 'Send answer' : 'Send answers'} <kbd>{shortcutKeys('⏎')}</kbd></button>}
       </div>
     </div>
   )
@@ -2232,7 +2233,7 @@ function PlanReviewCard({ question, plan }: { question: NonNullable<Snapshot['qu
       <div className="otherbox">
         <span>or</span>
         <input aria-label="Plan revision feedback" placeholder="feedback for the next revision…" value={feedback} onChange={e => setFeedback(e.target.value)} onKeyDown={e => { if (!e.nativeEvent.isComposing && e.key === 'Enter' && readyToSend) { e.preventDefault(); answer(feedback.trim() || picked!) } }} />
-        {readyToSend ? <button type="button" className="btn btn--solid" onClick={() => answer(feedback.trim() || picked!)}>Send <kbd>⏎</kbd></button> : null}
+        {readyToSend ? <button type="button" className="btn btn--solid" onClick={() => answer(feedback.trim() || picked!)}>Send <kbd>{shortcutKeys('⏎')}</kbd></button> : null}
       </div>
     </div>
   )
@@ -2392,7 +2393,7 @@ function Composer({ snap }: { snap: Snapshot }): ReactElement {
     <LiveVoiceButton disabled={voicePhase !== 'idle'} />
   </>
   const attachTitle = acpSupportsImages ? 'Add files or folders as context' : `Add files or folders as context · ${snap.acpBinding!.name} does not support image attachments`
-  const steerBtn = snap.turnActive && (hasText || images.length > 0) ? <button type="button" className="cchip composer__text composer__steer" disabled={Boolean(steerBlock)} title={steerBlock ?? (liveAntigravitySteer ? 'Send a live follow-up now when supported (⌘⏎)' : 'Stop the running step and send this message now (⌘⏎)')} onClick={() => void send('steer')}>Steer now</button> : null
+  const steerBtn = snap.turnActive && (hasText || images.length > 0) ? <button type="button" className="cchip composer__text composer__steer" disabled={Boolean(steerBlock)} title={steerBlock ?? `${liveAntigravitySteer ? 'Send a live follow-up now when supported' : 'Stop the running step and send this message now'} (${shortcutKeys('⌘⏎')})`} onClick={() => void send('steer')}>Steer now</button> : null
 
   return (
     <div className="composer-wrap" data-working={snap.turnActive || snap.compacting || snap.submissionPending || snap.steeringPending || sending ? '' : undefined} onMouseDown={e => { if (!(e.target as HTMLElement).closest('button,a,input,textarea,select,[role="menu"],[role="dialog"],.hints,.composer__images')) { e.preventDefault(); ref.current?.focus() } }}>
@@ -2408,7 +2409,7 @@ function Composer({ snap }: { snap: Snapshot }): ReactElement {
               </button>
             ))}
           </div>
-          <div className="hints__keys"><span>Type to filter</span><kbd>↵</kbd> / <kbd>Tab</kbd> complete <kbd>↑↓</kbd> pick <kbd>Esc</kbd> dismiss</div>
+          <div className="hints__keys"><span>Type to filter</span><kbd>{shortcutKeys('↵')}</kbd> / <kbd>Tab</kbd> complete <kbd>↑↓</kbd> pick <kbd>Esc</kbd> dismiss</div>
         </div>
       )}
       {!snap.turnActive && (snap.compacting || snap.submissionPending || snap.steeringPending || sending) && <div className="streamstatus composer-status" role="status" aria-live="polite"><AgentOrb size={20} state={snap.compacting ? 'working' : 'connecting'} /><span className="streamstatus__phrase">{sendBlock}</span></div>}
@@ -2448,8 +2449,8 @@ function Composer({ snap }: { snap: Snapshot }): ReactElement {
       {vibes ? (
         <div className="composer__toolbar t3-composer-toolbar">
           <button type="button" className="cchip composer__icon t3-attach-btn" data-images-supported={acpSupportsImages ? 'true' : 'false'} title={attachTitle} aria-label="Add context" onClick={() => open('files')}><T3Icon name="paperclip" size={16} /></button>
-          {vscode ? <button type="button" className={`cchip composer__icon composer__aside-icon${snap.sideQuestionOpen || snap.sideQuestionStreaming ? ' is-on' : ''}`} disabled={snap.connection !== 'online'} title="Ask an ephemeral side question without interrupting or polluting this chat (⌘; or /btw)" aria-label="Ask side question" onClick={() => open('btw')}><Icon name="chat" size={14} /></button>
-            : snap.sideQuestionStreaming ? <button type="button" className="cchip composer__text composer__aside is-on" title="Open side question (⌘;)" onClick={() => open('btw')}>Ask aside</button> : null}
+          {vscode ? <button type="button" className={`cchip composer__icon composer__aside-icon${snap.sideQuestionOpen || snap.sideQuestionStreaming ? ' is-on' : ''}`} disabled={snap.connection !== 'online'} title={`Ask an ephemeral side question without interrupting or polluting this chat (${shortcutKeys('⌘;')} or /btw)`} aria-label="Ask side question" onClick={() => open('btw')}><Icon name="chat" size={14} /></button>
+            : snap.sideQuestionStreaming ? <button type="button" className="cchip composer__text composer__aside is-on" title={`Open side question (${shortcutKeys('⌘;')})`} onClick={() => open('btw')}>Ask aside</button> : null}
           <span className="composer__flex" />{steerBtn}
           {!hasExternalAcpSession && snap.providerRelay && <RelayBadge relay={snap.providerRelay} />}
           <T3ModelPicker snap={snap} />{mic}
@@ -2466,7 +2467,7 @@ function Composer({ snap }: { snap: Snapshot }): ReactElement {
               <PickerLayer>{snap.delegationMenuOpen && <DelegationMenu snap={snap} onClose={() => store.closeDelegationMenu()} />}</PickerLayer>
             </div>
           </>}
-          <button type="button" className={`cchip composer__text composer__aside${snap.sideQuestionStreaming ? ' is-on' : ''}`} disabled={snap.connection !== 'online'} title="Ask an ephemeral side question without interrupting or polluting this chat (⌘; or /btw)" onClick={() => open('btw')}>{!vibes && <Icon name="chat" size={14} />}Ask aside</button>
+          <button type="button" className={`cchip composer__text composer__aside${snap.sideQuestionStreaming ? ' is-on' : ''}`} disabled={snap.connection !== 'online'} title={`Ask an ephemeral side question without interrupting or polluting this chat (${shortcutKeys('⌘;')} or /btw)`} onClick={() => open('btw')}>{!vibes && <Icon name="chat" size={14} />}Ask aside</button>
           <span className="composer__flex" />
           {!hasExternalAcpSession && snap.providerRelay && <RelayBadge relay={snap.providerRelay} />}
           <AcpRuntimePicker snap={snap} compact={vscode} />

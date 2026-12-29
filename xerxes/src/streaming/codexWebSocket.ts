@@ -164,7 +164,8 @@ async function waitOutcome(handle: SocketHandle, timeoutMs: number, signal: Abor
       resolve(outcome)
     }
     const timer = setTimeout(() => finish({ kind: 'timeout' }), timeoutMs)
-    ;(timer as unknown as { unref?: () => void }).unref?.()
+    // Bun/Windows needs the active socket deadline referenced to fire reliably.
+    if (process.platform !== 'win32') (timer as unknown as { unref?: () => void }).unref?.()
     const onAbort = signal ? () => finish({ kind: 'aborted' }) : undefined
     if (signal && onAbort) signal.addEventListener('abort', onAbort, { once: true })
     req.promise.then(value => finish({ kind: 'signal', signal: value }))

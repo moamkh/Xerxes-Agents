@@ -37,7 +37,11 @@ export class AgentSettingsStore {
   constructor(readonly path: string) {}
 
   close(): void {
-    try { this.db?.close() } finally { this.db = undefined; this.stmts = undefined }
+    try {
+      for (const statement of Object.values(this.stmts ?? {})) statement.finalize()
+    } finally {
+      try { this.db?.close() } finally { this.db = undefined; this.stmts = undefined }
+    }
   }
 
   private conn(): { db: Database; stmts: StoreStmts } {

@@ -35,7 +35,7 @@ export class SandboxedCodeRunner {
   async run(options: SandboxedRunOptions): Promise<SandboxedRunResult> {
     const shimPath = SandboxedCodeRunner.resolveShimPath()
     if (!shimPath) return { ok: false, error: 'sandbox shim is missing from this installation; refusing to run guest code' }
-    const child = spawn(this.nodePath, [shimPath], { stdio: ['pipe', 'pipe', 'pipe'], env: {} })
+    const child = spawn(this.nodePath, [shimPath], { stdio: ['pipe', 'pipe', 'pipe'], env: {}, windowsHide: true })
     const bindingCalls: Array<{ readonly binding: string; readonly args: readonly unknown[]; readonly result: unknown }> = []
     let stderr = '', timedOut = false, spawnError: string | undefined
     child.stderr!.on('data', chunk => { stderr += String(chunk) })

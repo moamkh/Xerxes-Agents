@@ -18,7 +18,7 @@ import { $uiSessionId, $uiState } from '../app/uiStore.js'
 import type { GatewayEvent, ModelOptionsResponse } from '../gatewayTypes.js'
 import { fuzzyRank } from '../lib/fuzzy.js'
 import { isAcceptKey } from '../lib/keyHints.js'
-import { isPageDownKey, isPageUpKey, PAGE_KEY_HINT } from '../lib/pageKeys.js'
+import { isPageDownKey, isPageUpKey, PAGE_KEY_HINT, SHIFT_TAB_KEY_LABEL } from '../lib/pageKeys.js'
 import { wrappedLines } from '../lib/virtualHeights.js'
 import type { Theme } from '../theme.js'
 import { DialogFooter, DialogHeader, InlineSearchRow, KeyboardFooter, type KeyboardHint } from './dialogChrome.js'
@@ -235,7 +235,7 @@ export function SideQuestionOverlay({ sessionId, t }: { sessionId?: string | nul
   const sideKeyboardHints: KeyboardHint[] = modelPickerOpen
     ? [{ key: '↑/↓', label: 'move' }, { key: 'Enter', label: 'select' }, { key: 'Esc', label: 'back' }]
     : composing
-      ? [{ key: 'Enter', label: 'ask' }, { key: compact ? '⇧Tab' : 'Shift+Tab', label: 'model' }, { key: 'Ctrl+L', label: 'clear' }, ...(entries.length && !draft ? [{ key: 'Tab', label: 'browse' }] : []), { key: 'Esc', label: editingFollowup ? 'back' : 'close' }]
+      ? [{ key: 'Enter', label: 'ask' }, { key: compact ? SHIFT_TAB_KEY_LABEL : 'Shift+Tab', label: 'model' }, { key: 'Ctrl+L', label: 'clear' }, ...(entries.length && !draft ? [{ key: 'Tab', label: 'browse' }] : []), { key: 'Esc', label: editingFollowup ? 'back' : 'close' }]
       : [{ key: 'Enter/i', label: 'ask' }, { key: 'm', label: 'model' }, { key: '↑/↓', label: 'scroll' }, { key: 'c', label: 'clear' }, { key: PAGE_KEY_HINT.replace(' page', ''), label: 'page' }, { key: 'Esc', label: 'close' }]
 
   return (

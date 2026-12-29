@@ -2,13 +2,15 @@
 // Licensed under the Apache License, Version 2.0.
 
 import type { ContextSession, WorkspaceContext } from '../main/contextNavigation.js'
+import { localMachineLabel } from './runModeView.js'
 
 export interface GroupableRow { readonly id: string; readonly cwd?: string }
 export interface WorkspaceGroup<T> { readonly name: string; readonly cwd: string; readonly rows: T[] }
 
 export function workspaceName(cwd: string | undefined): string {
-  const clean = (cwd ?? '').trim().replace(/\/+$/, '')
-  return clean ? clean.split('/').pop() || clean : ''
+  const clean = (cwd ?? '').trim().replace(/[\\/]+$/, '')
+  if (!clean || /^[A-Za-z]:$/.test(clean) || /^[\\/]{2}[^\\/]+[\\/][^\\/]+$/.test(clean)) return ''
+  return clean.split(/[\\/]/).pop() || clean
 }
 
 export function groupByWorkspace<T extends GroupableRow>(rows: readonly T[], currentCwd = '', remembered: readonly string[] = []): Array<WorkspaceGroup<T>> {
@@ -26,6 +28,7 @@ export function groupByWorkspace<T extends GroupableRow>(rows: readonly T[], cur
 }
 
 export const THIS_MAC = 'This Mac'
+export const hostDisplayName = (host: string): string => host === THIS_MAC ? localMachineLabel(true) : host
 export const hostOfScope = (scope: string | undefined): string =>
   scope?.startsWith('ssh:') ? scope.slice(4).replace(/:+$/, '') || 'SSH' : THIS_MAC
 
@@ -64,6 +67,7 @@ export function recentWorkspaces(
 const byName = (a: string, b: string): number => a.localeCompare(b, 'en', { sensitivity: 'base' }) || (a < b ? -1 : a > b ? 1 : 0)
 
 export function sidebarSections<T extends GroupableRow>(groups: readonly WorkspaceGroup<T>[], contexts: readonly WorkspaceContext[], host: string): Array<SidebarSection<T>> {
+  const localLabel = localMachineLabel(true)
   const sections: Array<SidebarSection<T>> = [], shown = new Set<string>(), keys = new Set<string>()
   const pushContext = (ctxHost: string, cwd: string, folder: string, label: string, context: WorkspaceContext, rows: ContextSession[]): void => {
     const key = sectionKey(ctxHost, cwd)
@@ -75,7 +79,7 @@ export function sidebarSections<T extends GroupableRow>(groups: readonly Workspa
     const key = sectionKey(host, g.cwd)
     keys.add(key)
     for (const r of g.rows) shown.add(r.id)
-    sections.push({ kind: 'here', key, host, folder: g.name, label: `${host} · ${g.name}`, cwd: g.cwd, rows: g.rows })
+    sections.push({ kind: 'here', key, host, folder: g.name, label: `${host === THIS_MAC ? localLabel : host} · ${g.name}`, cwd: g.cwd, rows: g.rows })
   }
   for (const ctx of contexts) {
     const rows = (Array.isArray(ctx.sessions) ? ctx.sessions : []).filter(r => !shown.has(r.id))
@@ -83,10 +87,11 @@ export function sidebarSections<T extends GroupableRow>(groups: readonly Workspa
       const ctxHost = ctx.alias || ctx.label, cwd = ctx.workspacePath ?? ctx.workspace
       pushContext(ctxHost, cwd, workspaceName(cwd) || 'SSH', ctx.label, ctx, rows)
     } else if (ctx.saved && ctx.workspace) {
-      pushContext(THIS_MAC, ctx.workspace, workspaceName(ctx.workspace) || THIS_MAC, ctx.label, ctx, rows)
+      const folder = workspaceName(ctx.workspace) || localLabel
+      pushContext(THIS_MAC, ctx.workspace, folder, `${localLabel} · ${folder}`, ctx, rows)
     } else {
       for (const g of groupByWorkspace(rows, '', ctx.workspace ? [ctx.workspace] : [])) {
-        pushContext(THIS_MAC, g.cwd, g.name, `${THIS_MAC} · ${g.name}`, ctx, g.rows)
+        pushContext(THIS_MAC, g.cwd, g.name, `${localLabel} · ${g.name}`, ctx, g.rows)
       }
     }
   }

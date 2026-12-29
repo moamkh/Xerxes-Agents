@@ -1,9 +1,10 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { expectPrivate } from './support/privatePaths.js'
 import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Embedder } from '../src/memory/index.js'
@@ -98,6 +99,19 @@ test('file session store deduplicates legacy duplicate IDs across workspace dire
   writeFileSync(join(dir, 'workspace-b', 'duplicate.json'), JSON.stringify(new SessionRecord({ sessionId: 'duplicate', workspaceId: 'workspace-b' }).toRecord()), 'utf8')
   expect(store.listSessions()).toEqual(['duplicate']); expect(store.listSessionRecords()).toHaveLength(1)
   expect(store.loadSession('duplicate')?.workspaceId).toBe('workspace-b')
+}))
+
+test.skipIf(process.platform !== 'win32')('a workspace created at an unchanged directory timestamp is immediately visible on Windows', () => withTempDir(dir => {
+  const store = new FileSessionStore(dir)
+  const stamp = new Date('2025-11-18T00:00:00Z')
+  utimesSync(dir, stamp, stamp)
+  expect(store.listSessions()).toEqual([])
+  const other = new FileSessionStore(dir)
+  other.saveSession(new SessionRecord({ sessionId: 'external', workspaceId: 'second' }))
+  utimesSync(dir, stamp, stamp)
+  expect(store.loadSession('external')?.workspaceId).toBe('second')
+  expect(store.listSessions()).toEqual(['external'])
+  expect(store.listSessionRecords().map(r => r.sessionId)).toEqual(['external'])
 }))
 
 test('cloneSessionRecord deep-copies nested metadata, arguments, and results', () => {
@@ -312,7 +326,7 @@ test('shadow git snapshots exclude secrets, stay private, and rollback removes p
   const snap = await snaps.snapshot('base'), tracked = await snaps.runGit(['ls-files'])
   expect(tracked).toContain('a.txt')
   for (const secret of ['.env', 'id_rsa', 'service.key']) expect(tracked).not.toContain(secret)
-  expect(statSync(snaps.shadowDirectory).mode & 0o777).toBe(0o700)
+  expectPrivate(snaps.shadowDirectory, 0o700)
   writeFileSync(join(ws, 'a.txt'), 'changed version', 'utf8'); writeFileSync(join(ws, 'created-later.txt'), 'new file', 'utf8')
   await snaps.rollback(snap.id)
   expect(readFileSync(join(ws, 'a.txt'), 'utf8')).toBe('first version'); expect(existsSync(join(ws, 'created-later.txt'))).toBe(false)

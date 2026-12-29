@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { expectPrivate } from './support/privatePaths.js'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -17,8 +18,8 @@ describe('Hub workspace registry', () => {
   test('home paths honor XERXES_HOME and directories/files are private', async () => {
     const { home, paths, registry } = await fixture()
     expect(paths.stateDir).toBe(join(home, 'hub')); expect(paths.databasePath).toBe(join(home, 'hub', 'hub.sqlite'))
-    await ensureHubDirectories(paths); expect((await stat(paths.stateDir)).mode & 0o777).toBe(0o700); expect((await stat(paths.logsDir)).mode & 0o777).toBe(0o700)
-    expect(await registry.load()).toEqual({ version: 1, revision: 0, workspaces: [] }); expect((await registry.add(local, 0)).revision).toBe(1); expect((await stat(paths.workspacesPath)).mode & 0o777).toBe(0o600)
+    await ensureHubDirectories(paths); expectPrivate(paths.stateDir, 0o700); expectPrivate(paths.logsDir, 0o700)
+    expect(await registry.load()).toEqual({ version: 1, revision: 0, workspaces: [] }); expect((await registry.add(local, 0)).revision).toBe(1); expectPrivate(paths.workspacesPath, 0o600)
   })
   test('stable ids, updates and removal are revision checked', async () => {
     const { registry } = await fixture(), first = await registry.add(local, 0), id = first.workspaces[0]!.id

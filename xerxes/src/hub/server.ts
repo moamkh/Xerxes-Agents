@@ -296,7 +296,11 @@ export class HubServer {
       const etag = `"${resolved.file.sha256}"`
       const headers = { 'content-length': String(resolved.file.size), 'content-type': resolved.file.path.endsWith('.json') ? 'application/json' : 'application/octet-stream', 'cache-control': 'private, max-age=31536000, immutable', etag }
       const matches = request.headers.get('if-none-match')?.split(',').some(t => t.trim() === etag || t.trim() === `W/${etag}` || t.trim() === '*')
-      return this.secure(new Response(matches || request.method === 'HEAD' ? null : file, { status: matches ? 304 : 200, headers }))
+      // Rewrapping response.body converts BunFile into a chunked stream on Windows.
+      // Keep the file body intact so GET and HEAD agree on content length.
+      const downloadHeaders = new Headers([...(this.cachedBaseHeaders ?? [])])
+      for (const [key, value] of Object.entries(headers)) downloadHeaders.set(key, value)
+      return new Response(matches || request.method === 'HEAD' ? null : file, { status: matches ? 304 : 200, headers: downloadHeaders })
     } catch (e) {
       const sanitized = e instanceof VoiceModelsUnavailable ? e : new VoiceModelsUnavailable()
       this.options.onError?.(sanitized, 'voice model download')

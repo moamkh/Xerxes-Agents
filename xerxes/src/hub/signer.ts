@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { createPrivateKey, createPublicKey, generateKeyPairSync, type KeyObject } from 'node:crypto'
+import { protectNewWindowsPath, windowsPrivate } from '../security/windowsPrivate.js'
 import { link, lstat, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -40,7 +41,9 @@ async function inspect(path: string): Promise<'present' | 'missing'> {
     throw e
   }
   if (!info.isFile()) throw new HubSignerError('Hub signing key path must be a regular file, not a link or directory')
-  if ((info.mode & 0o077) !== 0) throw new HubSignerError(`Hub signing key ${path} is readable by other users; run chmod 600 on it or rotate it`)
+  if (process.platform === 'win32') {
+    if (!windowsPrivate(path)) throw new HubSignerError('The Hub signing key must be private to the current Windows user.')
+  } else if ((info.mode & 0o077) !== 0) throw new HubSignerError(`Hub signing key ${path} is readable by other users; run chmod 600 on it or rotate it`)
   return 'present'
 }
 
@@ -52,7 +55,9 @@ export async function loadOrCreateHubSigner(options: { readonly paths: HubPaths;
     const pem = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
     const temporary = `${keyPath}.${crypto.randomUUID()}.tmp`
     try {
-      await writeFile(temporary, pem, { mode: 0o600, flag: 'wx' })
+      await writeFile(temporary, '', { mode: 0o600, flag: 'wx' })
+      protectNewWindowsPath(temporary)
+      await writeFile(temporary, pem, { flag: 'r+' })
       try { await link(temporary, keyPath) } catch (e) { if (!(e && typeof e === 'object' && 'code' in e && e.code === 'EEXIST')) throw e }
     } finally { await rm(temporary, { force: true }) }
     existing = await inspect(keyPath)

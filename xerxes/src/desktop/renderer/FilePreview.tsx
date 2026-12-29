@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement, type Reac
 import { ImageThumbnail } from './ImageView.js'
 import { desktopError, record, text, type RpcRecord } from './desktopRpc.js'
 import { isVscodeHost } from './host.js'
+import { isWindowsPlatform } from './platform.js'
 import { isMacPlatform, localMachineLabel } from './runModeView.js'
 import { WidgetFrame } from './WidgetFrame.js'
 import { PREVIEW_IMAGE_SCRIPT, previewImageRequests, readPreviewImages } from './filePreviewImages.js'
@@ -28,7 +29,7 @@ export const requestKinds = (path: string, source: boolean): RequestKind[] => { 
 const strings = (v: unknown): string[] => Array.isArray(v) ? v.map(c => typeof c === 'string' ? c : String(c ?? '')) : []
 const grid = (v: unknown): string[][] => Array.isArray(v) ? v.map(strings) : []
 const count = (v: unknown, fb = 0): number => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : fb
-const fileName = (path: string): string => path.split('/').filter(Boolean).at(-1) ?? path
+const fileName = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
 const isAbsoluteFilePath = (path: string): boolean => path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path)
 const runsOf = (v: unknown): DocumentRun[] => Array.isArray(v) ? v.flatMap(item => {
   if (!item || typeof item !== 'object') return []
@@ -198,7 +199,7 @@ export const RichFilePreview = ({ preview, requestedSheet, chooseSheet, actions,
   : preview.kind === 'pdf' ? <PdfPreview preview={preview} /> : preview.kind === 'html' ? <HtmlPreview key={preview.path} preview={preview} localRoot={localRoot} /> : <Unavailable message={preview.message}>{actions}</Unavailable>
 
 export function FileActions({ path, cwd, remote, onError, onAction }: { path: string; cwd: string; remote: boolean; onError?: (message: string) => void; onAction?: () => void }): ReactElement {
-  const [error, setError] = useState(''), bridge = typeof window === 'undefined' ? undefined : window.xerxes, showLabel = isMacPlatform() ? 'Show in Finder' : 'Show in folder'
+  const [error, setError] = useState(''), bridge = typeof window === 'undefined' ? undefined : window.xerxes, showLabel = isMacPlatform() ? 'Show in Finder' : isWindowsPlatform() ? 'Show in File Explorer' : 'Show in folder'
   useEffect(() => { setError(''); onError?.('') }, [path, onError])
   const unavailable = remote ? `The file is on the SSH host, not on ${localMachineLabel()}` : !bridge?.fileAction || !cwd ? 'Update the app to open files from here' : ''
   const report = (msg: string): void => { if (onError) onError(msg); else setError(msg) }

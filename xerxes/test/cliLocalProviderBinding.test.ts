@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { expect, test } from 'bun:test'
+import { connect } from 'node:net'
 import { existsSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -57,7 +58,7 @@ for (const configured of [false, true]) test(`production daemon ${configured ? '
     const child = Bun.spawn([process.execPath, join(import.meta.dir, '../src/cli.ts'), 'daemon', '--project-dir', root, '--socket', socket], {
       // This environment replaces the preload's, so the companion switches must be repeated: without them the daemon
       // downloads Claude Code (about 300 MB) into the fixture home, and that download outlives the cleanup below.
-      cwd: root, env: { PATH: process.env.PATH, HOME: home, XERXES_HOME: home, XERXES_DEFERRED_TOOL_LOADING: '0', XERXES_AUTO_INSTALL_COMPANIONS: '0', XERXES_CLAUDE_CODE_AUTOUPDATE: '0' }, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe',
+      cwd: root, windowsHide: true, env: { ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot, USERPROFILE: home, TEMP: root, TMP: root } : {}), PATH: process.env.PATH, HOME: home, XERXES_HOME: home, XERXES_DEFERRED_TOOL_LOADING: '0', XERXES_AUTO_INSTALL_COMPANIONS: '0', XERXES_CLAUDE_CODE_AUTOUPDATE: '0' }, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe',
     })
     const stderr = new Response(child.stderr).text(), stdout = new Response(child.stdout).text()
     const client = new GatewayClient({ externalSocketPath: socket, projectDir: root, providerRelay: (_b, frame) => endpoint.handle(frame) })
@@ -66,7 +67,11 @@ for (const configured of [false, true]) test(`production daemon ${configured ? '
     client.on('event', event => { events.push(event); if (event.type === 'message.complete') ended++ })
     const submitAndWait = async (text: string) => { const before = ended; await client.request('turn.submit', { text }); await until(() => ended > before) }
     try {
-      await until(async () => { if (child.exitCode !== null) throw new Error(await stderr); return existsSync(socket) })
+      await until(async () => { if (child.exitCode !== null) throw new Error(await stderr); return new Promise<boolean>(resolve => {
+        const probe = connect(socket)
+        probe.once('error', () => { probe.destroy(); resolve(false) })
+        probe.once('connect', () => { probe.destroy(); resolve(true) })
+      }) })
       await client.start()
       const session = await client.request<{ session_id: string }>('session.create')
       expect(await client.request('provider.remote.bind', { consent: true, source: 'local test', profile: 'local-test', model: 'gpt-5.1', capabilities: localCapabilitySnapshot('gpt-5.1', catalogReasoningLevels('gpt-5.1', 'openai')!) })).toMatchObject({ ok: true })
@@ -105,7 +110,7 @@ for (const configured of [false, true]) test(`production daemon ${configured ? '
       expect(calls).toHaveLength(callCount); expect(JSON.stringify(events)).toContain('Local provider grant is unavailable'); expect(remoteCalls).toBe(0)
     } finally {
       client.close(); endpoint.close(); authority.close(); child.kill('SIGTERM')
-      await until(() => child.exitCode !== null); await Promise.all([stderr, stdout]); remote.stop(true)
+      await child.exited; await Promise.all([stderr, stdout]); remote.stop(true)
     }
   }, 'xr-cli-local-')
 }, 30000)

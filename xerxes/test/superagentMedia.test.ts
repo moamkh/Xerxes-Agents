@@ -33,6 +33,7 @@ import type { CompletionRequest, LlmClient } from '../src/llms/client.js'
 import { fetchCodexModelCatalog } from '../src/auth/codexAuth.js'
 import { ResponsesApiClient } from '../src/llms/client.js'
 import { clearReportedCapabilities, ModelsDevCatalog } from '../src/llms/modelsDev.js'
+import { windowsPrivate } from '../src/security/windowsPrivate.js'
 import { sseResponse } from './support/mockProvider.js'
 import { disposeAll } from './hubHarness.js'
 import { makeWorld, toolCall } from './hubSupervisorHarness.js'
@@ -50,13 +51,13 @@ const options = (root: string) => ({
 const installed = () => {
   try { return Boolean(mediaExecutable('ffmpeg') && mediaExecutable('ffprobe')) } catch { return false }
 }
-const mediaTest = test.skipIf(!installed() || !['darwin', 'linux'].includes(process.platform))
+const mediaTest = test.skipIf(!installed())
 const urls = (request: Pick<CompletionRequest, 'messages'>) => request.messages.flatMap(m => Array.isArray(m.content)
   ? m.content.flatMap(p => p.type === 'image_url' ? [p.image_url.url] : []) : [])
 
 async function generate(file: string, movie = false) {
   const gen = Bun.spawn([mediaExecutable('ffmpeg'), '-v', 'error', '-nostdin', '-f', 'lavfi', '-i', 'testsrc2=size=160x96:rate=8:duration=2',
-    ...(movie ? ['-c:v', 'mpeg4'] : ['-frames:v', '1']), file], { stdin: 'ignore', stdout: 'ignore', stderr: 'pipe' })
+    ...(movie ? ['-c:v', 'mpeg4'] : ['-frames:v', '1']), file], { stdin: 'ignore', stdout: 'ignore', stderr: 'pipe', windowsHide: true })
   if (await gen.exited !== 0) throw new Error(await new Response(gen.stderr).text())
 }
 
@@ -168,14 +169,21 @@ test('the app\'s bundled FFmpeg wins over PATH, and PATH still serves when the b
   for (const name of ['ffmpeg', 'ffprobe'] as const) {
     const searched: string[] = []
     const which = (command: string) => { searched.push(command); return `/opt/homebrew/bin/${command}` }
-    const exe = join(bundled, name)
+    const exe = join(bundled, process.platform === 'win32' ? name + '.exe' : name)
     // Missing: PATH and Homebrew.
     expect(mediaExecutable(name, which, bundled)).toBe(`/opt/homebrew/bin/${name}`)
     // Present but not executable, a folder, or a link: refused, so PATH still serves.
     await writeFile(exe, '#!/bin/sh\n')
     await chmod(exe, 0o644)
-    expect(mediaExecutable(name, which, bundled)).toBe(`/opt/homebrew/bin/${name}`)
-    await unlink(exe)
+    if (process.platform === 'win32') {
+      // Windows has no POSIX execute bit. An extensionless file is not a bundled .exe.
+      await unlink(exe)
+      await writeFile(join(bundled, name), 'extensionless')
+      expect(mediaExecutable(name, which, bundled)).toBe(`/opt/homebrew/bin/${name}`)
+    } else {
+      expect(mediaExecutable(name, which, bundled)).toBe(`/opt/homebrew/bin/${name}`)
+      await unlink(exe)
+    }
     await mkdir(exe)
     await chmod(exe, 0o755)
     expect(mediaExecutable(name, which, bundled)).toBe(`/opt/homebrew/bin/${name}`)
@@ -312,8 +320,13 @@ mediaTest('rejects links, disguised media, oversize files and dimensions, aborts
   const before = await temporary()
   await mkdir(join(dir, 'sub'))
   await writeFile(join(dir, 'sub', 'ok.png'), png(32, 24))
-  await symlink('sub', join(dir, 'alias'))
-  await symlink('sub/ok.png', join(dir, 'link.png'))
+  if (process.platform === 'win32') {
+    await symlink(join(dir, 'sub'), join(dir, 'alias'), 'junction')
+    await symlink(join(dir, 'sub'), join(dir, 'link.png'), 'junction')
+  } else {
+    await symlink('sub', join(dir, 'alias'))
+    await symlink('sub/ok.png', join(dir, 'link.png'))
+  }
   await writeFile(join(dir, 'hard.png'), png(32, 24))
   await link(join(dir, 'hard.png'), join(dir, 'hard2.png'))
   await writeFile(join(dir, 'fake.png'), 'secret text')
@@ -510,8 +523,13 @@ mediaTest('Desktop owner socket pins a selection, admits pixels on request one, 
     await waitUntil(() => requests.length === 5)
     expect(urls(requests[4]!)).toEqual([steer.attachment.preview!])
     const dir = join(home, 'superagent-previews'), preview = join(dir, ids[0] + '.jpg')
-    expect((await stat(dir)).mode & 0o777).toBe(0o700)
-    expect((await stat(preview)).mode & 0o777).toBe(0o600)
+    if (process.platform === 'win32') {
+      expect(windowsPrivate(dir)).toBe(true)
+      expect(windowsPrivate(preview)).toBe(true)
+    } else {
+      expect((await stat(dir)).mode & 0o777).toBe(0o700)
+      expect((await stat(preview)).mode & 0o777).toBe(0o600)
+    }
     expect(JSON.stringify(events)).not.toContain('base64')
     expect(JSON.stringify(events)).toContain('selected.png')
     await fixture.stop()
@@ -574,7 +592,8 @@ mediaTest('attachment gates apply to the original path and the chosen model, sha
     expect(await readdir(cache)).toHaveLength(0)
     await expect(store.submit([expired.id], turn(), fail)).rejects.toThrow('expired')
     const failed = await registerSelection(dir, png(12, 12), 'png', async path => {
-      expect((await stat(path)).mode & 0o777).toBe(0o600)
+      if (process.platform === 'win32') expect(windowsPrivate(path)).toBe(true)
+      else expect((await stat(path)).mode & 0o777).toBe(0o600)
       throw new Error('Failed to register')
     })
     expect(failed).toMatchObject({ ok: false, error: 'Failed to register' })

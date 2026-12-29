@@ -26,7 +26,7 @@ export async function tryRunStdout(run: (argv: string[]) => Promise<{ readonly e
 }
 
 export async function spawnCaptured(argv: readonly string[], timeoutMs: number, pipeStderr = false) {
-  const proc = Bun.spawn({ cmd: [...argv], stdin: 'ignore', stdout: 'pipe', stderr: pipeStderr ? 'pipe' : 'ignore' })
+  const proc = Bun.spawn({ cmd: [...argv], stdin: 'ignore', stdout: 'pipe', stderr: pipeStderr ? 'pipe' : 'ignore', windowsHide: true })
   let timedOut = false
   const timer = setTimeout(() => { timedOut = true; proc.kill() }, timeoutMs)
   timer.unref?.()

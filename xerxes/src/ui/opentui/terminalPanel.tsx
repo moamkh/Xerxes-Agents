@@ -9,7 +9,7 @@ import { useOptionalGateway } from '../app/gatewayContext.js'
 import { $panelWidthDelta, adjustPanelWidth, PANEL_WIDTH_STEP } from '../app/panelSizeStore.js'
 import { stateSkin } from '../domain/nocturne.js'
 import { ESC_BACK_HINT, isAcceptKey } from '../lib/keyHints.js'
-import { isPageDownKey, isPageUpKey } from '../lib/pageKeys.js'
+import { isPageDownKey, isPageUpKey, PAGE_KEY_LABEL } from '../lib/pageKeys.js'
 import { orderTerminals, TERMINAL_GROUP_LABEL, TERMINAL_GROUP_STATE, terminalGroup, terminalHeading } from '../lib/terminalGroups.js'
 import { controlTerminal, inspectTerminal, listTerminals, terminalAge, terminalState, type TerminalInspection, type TerminalSummary } from '../lib/terminals.js'
 import type { Theme } from '../theme.js'
@@ -143,7 +143,7 @@ const HINTS_SEARCH: readonly KeyboardHintItem[] = [{ key: 'Type', action: 'searc
 const HINTS_TYPING: readonly KeyboardHintItem[] = [{ key: 'Type', action: 'to send' }, { key: 'Enter', action: 'submit' }]
 const HINTS_DETAIL: readonly KeyboardHintItem[] = [
   { key: 'K', action: 'force ×2' }, { key: 'k', action: 'kill ×2' }, { key: 'c', action: 'interrupt' },
-  { key: 'i', action: 'input' }, { key: 'v', action: 'pages' }, { key: '/', action: 'search' }, { key: '⌃b/⌃f', action: 'page' }
+  { key: 'i', action: 'input' }, { key: 'v', action: 'pages' }, { key: '/', action: 'search' }, { key: PAGE_KEY_LABEL, action: 'page' }
 ]
 const HINTS_LIST: readonly KeyboardHintItem[] = [
   { key: 'K', action: 'force ×2' }, { key: 'k', action: 'kill ×2' }, { key: 'r', action: 'refresh' },

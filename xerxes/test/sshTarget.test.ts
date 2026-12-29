@@ -42,11 +42,12 @@ test('folder browsing passes the port to ssh as part of the destination', async 
   const seen: string[] = []
   const local = ((_file: string, args: readonly string[]) => {
     seen.push(args.at(-2)!)
-    return spawn('sh', ['-c', args.at(-1)!], { stdio: ['ignore', 'pipe', 'pipe'] })
+    return spawn(process.platform === 'win32' ? join(process.env.ProgramFiles!, 'Git', 'bin', 'sh.exe') : 'sh', ['-c', args.at(-1)!], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
   })
   const root = await mkdtemp(join(tmpdir(), 'ssh-target-browse-'))
   try {
-    expect((await browseSshFolders('root@office.example.ir:7860', root, { spawnProcess: local })).path).toBe(root)
+    const remoteRoot = process.platform === 'win32' ? root.replaceAll('\\', '/').replace(/^([A-Z]):/, (_, letter: string) => '/' + letter.toLowerCase()) : root
+    expect((await browseSshFolders('root@office.example.ir:7860', remoteRoot, { spawnProcess: local })).path).toBe(remoteRoot)
     expect(seen).toEqual(['ssh://root@office.example.ir:7860'])
     await expect(browseSshFolders('root@host:70000', root, { spawnProcess: local })).rejects.toThrow('Choose an SSH alias')
   } finally { await rm(root, { recursive: true, force: true }) }

@@ -74,7 +74,7 @@ test('Git observations refuse repository clean filters before executing their co
 
 test('Git observations never lazy-fetch missing blobs or execute a configured SSH helper', async () => {
   const { root, observer } = await fixture(); const marker = join(root, 'SSH-EXECUTED'); const shim = join(root, 'ssh-fixture.sh')
-  await writeFile(shim, `#!/bin/sh\nprintf triggered > '${marker}'\nexit 1\n`); const environment = { PATH: '/usr/bin:/bin' }
+  await writeFile(shim, `#!/bin/sh\nprintf triggered > '${marker}'\nexit 1\n`); const environment = process.platform === 'win32' ? { PATH: join(process.env.ProgramFiles!, 'Git', 'cmd'), SystemRoot: process.env.SystemRoot! } : { PATH: '/usr/bin:/bin' }
   for (const args of [['init', '-q', '--template='], ['add', 'a.txt'],
     ['config', 'extensions.partialClone', 'origin'], ['config', 'remote.origin.promisor', 'true'],
     ['config', 'remote.origin.url', 'ssh://fixture.invalid/repo'], ['config', 'core.sshCommand', `/bin/sh '${shim}'`]]) {

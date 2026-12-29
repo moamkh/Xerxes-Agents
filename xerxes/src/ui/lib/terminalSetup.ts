@@ -25,8 +25,12 @@ const BASE_BINDINGS: Keybinding[] = [
   kb('shift+enter', '\\\r\n'), kb('ctrl+enter', '\\\r\n'), kb('cmd+enter', '\\\r\n'),
   kb('cmd+z', '\u001b[122;9u'), kb('shift+cmd+z', '\u001b[122;10u'),
 ]
+const WINDOWS_BINDINGS: Keybinding[] = [
+  kb('shift+enter', '\\\r\n'), kb('ctrl+enter', '\\\r\n'),
+  kb('ctrl+z', '\u001b[122;9u'), kb('shift+ctrl+z', '\u001b[122;10u'),
+]
 const targetBindings = (platform: NodeJS.Platform): Keybinding[] =>
-  platform === 'darwin' ? [MAC_COPY_BINDING, ...BASE_BINDINGS] : BASE_BINDINGS
+  platform === 'darwin' ? [MAC_COPY_BINDING, ...BASE_BINDINGS] : platform === 'win32' ? WINDOWS_BINDINGS : BASE_BINDINGS
 
 export function detectVSCodeLikeTerminal(env: NodeJS.ProcessEnv = process.env): null | SupportedTerminal {
   const askpass = env['VSCODE_GIT_ASKPASS_MAIN']?.toLowerCase() ?? ''

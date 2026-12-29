@@ -12,6 +12,15 @@ import { wakeMatches, wakeWordIn, type WakeName, type WakeWord } from '../src/de
 const HARPER = '4SZHfMpw-p46Ywgs', MILES = 'd9XCyhjo4JhkHF1d', ZOEY = 'NbpkqMVS3CJeq2j8', HUGH = 'YyKcxPG7iIgS3jsK'
 const groupOf = (id: string) => PHONON_VOICES.find(v => v.id === id)?.group
 
+function withNavigator(platform: string, userAgent: string, run: () => void): void {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { platform, userAgent } })
+  try { run() } finally {
+    if (original) Object.defineProperty(globalThis, 'navigator', original)
+    else Reflect.deleteProperty(globalThis, 'navigator')
+  }
+}
+
 test('the heard wake word is reported only when that name is listened for', () => {
   expect(wakeWordIn('Hey Artemis')).toBe('Artemis')
   expect(wakeWordIn('hey, art miss!', 'both')).toBe('Artemis')
@@ -76,7 +85,19 @@ test('Phonon speaks every sentence of a call with that call\u2019s reply speaker
 })
 
 test('Settings names the reply voice for each wake word', () => {
-  const html = renderToStaticMarkup(<VoiceSettings />)
-  expect(html).toContain('“Hey Artemis” answers as Harper')
-  expect(html).toContain('“Hey Xerxes” as Miles')
+  withNavigator('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', () => {
+    const html = renderToStaticMarkup(<VoiceSettings />)
+    expect(html).toContain('“Hey Artemis” answers as Harper')
+    expect(html).toContain('“Hey Xerxes” as Miles')
+  })
+})
+
+test('Windows exposes wake word settings with PC-specific privacy guidance', () => {
+  withNavigator('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', () => {
+    const html = renderToStaticMarkup(<VoiceSettings />)
+    expect(html).toContain('voice-heading-wake')
+    expect(html).toContain('Background wake')
+    expect(html).toContain('Wake detection stays on this PC')
+    expect(html).not.toContain('Screen Recording permission')
+  })
 })

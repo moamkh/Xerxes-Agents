@@ -34,21 +34,26 @@ function workspace(): string {
 }
 
 const call = (args: JsonObject) => ({ function: { name: 'exec_command', arguments: args } })
+const stdinCommand = process.platform === 'win32'
+  ? { cmd: process.execPath, args: ['-e', 'process.stdout.write(await Bun.stdin.text())'] }
+  : { cmd: 'cat', args: [] }
 
 test('stdin reaches the program in full, so an interpreter can run a script given as plain text', async () => {
   const paths = new WorkspacePathResolver(workspace())
-  const script = 'total=0\nfor n in 3 4 5; do total=$((total + n)); done\necho "sum=$total"\n'
-  const result = await executeCommand({ cmd: 'sh', args: ['-s'], stdin: script }, paths)
-  expect(result).toMatchObject({ command: ['sh', '-s'], exitCode: 0, stdout: 'sum=12\n', timedOut: false })
+  const windows = process.platform === 'win32'
+  const script = windows ? 'console.log("sum=" + [3, 4, 5].reduce((a, b) => a + b, 0))\n' : 'total=0\nfor n in 3 4 5; do total=$((total + n)); done\necho "sum=$total"\n'
+  const interpreter = windows ? { cmd: process.execPath, args: ['-'] } : { cmd: 'sh', args: ['-s'] }
+  const result = await executeCommand({ ...interpreter, stdin: script }, paths)
+  expect(result).toMatchObject({ command: [interpreter.cmd, ...interpreter.args], exitCode: 0, stdout: 'sum=12\n', timedOut: false })
 
-  const echoed = await executeCommand({ cmd: 'cat', stdin: 'line 1\nline "2"\n' }, paths)
+  const echoed = await executeCommand({ ...stdinCommand, stdin: 'line 1\nline "2"\n' }, paths)
   expect(echoed).toMatchObject({ exitCode: 0, stdout: 'line 1\nline "2"\n' })
 })
 
 test('without stdin the program still reads an empty standard input', async () => {
   const paths = new WorkspacePathResolver(workspace())
-  // `cat` with no file waits on stdin; it must see end-of-input at once.
-  const result = await executeCommand({ cmd: 'cat', timeout_ms: 5_000 }, paths)
+  // With no file argument, the fixture waits on stdin; it must see end-of-input at once.
+  const result = await executeCommand({ ...stdinCommand, timeout_ms: 5_000 }, paths)
   expect(result).toMatchObject({ exitCode: 0, stdout: '', timedOut: false })
 })
 

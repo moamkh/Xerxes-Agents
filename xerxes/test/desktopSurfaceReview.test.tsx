@@ -12,6 +12,7 @@ import { ComposerTaskSummary } from '../src/desktop/renderer/App.js'
 import { DesktopPage, DesktopRail, DesktopSheet, RAIL_PANELS, RailAddMenu, scheduleOptions } from '../src/desktop/renderer/DesktopPanels.js'
 import { ImportChatModal } from '../src/desktop/renderer/ImportChatModal.js'
 import { CommandPalette, ContextMenu, DelegationMenu, ModelMenu, ModelPicker, ReasoningPicker, SettingsModal, matchingSettingsTabs } from '../src/desktop/renderer/Overlays.js'
+import { shortcutKeys } from '../src/desktop/renderer/platform.js'
 import { XERXES_SURFACES } from '../src/desktop/renderer/RightPanelLauncher.js'
 import { SessionSearch } from '../src/desktop/renderer/SearchPanel.js'
 import { matchingShortcuts } from '../src/desktop/renderer/Shortcuts.js'
@@ -80,6 +81,11 @@ describe('settings and dialogs', () => {
     expect(matchingShortcuts('Cmd+K', true)[0]?.items[0]?.keys).toBe('⌘K')
     expect(matchingShortcuts('command palette', true)[0]?.items[0]?.keys).toBe('⌘K')
     expect(matchingShortcuts('nonexistent action', true)).toEqual([])
+    expect(shortcutKeys('⌘N', false)).toBe('Ctrl+N')
+    expect(shortcutKeys('⌥⌘N', false)).toBe('Ctrl+Alt+N')
+    expect(shortcutKeys('⇧⌘F', false)).toBe('Ctrl+Shift+F')
+    expect(shortcutKeys('⌘⏎', false)).toBe('Ctrl+Enter')
+    expect(shortcutKeys('⌘N', true)).toBe('⌘N')
   })
   const dialogs = {
     import: createElement(ImportChatModal, { open: true, onClose: close }),

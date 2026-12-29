@@ -6,6 +6,8 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 import { FileActions, PREVIEW_KINDS, previewReplyOf, renderedViewOf, requestKinds, requestPreview, RichFilePreview, shownNote, type RichPreview } from '../src/desktop/renderer/FilePreview.js'
+import { isWindowsPlatform } from '../src/desktop/renderer/platform.js'
+import { isMacPlatform } from '../src/desktop/renderer/runModeView.js'
 import { expectMarkupContainsAll } from './support/desktopHarness.js'
 import { previewImageRequests, readPreviewImages } from '../src/desktop/renderer/filePreviewImages.js'
 
@@ -98,8 +100,9 @@ test('unscoped HTML renders in an empty sandbox, images as data URLs, and unavai
   expectMarkupContainsAll(render({ kind: 'unavailable', path: 'big.pdf', reason: 'too_large', message: 'This file is 48 MB. Previews of PDFs are limited to 10 MB.' }), ['limited to 10 MB', 'Open in default app'])
 })
 
-test('Open and Show in Finder are offered on every file, and disabled with a reason on an SSH workspace', () => {
+test('Open and platform-specific file reveal actions are offered on every file, and disabled with a reason on an SSH workspace', () => {
   const local = renderToStaticMarkup(createElement(FileActions, { path: './out/a.xlsx', cwd: '/work', remote: false }))
-  expect(local).toContain('Open in default app'); expect(local).toMatch(/Show in (Finder|folder)/)
+  const showLabel = isMacPlatform() ? 'Show in Finder' : isWindowsPlatform() ? 'Show in File Explorer' : 'Show in folder'
+  expect(local).toContain('Open in default app'); expect(local).toContain(`>${showLabel}</button>`)
   expectMarkupContainsAll(renderToStaticMarkup(createElement(FileActions, { path: './out/a.xlsx', cwd: '/work', remote: true })), ['disabled=""', 'on the SSH host'])
 })

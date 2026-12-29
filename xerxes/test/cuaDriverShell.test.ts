@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { expect, test } from 'bun:test'
+import { dirname, resolve } from 'node:path'
 
 // Exercise only the two shell functions. No installer entry point, launcher or driver runs.
 const source = await Bun.file(new URL('../../scripts/install.sh', import.meta.url)).text()
@@ -27,13 +28,18 @@ function simulate(env: Record<string, string>) {
     ${shellFunction('ensure_cua_driver').replace('"$BIN_DIRECTORY/xerxes"', 'fake_launcher')}
     ensure_cua_driver
     echo continued`
-  const result = Bun.spawnSync(['/bin/sh', '-c', script], { env: { PATH: '/usr/bin:/bin', RESULT: '0', ...env } })
+  const win = process.platform === 'win32'
+  const shell = win ? resolve(dirname(Bun.which('git')!), '../usr/bin/sh.exe') : '/bin/sh'
+  const result = Bun.spawnSync([shell, '-c', script], { windowsHide: true, env: {
+    ...(win ? { PATH: dirname(shell), SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP } : { PATH: '/usr/bin:/bin' }),
+    RESULT: '0', ...env,
+  } })
   expect(result.exitCode).toBe(0)
   expect(result.stdout.toString()).toContain('continued')
   return { out: result.stdout.toString(), err: result.stderr.toString() }
 }
 
-test.skipIf(process.platform === 'win32')('CuaDriver shell honors opt-outs and explicitly configured paths', () => {
+test('CuaDriver shell honors opt-outs and explicitly configured paths', () => {
   for (const env of [
     { XERXES_COMPUTER_USE: ' oFf ' }, { XERXES_COMPUTER_USE: '0' },
     { XERXES_CUA_DRIVER: '/custom/driver' }, { XERXES_CUA_DRIVER: '' },
@@ -46,7 +52,7 @@ test.skipIf(process.platform === 'win32')('CuaDriver shell honors opt-outs and e
   }
 })
 
-test.skipIf(process.platform === 'win32')('CuaDriver shell keeps all diagnostics and never infers readiness from exit status', () => {
+test('CuaDriver shell keeps all diagnostics and never infers readiness from exit status', () => {
   for (const RESULT of ['0', '1']) {
     const { out, err } = simulate({ RESULT })
     expect(out).toContain('called install --cua-driver')

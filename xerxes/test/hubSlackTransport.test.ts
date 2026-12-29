@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { expectPrivate, makeFixtureReadable } from './support/privatePaths.js'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { chmod, lstat, mkdtemp, readFile, readdir, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -45,7 +46,7 @@ describe('Hub Slack OAuth and protected credentials', () => {
     expect(new Headers(exchange?.init.headers).get('authorization')).toBe(`Basic ${Buffer.from(`${oauth.clientId}:${oauth.clientSecret}`).toString('base64')}`)
     expect(Object.fromEntries(new URLSearchParams(String(exchange?.init.body)))).toEqual({ code: 'fixture-code', redirect_uri: oauth.redirectUri })
     expect(new Headers(verify?.init.headers).get('authorization')).toBe(`Bearer ${token}`); expect(verify?.url.href).toBe('https://slack.com/api/auth.test')
-    expect((await lstat(f.credential)).mode & 0o777).toBe(0o600); expect((await lstat(join(f.stateDir, 'slack-credentials'))).mode & 0o777).toBe(0o700)
+    expectPrivate(f.credential); expectPrivate(join(f.stateDir, 'slack-credentials'), 0o700)
     expect(await readdir(join(f.stateDir, 'slack-credentials'))).toEqual([`${account.teamId}-${account.userId}.json`])
     const reopened = new HubSlackTransport({ stateDir: f.stateDir, fetch: async () => Response.json(auth) })
     await expect(reopened.authTest(account)).resolves.toEqual(account); await expect(reopened.authTest({ ...account, teamId: 'TOTHER' })).rejects.toMatchObject({ code: 'not_connected' })
@@ -69,7 +70,7 @@ describe('Hub Slack OAuth and protected credentials', () => {
   })
   test('refuses permissive credential files and symlinks without reading or overwriting their target', async () => {
     const f = await fixture(); await f.connect(); const original = await readFile(f.credential, 'utf8'), target = join(f.stateDir, 'unrelated')
-    await chmod(f.credential, 0o644); await expect(f.transport.authTest(account)).rejects.toMatchObject({ code: 'storage_error' })
+    await makeFixtureReadable(f.credential); await expect(f.transport.authTest(account)).rejects.toMatchObject({ code: 'storage_error' })
     await unlink(f.credential); await writeFile(target, original, { mode: 0o600 }); await symlink(target, f.credential)
     await expect(f.transport.authTest(account)).rejects.toMatchObject({ code: 'storage_error' }); await expect(f.connect()).rejects.toMatchObject({ code: 'storage_error' })
     expect(await readFile(target, 'utf8')).toBe(original); expect((await lstat(f.credential)).isSymbolicLink()).toBe(true); expect(f.calls).toHaveLength(4)

@@ -4,7 +4,7 @@
 import { expect, test } from 'bun:test'
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { createHermesAdapter, createXerxesAdapter, hermesSandboxProfile, PROXY_DUMMY_KEY, XERXES_BENCH_PROFILE, type AdapterRunContext } from '../bench/swe/adapters.js'
 import { parseHermesStream } from '../bench/swe/hermesStream.js'
@@ -71,10 +71,11 @@ test('parser: outcomes partial (max turns), error, interrupted, timeout', () => 
 })
 
 test('sandbox profile walls off the account ~/.hermes for files and unix sockets', () => {
-  const profile = hermesSandboxProfile('/Users/someone/.hermes')
+  const accountHome = resolve('/Users/someone/.hermes'), quotedHome = JSON.stringify(accountHome)
+  const profile = hermesSandboxProfile(accountHome)
   expect(profile).toContain('(allow default)')
-  expect(profile).toContain('(deny file-read* file-write* (subpath "/Users/someone/.hermes"))')
-  expect(profile).toContain('(deny network-outbound (remote unix-socket (subpath "/Users/someone/.hermes")))')
+  expect(profile).toContain(`(deny file-read* file-write* (subpath ${quotedHome}))`)
+  expect(profile).toContain(`(deny network-outbound (remote unix-socket (subpath ${quotedHome})))`)
 })
 
 /** Fake sandbox-exec (drops `-p <profile>`, records it) and fake hermes (records argv/env, emits stream-json). */
@@ -99,7 +100,31 @@ async function fakeBinaries(dir: string): Promise<{ sandboxExec: string; hermes:
   return { sandboxExec, hermes, log }
 }
 
-test.skipIf(process.platform !== 'darwin')('hermes adapter: argv, private-home config and an end-to-end fake run', async () => withTemp(async dir => {
+const hermesPlatformTest = process.platform === 'win32' ? undefined : test.skipIf(process.platform !== 'darwin')
+if (process.platform === 'win32') {
+  test('Hermes uses a private Windows home for explicitly supplied benchmark commands', () => withTemp(async dir => {
+    const prompt = join(dir, 'prompt.md')
+    await mkdir(join(dir, 'ws'))
+    await writeFile(prompt, 'offline fixture')
+    const adapter = createHermesAdapter({ accountHome: join(dir, 'account'), argvTemplate: [
+      process.execPath, '-e', 'console.log(JSON.stringify([process.env.HOME,process.env.HERMES_HOME,await Bun.file(process.argv[1]).text()]))', '{prompt_file}',
+    ] })
+    const prepared = await adapter.prepare(ctxIn(dir, { contextWindow: 8192 }))
+    if (!prepared.env) throw new Error('Missing private Hermes environment')
+    const child = Bun.spawn([...prepared.argv], { cwd: prepared.cwd, env: prepared.env, windowsHide: true, stdout: 'pipe' })
+    const output = await new Response(child.stdout).text()
+    expect(await child.exited).toBe(0)
+    expect(JSON.parse(output)).toEqual([join(dir, 'home'), join(dir, 'home', '.hermes'), 'offline fixture'])
+    expect(await readFile(join(dir, 'home', '.hermes', 'config.yaml'), 'utf8')).toContain('8192')
+  }))
+  test('default Hermes on Windows refuses launch without its required sandbox', () => withTemp(async dir => {
+    const accountHome = join(dir, 'account'), adapter = createHermesAdapter({ accountHome })
+    await expect(adapter.prepare(ctxIn(dir))).rejects.toThrow('refusing to run unsandboxed')
+    await expect(adapter.prepare(ctxIn(dir, { homeDir: accountHome }))).rejects.toThrow('hermes isolation')
+    await expect(adapter.prepare(ctxIn(dir, { provider: 'anthropic' }))).rejects.toThrow('openai')
+  }))
+}
+hermesPlatformTest?.('hermes adapter: argv, private-home config and an end-to-end fake run', async () => withTemp(async dir => {
   const { sandboxExec, hermes, log } = await fakeBinaries(dir)
   const accountHome = join(dir, 'account'); await mkdir(join(accountHome, '.hermes'), { recursive: true })
   await mkdir(join(dir, 'ws'), { recursive: true }); await writeFile(join(dir, 'prompt.md'), 'fix the bug')
@@ -136,7 +161,7 @@ test.skipIf(process.platform !== 'darwin')('hermes adapter: argv, private-home c
   await expect(stat(join(accountHome, '.hermes', 'state.db'))).rejects.toThrow()
 }))
 
-test.skipIf(process.platform !== 'darwin')('hermes adapter fails closed', async () => withTemp(async dir => {
+hermesPlatformTest?.('hermes adapter fails closed', async () => withTemp(async dir => {
   const { sandboxExec, hermes } = await fakeBinaries(dir)
   const accountHome = join(dir, 'account'); await mkdir(join(accountHome, '.hermes'), { recursive: true })
   // No context window: no pin.

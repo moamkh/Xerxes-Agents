@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { expectPrivate } from './support/privatePaths.js'
 import { EventEmitter } from 'node:events'
 import { stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -73,7 +74,7 @@ test('the remote receiver preserves other profiles and writes mode 0600 atomical
   expect(code).toBe(0); expect(stdout).toContain('"profile":"work"'); expect(stdout).not.toContain('secret')
   const doc = await Bun.file(join(home, 'profiles.json')).json() as { active: string; profiles: Record<string, { api_key: string }> }
   expect(doc.active).toBe('other'); expect(doc.profiles.other?.api_key).toBe('other-secret'); expect(doc.profiles.work?.api_key).toBe('secret')
-  expect((await stat(join(home, 'profiles.json'))).mode & 0o777).toBe(0o600)
+  expectPrivate(join(home, 'profiles.json'))
 }, 'xerxes-profile-receiver-'))
 
 test('the receiver stores an isolated OAuth account and linked profile without echoing tokens', () => withTempDir(async dir => {

@@ -4,10 +4,11 @@
 import { accessSync, constants as fsConstants } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, isAbsolute, join, relative, sep } from 'node:path'
 
 import { errorMessage, isRecord } from '../core/parse.js'
 import { loadSystemDaemonConfig } from '../daemon/config.js'
+import { displayWindowsCommand } from './cliStyle.js'
 import { autoSetupCuaDriver, computerUseDisabled } from './cuaDriverConfig.js'
 
 export const CLAUDE_CODE_PACKAGE = '@anthropic-ai/claude-code'
@@ -162,7 +163,9 @@ export async function runInstallCommand(args: readonly string[], host: InstallCo
       : [host.bunExecutable ?? process.execPath, 'add', '--global', ...(options.force ? ['--force'] : []), meta.pkg!]
     lastCommand = command
     if (options.dryRun) {
-      write(`Would run: ${command.map(v => (/^[A-Za-z0-9_@./:-]+$/.test(v) ? v : JSON.stringify(v))).join(' ')}`)
+      const displayed = process.platform === 'win32' ? displayWindowsCommand(command)
+        : command.map(v => (/^[A-Za-z0-9_@./:-]+$/.test(v) ? v : JSON.stringify(v))).join(' ')
+      write(`Would run: ${displayed}`)
       if (target === 'agy') write(`Note: Installing Google Antigravity CLI (agy) is subject to the Google Antigravity Terms of Service: ${AGY_TERMS_URL}`)
       dryRanAny = true
       continue
@@ -187,7 +190,7 @@ const tailLines = (output: string): string => output.trim().split('\n').slice(-3
 
 export async function runCaptured(argv: readonly string[], timeoutMs: number, signal?: AbortSignal): Promise<{ code: number; output: string }> {
   if (signal?.aborted) return { code: 1, output: 'aborted' }
-  const child = Bun.spawn([...argv], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: timeoutMs })
+  const child = Bun.spawn([...argv], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: timeoutMs, windowsHide: true })
   child.unref()
   const onAbort = (): void => { try { child.kill() } catch { /* already exited */ } }
   signal?.addEventListener('abort', onAbort, { once: true })
@@ -219,7 +222,10 @@ export function ensureClaudeCode(host: EnsureClaudeCodeHost): Promise<EnsureClau
 }
 
 async function updateManagedClaudeCode(path: string, host: EnsureClaudeCodeHost, env: Readonly<Record<string, string | undefined>>): Promise<void> {
-  if (!host.stateFile || !path.startsWith(`${bunGlobalBin(env, env.HOME?.trim() || homedir())}/`)) return
+  if (!host.stateFile) return
+  const home = (process.platform === 'win32' ? env.USERPROFILE?.trim() || env.HOME?.trim() : env.HOME?.trim()) || homedir()
+  const fromBin = relative(bunGlobalBin(env, home), path)
+  if (!fromBin || fromBin === '..' || fromBin.startsWith(`..${sep}`) || isAbsolute(fromBin)) return
   const now = (host.now ?? Date.now)()
   const state: unknown = await Bun.file(host.stateFile).json().catch(() => ({}))
   const updatedAt = isRecord(state) && typeof state.updatedAt === 'number' ? state.updatedAt : 0
@@ -267,19 +273,22 @@ export function ensureCodexCli(host: EnsureCodexCliHost): Promise<EnsureCodexCli
 
 export const companionCliSearchDirectories = (
   env: Readonly<Record<string, string | undefined>> = process.env,
-  home: string = env.HOME?.trim() || homedir(),
-): readonly string[] => [
-  bunGlobalBin(env, home), join(home, '.local', 'bin'), join(home, '.claude', 'local'),
-  join(home, '.gemini', 'antigravity', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin',
-]
+  home: string = (process.platform === 'win32' ? env.USERPROFILE?.trim() || env.HOME?.trim() : env.HOME?.trim()) || homedir(),
+): readonly string[] => {
+  const directories = [
+    bunGlobalBin(env, home), join(home, '.local', 'bin'), join(home, '.claude', 'local'), join(home, '.gemini', 'antigravity', 'bin'),
+  ]
+  return process.platform === 'win32' ? directories : [...directories, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin']
+}
 
 export function findCompanionCliBinary(
   name: 'claude' | 'codex' | 'agy',
   env: Readonly<Record<string, string | undefined>> = process.env,
-  home: string = env.HOME?.trim() || homedir(),
+  home: string = (process.platform === 'win32' ? env.USERPROFILE?.trim() || env.HOME?.trim() : env.HOME?.trim()) || homedir(),
 ): string | undefined {
-  const pathDirs = (env.PATH ?? '').split(delimiter).map(d => d.trim()).filter(Boolean)
-  const exts = process.platform === 'win32' ? ['', '.exe', '.cmd', '.bat'] : ['']
+  const pathKey = process.platform === 'win32' ? Object.keys(env).find(key => key.toLowerCase() === 'path') ?? 'PATH' : 'PATH'
+  const pathDirs = (env[pathKey] ?? '').split(delimiter).map(d => d.trim()).filter(Boolean)
+  const exts = process.platform === 'win32' ? ['.exe', '.cmd', '.bat'] : ['']
   const mode = process.platform === 'win32' ? fsConstants.F_OK : fsConstants.X_OK
   for (const dir of new Set([...pathDirs, ...companionCliSearchDirectories(env, home)])) {
     for (const ext of exts) {
@@ -292,7 +301,7 @@ export function findCompanionCliBinary(
 
 export async function ensureDaemonCompanionClis(host: EnsureDaemonCompanionClisHost = {}): Promise<DaemonCompanionClisResult> {
   const environment = host.environment ?? process.env
-  const home = host.home ?? (environment.HOME?.trim() || homedir())
+  const home = host.home ?? ((process.platform === 'win32' ? environment.USERPROFILE?.trim() || environment.HOME?.trim() : environment.HOME?.trim()) || homedir())
   const find = host.find ?? ((name: 'claude' | 'codex' | 'agy') => findCompanionCliBinary(name, environment, home))
   const runOne = async (task: () => Promise<{ readonly path: string; readonly status: 'present' | 'installed' }>): Promise<DaemonCompanionCliOutcome> => {
     try { const res = await task(); return { status: res.status, path: res.path } } catch (error) {

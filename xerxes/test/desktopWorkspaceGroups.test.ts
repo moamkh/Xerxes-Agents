@@ -4,11 +4,20 @@
 import { describe, expect, test } from 'bun:test'
 
 import type { WorkspaceContext } from '../src/desktop/main/contextNavigation.js'
+import { localMachineLabel } from '../src/desktop/renderer/runModeView.js'
 import { COLLAPSED_SECTIONS_KEY, groupByWorkspace, hostOfScope, limitRows, loadCollapsedSections, saveCollapsedSections, sidebarOrder, sidebarSections, workspaceName } from '../src/desktop/renderer/workspaceGroups.js'
+
+const localLabel = localMachineLabel(true)
 
 describe('workspace grouping', () => {
   test('workspace display name is the folder basename', () => {
-    for (const [inp, out] of [['/workspace/projects/Xerxes-Agents', 'Xerxes-Agents'], ['/srv/dev/EasyDeL/', 'EasyDeL'], ['/', ''], ['', ''], [undefined, '']] as const) {
+    for (const [inp, out] of [
+      ['/workspace/projects/Xerxes-Agents', 'Xerxes-Agents'], ['/srv/dev/EasyDeL/', 'EasyDeL'],
+      ['C:\\Users\\tester\\Desktop\\Xerxes-Agents', 'Xerxes-Agents'], ['C:\\Users\\tester\\Desktop\\Xerxes-Agents\\', 'Xerxes-Agents'],
+      ['C:/Users/tester/Desktop/Xerxes-Agents/', 'Xerxes-Agents'], ['\\\\server\\share\\Xerxes-Agents\\', 'Xerxes-Agents'],
+      ['//server/share/Xerxes-Agents/', 'Xerxes-Agents'], ['C:\\', ''], ['\\\\server\\share\\', ''],
+      ['/', ''], ['', ''], [undefined, ''],
+    ] as const) {
       expect(workspaceName(inp)).toBe(out)
     }
   })
@@ -66,7 +75,7 @@ describe('sidebar sections', () => {
 
   test('a local context seen from an SSH view is split per folder, never one "This Mac" heap', () => {
     const sections = sidebarSections(groupByWorkspace([{ id: 'r1', cwd: '/srv/e/demoapp' }], ''), [local], 'v5p')
-    expect(sections.map(s => s.label)).toEqual(['This Mac · eyvan', 'This Mac · Xerxes-Agents', 'v5p · demoapp'])
+    expect(sections.map(s => s.label)).toEqual([`${localLabel} · eyvan`, `${localLabel} · Xerxes-Agents`, 'v5p · demoapp'])
     expect(sections.map(s => s.rows.map(r => r.id).join(','))).toEqual(['y1', 'x1,x2', 'r1'])
   })
 
@@ -104,7 +113,7 @@ describe('sidebar sections', () => {
       { id: -1_000_000, label: 'This Mac · EasyDeL', workspace: '/p/EasyDeL', remote: false, saved: true, sessions: [] },
       { id: -1_000_001, label: 'This Mac · Xerxes-Agents', workspace: '/p/Xerxes-Agents', remote: false, saved: true, sessions: [] },
     ]
-    expect(sidebarSections(here, [...savedLocal, tpu], 'v5p').map(s => s.label)).toEqual(['This Mac · EasyDeL', 'This Mac · Xerxes-Agents', 'v5p · demoapp'])
-    expect(sidebarSections(here, [local, ...savedLocal], 'v5p').map(s => s.label)).toEqual(['This Mac · EasyDeL', 'This Mac · eyvan', 'This Mac · Xerxes-Agents', 'v5p · demoapp'])
+    expect(sidebarSections(here, [...savedLocal, tpu], 'v5p').map(s => s.label)).toEqual([`${localLabel} · EasyDeL`, `${localLabel} · Xerxes-Agents`, 'v5p · demoapp'])
+    expect(sidebarSections(here, [local, ...savedLocal], 'v5p').map(s => s.label)).toEqual([`${localLabel} · EasyDeL`, `${localLabel} · eyvan`, `${localLabel} · Xerxes-Agents`, 'v5p · demoapp'])
   })
 })

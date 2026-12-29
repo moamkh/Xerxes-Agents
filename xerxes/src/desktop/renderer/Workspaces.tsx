@@ -8,6 +8,7 @@ import { Markdown } from './markdown.js'
 import { isPlanReview, store, type Snapshot } from './store.js'
 import { TodoList } from './Todos.js'
 import type { DiffFile } from './types.js'
+import { shortcutKeys } from './platform.js'
 
 function Shell({ title, detail, extraClass, children }: { title: string; detail?: string; extraClass?: string; children: ReactNode }): ReactElement {
   return <div className={extraClass ? `workspace-shell ${extraClass}` : 'workspace-shell'}>
@@ -78,7 +79,7 @@ export function PlanTab({ snap }: { snap: Snapshot }): ReactElement {
   if (!plan) {
     return snap.todos != null
       ? <Shell title="Plan & to-dos" {...(detail ? { detail } : {})}><div className="plan plan--tab"><TodoList items={snap.todos} /></div></Shell>
-      : <Shell title="Plan & to-dos"><TabEmpty icon="pause" hideMark={false} heading={snap.planMode ? 'Planning in progress' : 'No plan yet'} body={snap.planMode ? 'Plan mode is on. The agent explores and proposes a checklist here before editing files. Steer it from the composer.' : 'Turn on Plan mode in the composer (Shift+Tab or ⌘K → Plan mode), and the checklist the agent proposes appears here for review.'} /></Shell>
+      : <Shell title="Plan & to-dos"><TabEmpty icon="pause" hideMark={false} heading={snap.planMode ? 'Planning in progress' : 'No plan yet'} body={snap.planMode ? 'Plan mode is on. The agent explores and proposes a checklist here before editing files. Steer it from the composer.' : `Turn on Plan mode in the composer (Shift+Tab or ${shortcutKeys('⌘K')} → Plan mode), and the checklist the agent proposes appears here for review.`} /></Shell>
   }
   return <Shell title="Plan & to-dos" {...(detail ? { detail } : {})}>
     <div className="plan plan--tab">

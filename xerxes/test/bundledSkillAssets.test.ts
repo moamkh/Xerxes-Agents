@@ -1,8 +1,9 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
-import { expect, test } from 'bun:test'
-import { existsSync } from 'node:fs'
+import { expect, spyOn, test } from 'bun:test'
+import { existsSync, type PathLike } from 'node:fs'
+import * as fsp from 'node:fs/promises'
 import { chmod, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -111,7 +112,15 @@ test('build asset copier rejects executable bundled skill files', () => withTemp
   await mkdir(src, { recursive: true })
   const skillPath = join(src, 'SKILL.md')
   await writeFile(skillPath, '---\nname: executable-fixture\ndescription: fixture\n---\n', 'utf8')
-  await chmod(skillPath, 0o755)
-  await expect(copyBundledSkills({ destinationDirectory: join(root, 'destination'), sourceDirectory: src }))
-    .rejects.toThrow('Bundled skill asset must not be executable: SKILL.md')
+  const originalLstat = fsp.lstat
+  const simulatedStat = process.platform === 'win32' ? spyOn(fsp, 'lstat').mockImplementation((async (path: PathLike) => {
+    const meta = await originalLstat(path)
+    if (String(path) === skillPath) meta.mode |= 0o111
+    return meta
+  }) as typeof originalLstat) : undefined
+  try {
+    await chmod(skillPath, 0o755)
+    await expect(copyBundledSkills({ destinationDirectory: join(root, 'destination'), sourceDirectory: src }))
+      .rejects.toThrow('Bundled skill asset must not be executable: SKILL.md')
+  } finally { simulatedStat?.mockRestore() }
 }, 'xerxes-bundled-skill-mode-'))

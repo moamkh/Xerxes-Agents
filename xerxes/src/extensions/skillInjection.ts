@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { spawnInWindowsJob, stopWindowsCommand, windowsShellScript } from '../core/windowsSpawn.js'
 import { errorMessage } from '../core/parse.js'
 
 const INJECTION_PATTERN = /!`([^`\n]+)`/g
@@ -53,13 +54,13 @@ export function substituteArguments(instructions: string, args?: string): string
 function defaultSkillCommandExecutor(cwd: string, timeoutMs: number): NonNullable<SkillExpansionOptions['run']> {
   return async command => {
     const grouped = process.platform !== 'win32'
-    const proc = Bun.spawn(grouped ? ['/bin/sh', '-c', command] : ['cmd.exe', '/d', '/s', '/c', command], {
-      cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', ...(grouped ? { detached: true } : {}),
-    })
+    const { proc, job } = spawnInWindowsJob(() => Bun.spawn(grouped ? ['/bin/sh', '-c', command] : windowsShellScript(command), {
+      cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true, ...(grouped ? { detached: true } : { windowsVerbatimArguments: true }),
+    }))
     const stdoutText = new Response(proc.stdout).text(), stderrText = new Response(proc.stderr).text()
     const killErrors: string[] = []
     const signal = (name: 'SIGTERM' | 'SIGKILL') => {
-      try { if (grouped) process.kill(-proc.pid, name); else proc.kill(name) }
+      try { if (grouped) process.kill(-proc.pid, name); else if (!job?.terminate()) stopWindowsCommand(proc) }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') killErrors.push(String(error)) }
     }
     const timedOutError = () => new Error(`timed out after ${timeoutMs}ms${killErrors.length ? '; cleanup: ' + killErrors.join('; ') : ''}`)
@@ -78,6 +79,6 @@ function defaultSkillCommandExecutor(cwd: string, timeoutMs: number): NonNullabl
       const [stdout, stderr, code] = await Promise.race([Promise.all([stdoutText, stderrText, proc.exited]), timeout])
       if (timedOut) throw timedOutError()
       return { code, stdout: stdout.length > INJECTION_OUTPUT_CAP ? `${stdout.slice(0, INJECTION_OUTPUT_CAP)}\n… (truncated)` : stdout, stderr }
-    } finally { clearTimeout(timer) }
+    } finally { clearTimeout(timer); job?.close() }
   }
 }

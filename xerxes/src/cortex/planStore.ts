@@ -4,6 +4,7 @@
 import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import { protectNewWindowsPath } from '../security/windowsPrivate.js'
 import { ValidationError } from '../core/errors.js'
 import { xerxesHome } from '../daemon/paths.js'
 import { externalInputRefs, parseHybridPlan, rebindHybridPlan, validateHybridPlan, type HybridPlan, type HybridRef } from './hybridPlan.js'
@@ -61,14 +62,17 @@ export class PlanStore {
     const name = options.name?.trim()
     if (name !== undefined && (name.length === 0 || name.length > MAX_NAME)) throw new ValidationError('name', `must be 1-${MAX_NAME} characters`, options.name)
     const stored: StoredPlan = { id: validated.id, reviewed: options.reviewed, savedAt: this.now().toISOString(), plan: validated, ...(name !== undefined ? { name } : {}) }
-    await mkdir(this.dir, { recursive: true, mode: 0o700 })
-    await chmod(this.dir, 0o700)
+    const created = await mkdir(this.dir, { recursive: true, mode: 0o700 })
+    if (process.platform !== 'win32') await chmod(this.dir, 0o700)
+    else if (created) protectNewWindowsPath(this.dir, true)
     const path = this.pathFor(stored.id)
-    const temporary = `${path}.${process.pid}.${Date.now()}.tmp`
+    const temporary = `${path}.${crypto.randomUUID()}.tmp`
     const body = { version: 1, id: stored.id, ...(stored.name !== undefined ? { name: stored.name } : {}), reviewed: stored.reviewed, savedAt: stored.savedAt, plan: stored.plan }
     try {
+      await writeFile(temporary, '', { flag: 'wx', mode: 0o600 })
+      protectNewWindowsPath(temporary)
       await writeFile(temporary, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600 })
-      await chmod(temporary, 0o600)
+      if (process.platform !== 'win32') await chmod(temporary, 0o600)
       await rename(temporary, path)
     } catch (error) { await rm(temporary, { force: true }); throw error }
     return stored

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+import { expectPrivate } from './support/privatePaths.js'
 import { expect, test } from 'bun:test'
 import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -45,7 +46,7 @@ test('real SSH preserves aliases and identity references while clearing all conf
     const contents = await Bun.file(config).text()
     expect(contents).not.toContain('sentinel')
     expect(contents).not.toContain('/local/key-reference')
-    expect((await stat(config)).mode & 0o777).toBe(0o600)
+    expectPrivate(config, 0o600)
     await expect(writeSshConnectionConfig(directory, ['bad\nInclude other'])).rejects.toThrow('unsupported characters')
   } finally { await rm(directory, { recursive: true, force: true }) }
 })

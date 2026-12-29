@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { protectNewWindowsPath, windowsPrivate } from '../../security/windowsPrivate.js'
 import { randomUUID } from 'node:crypto'
 import { lstatSync, readFileSync, type Stats } from 'node:fs'
 import { mkdir, open, rename, unlink } from 'node:fs/promises'
@@ -13,14 +14,14 @@ export interface SavedSlackApp { readonly clientId: string; readonly clientSecre
 export const slackClientValue = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9._-]{1,256}$/u.test(value)
 export const isMissing = (error: unknown): boolean => record(error)?.code === 'ENOENT'
 export const isOwned = (info: Stats): boolean => process.geteuid !== undefined && info.uid === process.geteuid()
-export const isPrivateFile = (info: Stats): boolean => info.isFile() && isOwned(info) && (info.mode & 0o777) === 0o600 && info.nlink === 1
+export const isPrivateFile = (info: Stats, path: string): boolean => info.isFile() && info.nlink === 1 && (process.platform === 'win32' ? windowsPrivate(path) : isOwned(info) && (info.mode & 0o777) === 0o600)
 const pathOf = (stateDir: string): string => join(resolve(stateDir), FILE)
 
 export async function writePrivateJson(dir: string, target: string, payload: unknown, prefix: string, signal?: AbortSignal): Promise<boolean> {
   let tmp: string | undefined
   try {
     const file = await open((tmp = join(dir, `.${prefix}${randomUUID()}.tmp`)), 'wx', 0o600)
-    try { await file.chmod(0o600); await file.writeFile(`${JSON.stringify(payload)}\n`); await file.sync() } finally { await file.close() }
+    try { if (process.platform === 'win32') protectNewWindowsPath(tmp); else await file.chmod(0o600); await file.writeFile(`${JSON.stringify(payload)}\n`); await file.sync() } finally { await file.close() }
     if (signal?.aborted) return false
     await rename(tmp, target); tmp = undefined; return true
   } finally { if (tmp) try { await unlink(tmp) } catch (err) { if (!isMissing(err)) throw err } }
@@ -29,7 +30,7 @@ export async function writePrivateJson(dir: string, target: string, payload: unk
 export function loadSlackApp(stateDir: string): SavedSlackApp | undefined {
   const path = pathOf(stateDir); let info: Stats
   try { info = lstatSync(path) } catch (err) { cache.delete(path); if (isMissing(err)) return undefined; throw new Error('The saved Slack app settings could not be read.') }
-  if (!isPrivateFile(info) || info.size > MAX_BYTES) { cache.delete(path); throw new Error('The saved Slack app settings file is not private to the Hub user.') }
+  if (!isPrivateFile(info, path) || info.size > MAX_BYTES) { cache.delete(path); throw new Error('The saved Slack app settings file is not private to the Hub user.') }
   const stamp = `${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`, hit = cache.get(path)
   if (hit?.stamp === stamp) return { ...hit.app }
   let data: Record<string, unknown> | undefined; try { data = record(JSON.parse(readFileSync(path, 'utf8'))) } catch { data = undefined }

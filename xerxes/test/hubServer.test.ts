@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { afterEach, describe, expect, test } from 'bun:test'
-import { chmod, mkdir, symlink } from 'node:fs/promises'
+import { chmod, mkdir, rename, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { emptyProjection, replaceSessionSummaries } from '../src/hub/projections.js'
@@ -367,9 +367,13 @@ describe('Hub server: HTTP', () => {
     const res = await fetch((await start()).url('/')); expect(res.status).toBe(404); expect(await res.text()).toContain('phone bundle')
   })
 
-  test('a bundle directory that is unreadable does not take the Hub down', async () => {
-    const { fixture: f, root } = await staticFixture(); await chmod(root, 0o000)
+  test('a bundle directory that is inaccessible does not take the Hub down', async () => {
+    const { fixture: f, root } = await staticFixture(); if (process.platform === 'win32') await rename(root, root + '.unavailable')
+    else await chmod(root, 0o000)
     try { expect([404, 500]).toContain((await fetch(f.url('/'))).status); expect((await fetch(f.url('/healthz'))).status).toBe(200) }
-    finally { await chmod(root, 0o755) }
+    finally {
+      if (process.platform === 'win32') await rename(root + '.unavailable', root)
+      else await chmod(root, 0o755)
+    }
   })
 })

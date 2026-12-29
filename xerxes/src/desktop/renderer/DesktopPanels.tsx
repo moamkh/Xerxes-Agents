@@ -29,12 +29,13 @@ import { MonitorsDisclosure } from './Monitors.js'
 import { OutputsPanel } from './OutputsPanel.js'
 import { pageIsInactive, subscribePerfPaused } from './pageVisibility.js'
 import { PanelEmpty as Empty, PanelFeedback as Feedback, useDesktopRequest } from './panelPrimitives.js'
+import { finalPathSegment, shortcutKeys } from './platform.js'
 import { ArtifactsSection, SubagentsSection } from './RailSections.js'
 import { railFitOf, tabKey, type RailFit, type RailPanel, type RailTab } from './railTabs.js'
 import { RemoteProviders } from './RemoteProviders.js'
 import { TaskViewList, XERXES_SURFACES } from './RightPanelLauncher.js'
 import { RunHistory, type RunHistoryPage } from './RunHistory.js'
-import { isMacPlatform } from './runModeView.js'
+import { localMachineLabel } from './runModeView.js'
 import { ScrollableCombobox } from './ScrollableCombobox.js'
 import { SelectField } from './SelectField.js'
 import { SideQuestionPanel } from './SideQuestion.js'
@@ -1098,8 +1099,12 @@ export function frontMatter(source: string): { fields: Array<[string, string]>; 
   return { fields, body: source.slice(m[0].length) }
 }
 export function workspaceFilePath(path: string, cwd: string): string {
-  const root = cwd.replace(/\/+$/, ''), rel = root && path.startsWith(root + '/') ? path.slice(root.length + 1) : path
-  return rel.startsWith('/') || rel.startsWith('./') ? rel : './' + rel
+  const normalizedPath = path.replace(/\\/g, '/'), root = cwd.replace(/\\/g, '/').replace(/\/+$/, '')
+  const windowsRoot = /^[a-z]:(?:\/|$)/i.test(root) || root.startsWith('//')
+  const candidate = windowsRoot ? normalizedPath.toLowerCase() : normalizedPath, comparableRoot = windowsRoot ? root.toLowerCase() : root
+  if (root && candidate.startsWith(comparableRoot + '/')) return './' + normalizedPath.slice(root.length + 1)
+  if (path.startsWith('/') || path.startsWith('\\\\') || /^[a-z]:[\\/]/i.test(path)) return path
+  return normalizedPath.startsWith('./') ? normalizedPath : './' + normalizedPath
 }
 export interface OpenFile { readonly path: string; readonly content: string; readonly version: string | null; readonly truncated: boolean }
 const unsavedFiles = new Map<string, { readonly file: OpenFile; readonly draft: string }>()
@@ -1189,13 +1194,13 @@ function WorkspaceFiles({ snap, close, target, changes = [], onOpen, workspace }
       if (typeof res.text === 'string' && res.text !== src) setDraft(cur => cur === src ? (res.text as string) : cur)
     } catch (err) { if (selection.current === fmtSel) setSave({ state: 'error', message: desktopError(err), conflict: false }) } finally { setFormatting(false) }
   }
-  const isDocument = rendersAsDocument(selected), selectedName = selected.split('/').at(-1) || selected, isRemote = Boolean(snap.storageScope?.startsWith('ssh:'))
+  const isDocument = rendersAsDocument(selected), selectedName = finalPathSegment(selected), isRemote = Boolean(snap.storageScope?.startsWith('ssh:'))
   const selectedDir = selected.replace(/^\.\//, '').split('/').slice(0, -1).join('/')
   return (
     <div className={'file-browser' + (selected ? ' file-browser--preview' : '') + (treeToggled ? ' file-browser--tree' : '')}>
       <div className="file-browser__navigation">
         {selected && treeToggled && <button type="button" className="btn btn--ghost file-browser__back" onClick={() => setTreeToggled(false)}><T3Icon name="arrowLeft" size={13} /><span>Back to {selectedName}</span></button>}
-        <div className="file-browser__location" title={snap.cwd}><T3Icon name="folder" size={15} /><strong>{snap.cwd.split('/').filter(Boolean).at(-1) || 'Workspace'}</strong></div>
+        <div className="file-browser__location" title={snap.cwd}><T3Icon name="folder" size={15} /><strong>{finalPathSegment(snap.cwd) || 'Workspace'}</strong></div>
         <label className="file-browser__search">
           <T3Icon name="search" size={14} />
           <input type="search" aria-label="Filter workspace files by path" value={needle} onChange={e => setNeedle(e.target.value)} placeholder="Find a file…" />
@@ -1206,7 +1211,7 @@ function WorkspaceFiles({ snap, close, target, changes = [], onOpen, workspace }
             <div className="file-browser__changed" role="group" aria-label="Changed files">
               <button type="button" className="file-browser__changed-head" aria-expanded={changedOpen} onClick={() => setChangedOpen(v => !v)}><T3Icon name="chevronDown" size={11} /><span>Changed files</span><span className="file-browser__changed-count">{changes.length}</span></button>
               {changedOpen && changes.map(c => {
-                const p = workspaceFilePath(c.path, snap.cwd), n = c.path.split('/').filter(Boolean).at(-1) ?? c.path
+                const p = workspaceFilePath(c.path, snap.cwd), n = finalPathSegment(c.path)
                 return <button type="button" key={c.path} className="file-browser__entry file-browser__changed-row" data-change={c.isNew ? 'added' : 'modified'} aria-current={selected === p ? 'true' : undefined} title={c.path} onClick={() => pick(p)}><T3Icon name="fileText" size={13} /><span>{n}</span><span className="file-browser__badge" aria-label={c.isNew ? 'Added' : 'Modified'}>{c.isNew ? 'A' : 'M'}</span></button>
               })}
             </div>
@@ -1220,9 +1225,9 @@ function WorkspaceFiles({ snap, close, target, changes = [], onOpen, workspace }
           <div className="file-browser__selection file-browser__pathbar">
             <button type="button" className="file-browser__treebtn" aria-label="Toggle file tree" title="Show or hide the file tree" aria-pressed={treeToggled} onClick={() => setTreeToggled(v => !v)}><T3Icon name="panelLeft" size={14} /></button>
             <p title={selected}><span className="file-browser__dir">{selectedDir ? selectedDir + '/' : ''}</span><strong>{selectedName}</strong>{dirty && <span className="file-browser__dirty" title="Unsaved changes"> ●</span>}</p>
-            {dirty && <><button type="button" className="file-browser__save" disabled={save.state === 'saving'} title={isMacPlatform() ? 'Save (⌘S)' : 'Save (Ctrl+S)'} onClick={() => void saveFile()}>{save.state === 'saving' ? 'Saving…' : 'Save'}</button><button type="button" title="Review and discard your changes" disabled={save.state === 'saving'} onClick={() => setPendingSwitchPath(selected)}>Revert</button></>}
+            {dirty && <><button type="button" className="file-browser__save" disabled={save.state === 'saving'} title={`Save (${shortcutKeys('⌘S')})`} onClick={() => void saveFile()}>{save.state === 'saving' ? 'Saving…' : 'Save'}</button><button type="button" title="Review and discard your changes" disabled={save.state === 'saving'} onClick={() => setPendingSwitchPath(selected)}>Revert</button></>}
             {!dirty && save.state === 'saved' && <span className="file-browser__saved" role="status">Saved</span>}
-            {editable && /\.pyi?$/.test(selected) && !rich && <button type="button" className="file-browser__format" disabled={formatting} title="Format with Ruff (⇧⌥F)" onClick={() => void formatFile()}>{formatting ? 'Formatting…' : 'Format'}</button>}
+            {editable && /\.pyi?$/.test(selected) && !rich && <button type="button" className="file-browser__format" disabled={formatting} title={`Format with Ruff (${shortcutKeys('⇧⌥F')})`} onClick={() => void formatFile()}>{formatting ? 'Formatting…' : 'Format'}</button>}
             {view && <button type="button" className="file-browser__mode" aria-pressed={source} disabled={dirty && serverRendered} onClick={() => setSourceOf(source ? '' : selected)}>{source ? 'Preview' : 'Source'}</button>}
             <span className="file-browser__more" ref={moreRef}>
               <button type="button" aria-label="File actions" title="File actions" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)}><T3Icon name="dots" size={14} /></button>
@@ -1307,7 +1312,7 @@ export function requestWorkspaceSshForm(): void {
   if (typeof window !== 'undefined' && typeof CustomEvent === 'function') window.dispatchEvent(new CustomEvent(WORKSPACE_ADD_SSH_EVENT))
 }
 const consumeWorkspaceSshForm = (): boolean => { if (!pendingOpenWorkspaceSsh) return false; pendingOpenWorkspaceSsh = false; return true }
-const localMachineTitle = (): string => (isMacPlatform() ? 'This Mac' : 'This computer')
+const localMachineTitle = (): string => localMachineLabel(true)
 
 function WsCurrentCard({ eyebrow, title, path, status, online, busy, onReconnect }: { eyebrow: string; title: string; path: string; status: string; online: boolean; busy: boolean; onReconnect: () => void }): ReactElement {
   return (
@@ -1395,14 +1400,14 @@ export function WorkspacePanel({ snap }: { snap: Snapshot }): ReactElement {
         {request.error && !sshError && <p className="studio-error ws-error" role="alert">{request.error}</p>}
         {tab === 'local' ? (
           <div className="ws-section" role="tabpanel" aria-label="Local workspace">
-            <WsCurrentCard eyebrow="Current workspace" title={snap.cwd.split('/').at(-1) || 'Choose a workspace'} path={snap.cwd} status={`${remoteMachine ? 'SSH · local rendering' : 'Local workspace'} · ${snap.connection}`} online={snap.connection === 'online'} busy={request.busy} onReconnect={() => { if (remoteMachine) void connect(remoteMachine); else store.retryConnection() }} />
+            <WsCurrentCard eyebrow="Current workspace" title={finalPathSegment(snap.cwd) || 'Choose a workspace'} path={snap.cwd} status={`${remoteMachine ? 'SSH · local rendering' : 'Local workspace'} · ${snap.connection}`} online={snap.connection === 'online'} busy={request.busy} onReconnect={() => { if (remoteMachine) void connect(remoteMachine); else store.retryConnection() }} />
             <div className="ws-action-grid">
               {localTiles.map(t => <button key={t.title} type="button" className="ws-action-tile" disabled={t.disabled} onClick={t.onClick}><span className="ws-action-tile__icon" aria-hidden="true"><T3Icon name={t.icon} size={16} /></span><span className="ws-action-tile__text"><strong>{t.title}</strong><small>{t.sub}</small></span></button>)}
             </div>
           </div>
         ) : (
           <div className="ws-section" role="tabpanel" aria-label="SSH connections" ref={sshSectionRef}>
-            {remoteMachine && <WsCurrentCard eyebrow="Connected over SSH" title={text(remoteMachine.alias) || snap.cwd.split('/').at(-1) || ''} path={`${text(remoteMachine.target)} · ${snap.cwd}`} status={`SSH · local rendering · ${snap.connection}`} online={snap.connection === 'online'} busy={request.busy} onReconnect={() => void connect(remoteMachine)} />}
+            {remoteMachine && <WsCurrentCard eyebrow="Connected over SSH" title={text(remoteMachine.alias) || finalPathSegment(snap.cwd)} path={`${text(remoteMachine.target)} · ${snap.cwd}`} status={`SSH · local rendering · ${snap.connection}`} online={snap.connection === 'online'} busy={request.busy} onReconnect={() => void connect(remoteMachine)} />}
             {remoteStatus?.error ? <p role="alert" className="studio-error ws-error">{text(remoteStatus.error)}</p> : null}
             {remoteMachine && <RemoteProviders key={snap.sessionKey} remote={window.xerxes.remote} accounts={window.xerxes.accounts} relay={snap.providerRelay} changed={() => store.loadModels(true)} />}
             {connecting && <div className="ws-status-banner" role="status"><span className="studio-spinner" aria-hidden="true" /><span>Preparing remote runtime and opening the SSH tunnel…</span><button type="button" className="btn btn--ghost" onClick={() => void native('cancel').catch(() => {})}>Cancel</button></div>}

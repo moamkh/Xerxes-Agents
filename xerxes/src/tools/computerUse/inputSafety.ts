@@ -42,6 +42,7 @@ export class ForegroundRequired extends InputRefused {
 }
 
 export const appKey = (name: string): string => name.trim().normalize('NFC').toLowerCase()
+export const windowsAppKey = (name: string): string => appKey(name).replace(/\.exe$/u, '')
 
 /** Only bounded identity metadata, never a window title, AX text or raw driver error. */
 export function targetRefusal(requested: string, found: string): InputRefused {
@@ -76,7 +77,7 @@ export interface InputTarget {
   readonly value?: string; readonly text?: string; readonly captureAfter?: boolean
   readonly key?: string; readonly button?: string; readonly clickCount?: number
   readonly x?: number; readonly y?: number; readonly dx?: number; readonly dy?: number
-  readonly startX?: number; readonly endX?: number
+  readonly startX?: number; readonly startY?: number; readonly endX?: number; readonly endY?: number
 }
 
 const label = (e: UIElement) => e.attributes?.axLabel ?? e.label ?? ''
@@ -84,17 +85,24 @@ const frame = (e: UIElement) => e.attributes?.frame ?? e.bounds
 export function protectedField(e: UIElement): boolean {
   return e.attributes?.protected === true || /secure|password|passphrase/i.test(`${e.role} ${label(e)} ${e.attributes?.identifier ?? ''}`)
 }
-export function uniqueElement(elements: readonly UIElement[], index: number): UIElement | undefined {
+export function uniqueElement(elements: readonly UIElement[], index: number, windows = false): UIElement | undefined {
   const el = elements.find(e => e.index === index)
   if (!el || !el.pid || !el.windowId || protectedField(el)) return undefined
   const box = frame(el)
   if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)
     || typeof box[2] !== 'number' || box[2] <= 0 || typeof box[3] !== 'number' || box[3] <= 0) return undefined
-  return elements.filter(e => e.role === el.role && label(e) === label(el)).length === 1 ? el : undefined
+  if (elements.filter(e => e.role === el.role && label(e) === label(el)).length === 1) return el
+  // Only UIA supplies both a live runtime identity and a separate automation identifier.
+  // Never rely on the numeric index, position or contents to disambiguate controls.
+  const id = el.attributes?.identifier, runtime = el.attributes?.driverIndex
+  if (!windows || typeof id !== 'string' || !id.trim() || typeof runtime !== 'string' || !runtime.trim()) return undefined
+  return elements.filter(e => e.attributes?.identifier === id).length === 1
+    && elements.filter(e => e.attributes?.driverIndex === runtime).length === 1 ? el : undefined
 }
 
 function sameElement(before: CaptureResult, after: CaptureResult, index: number, post: boolean): boolean {
-  const a = uniqueElement(before.elements ?? [], index), b = uniqueElement(after.elements ?? [], index)
+  const windows = before.backend === 'win32-uia' && after.backend === 'win32-uia'
+  const a = uniqueElement(before.elements ?? [], index, windows), b = uniqueElement(after.elements ?? [], index, windows)
   if (!a || !b || !before.app || before.app !== after.app || !before.windowTitle || before.windowTitle !== after.windowTitle) return false
   return a.app === b.app && a.pid === b.pid && a.windowId === b.windowId && a.role === b.role && label(a) === label(b)
     && a.attributes?.driverIndex === b.attributes?.driverIndex && a.attributes?.identifier === b.attributes?.identifier

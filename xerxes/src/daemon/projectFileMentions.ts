@@ -121,7 +121,7 @@ async function listGitProjectFiles(gitRoot: string, maximum: number): Promise<re
 
 async function runGit(cwd: string, args: readonly string[]): Promise<string | undefined> {
   try {
-    const proc = Bun.spawn(['git', ...args], { cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' })
+    const proc = Bun.spawn(['git', ...args], { cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', windowsHide: true })
     const [exitCode, output] = await Promise.all([proc.exited, new Response(proc.stdout).text()])
     return exitCode === 0 ? output : undefined
   } catch { return undefined }

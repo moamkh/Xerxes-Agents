@@ -92,14 +92,21 @@ describe('typed risk card previews', () => {
     expect(parseScreenControl({ ok: true, computer_use: { enabled: false, available: true } })).toEqual({ enabled: false, available: true, autonomous: false })
     expect(parseScreenControl({ ok: true, computer_use: { enabled: 'yes' } })).toBeUndefined()
     const off = renderToStaticMarkup(<ScreenControlView state={{ enabled: false, available: true, autonomous: false }} busy={false} onChange={() => undefined} />)
-    expect(off).toContain('>Turn on<'); expect(off).toContain('aria-pressed="false"'); expect(off).toContain('Xerxes never changes them')
+    expect(off).toContain('>Turn on<'); expect(off).toContain('aria-pressed="false"')
     const none = renderToStaticMarkup(<ScreenControlView state={{ enabled: false, available: false, autonomous: false }} busy={false} onChange={() => undefined} />)
-    expect(none).toContain('disabled=""'); expect(none).toContain('not available on this Mac')
+    expect(none).toContain('disabled=""')
+    if (process.platform === 'darwin') {
+      expect(off).toContain('Xerxes never changes them'); expect(none).toContain('not available on this Mac')
+    } else {
+      expect(off).not.toContain('System Settings'); expect(none).toContain(process.platform === 'win32' ? 'Native computer use is not available in this Windows runtime' : 'Native computer control is currently available on macOS and Windows only')
+      expect(none).not.toContain('this Mac'); expect(none).not.toContain('System Settings')
+    }
     const on = renderToStaticMarkup(<ScreenControlView state={{ enabled: true, available: true, autonomous: false }} busy={false} onChange={() => undefined} />)
     expect(on).toContain('>Turn off<'); expect(on).toContain('cancel pending steps')
     expect(on).toContain('native agents and subagents')
     expect(on).toContain('screenshots')
-    expect(on).toMatch(/background.*foreground/)
+    if (process.platform === 'win32') expect(on).toContain('Keyboard shortcuts, pointer movement')
+    else expect(on).toMatch(/background.*foreground/)
   })
 
   test('autonomous computer control switch is off by default, needs screen control, and says what still asks', () => {
@@ -116,6 +123,7 @@ describe('typed risk card previews', () => {
     expect(on).toContain('aria-checked="true"'); expect(on).toContain('switch is-on'); expect(on).toContain('run without a Confirm card')
     expect(on).toContain('native agents')
     expect(on).toContain('foreground')
+    if (process.platform === 'win32') expect(on).toContain('Physical keyboard and mouse actions always require your Confirm')
   })
 })
 
@@ -138,7 +146,9 @@ describe('Desktop quit gate and health handshake', () => {
       await writeDesktopHealth(home, '7a1b2c3d4e5f6071', 4242, 99)
       const path = join(home, 'app-update', 'desktop-health.json')
       expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ build_id: '7a1b2c3d4e5f6071', pid: 4242, at: 99 })
-      expect(((await stat(path)).mode & 0o777).toString(8)).toBe('600')
+      const info = await stat(path)
+      expect(info.isFile()).toBe(true)
+      if (process.platform !== 'win32') expect((info.mode & 0o777).toString(8)).toBe('600')
     } finally { await rm(home, { recursive: true, force: true }) }
   })
 })

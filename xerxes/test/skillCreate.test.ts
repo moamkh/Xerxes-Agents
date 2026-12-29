@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { resolve as fixturePath } from 'node:path'
 import { expect, test } from 'bun:test'
 import { SKILL_CREATE_AUTO, SkillCreateFlow, sanitizeSkillSlug, type SkillCreateTransition } from '../src/daemon/skillCreate.js'
 
@@ -15,13 +16,13 @@ test('skill-create flow validates a deferred slug, creates only its bounded dire
   expect(flow.ownsSession('session-a')).toBeTrue()
   expect(await need(flow.answer('session-a', '***'))).toEqual(expect.objectContaining({ kind: 'prompt', message: expect.stringContaining("doesn't look like a valid slug") }))
   expect(await need(flow.answer('session-a', 'Commit Helper!'))).toEqual(expect.objectContaining({ kind: 'prompt', message: expect.stringContaining('What should this skill do?') }))
-  expect(ensured).toEqual(['/skills/commithelper'])
+  expect(ensured).toEqual([fixturePath('/skills/commithelper')])
   expect(await need(flow.answer('session-a', 'Prepare clean commits.'))).toEqual(expect.objectContaining({ kind: 'prompt', message: expect.stringContaining('When should') }))
   await need(flow.answer('session-a', 'When a user asks for a commit.'))
   expect(await need(flow.answer('session-a', 'git status, git diff'))).toEqual(expect.objectContaining({ kind: 'prompt', message: expect.stringContaining('pitfalls') }))
   const final = await need(flow.answer('session-a', ''))
   if (final.kind !== 'draft') throw new Error('Expected a final skill draft')
-  expect(final.draft).toMatchObject({ name: 'commithelper', targetPath: '/skills/commithelper/SKILL.md', announcement: expect.stringContaining('Drafting skill `commithelper`') })
+  expect(final.draft).toMatchObject({ name: 'commithelper', targetPath: fixturePath('/skills/commithelper/SKILL.md'), announcement: expect.stringContaining('Drafting skill `commithelper`') })
   expect(final.draft.prompt).toContain('Prepare clean commits.')
   expect(final.draft.prompt).toContain('User reported no pitfalls')
   expect(flow.active).toBeFalse()

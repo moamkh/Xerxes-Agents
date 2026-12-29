@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { absoluteProjectPath } from './ports.js'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile } from 'node:fs/promises'
 import { homedir, hostname, userInfo } from 'node:os'
@@ -159,7 +160,7 @@ export async function daemonProjects(socketPath: string, timeoutMs = 8000): Prom
           const frame = JSON.parse(buffer.slice(0, nl)) as { result?: { sessions?: unknown } }
           const rows = Array.isArray(frame.result?.sessions) ? frame.result.sessions : []
           const dirs = rows.flatMap(r => (r !== null && typeof r === 'object' && typeof (r as { cwd?: unknown }).cwd === 'string' ? [(r as { cwd: string }).cwd] : []))
-          finish(undefined, [...new Set(dirs.filter(d => d.startsWith('/')))].sort())
+          finish(undefined, [...new Set(dirs.filter(absoluteProjectPath))].sort())
         } catch (e) { finish(e instanceof Error ? e : new Error(String(e))) }
       },
       error(_s, e) { finish(e) }, close() { finish(new Error(`The daemon at ${socketPath} closed the connection`)) },
@@ -274,7 +275,7 @@ async function cmdSetup(ctx: CliCtx, rest: readonly string[]): Promise<number> {
   })
   if (p.flags.has('local')) {
     const [{ daemonPaths }, { WorkspaceRegistry }, { loadOrCreateHubSigner }] = await Promise.all([import('../daemon/paths.js'), import('./workspaceRegistry.js'), import('./signer.js')])
-    const localSocket = resolve(p.one('socket') ?? daemonPaths(process.cwd(), ctx.baseEnvironment).socketPath)
+    const localSocket = localEndpointPath(p.one('socket') ?? daemonPaths(process.cwd(), ctx.baseEnvironment).socketPath)
     const machineLabel = p.one('machine')?.trim() || hostname().split('.')[0] || 'This machine'
     const savedMachine = await new WorkspaceRegistry(ctx.paths.workspacesPath).upsertMachine({ label: machineLabel, socketPath: localSocket })
     ctx.out(`Registered local machine "${machineLabel}" (${savedMachine.id}) -> ${localSocket}.`)
@@ -318,7 +319,7 @@ async function cmdLocalInit(ctx: CliCtx, rest: readonly string[]): Promise<numbe
   const signer = await loadOrCreateHubSigner({ paths: ctx.paths }), identityOrigin = tailscaleOrigin ?? activeRelayOrigin ?? undefined
   const identity = await createHubIdentity({ paths: ctx.paths, signerFingerprint: signer.fingerprint, ...(identityOrigin ? { publicOrigin: identityOrigin } : {}), revocationPollMs: 0 })
   try { if (identity.admin.ownerUserId() === undefined) identity.admin.bootstrapOwner({ name: p.one('name')?.trim() || userInfo().username || 'Owner' }) } finally { identity.close() }
-  const localSocket = resolve(p.one('socket') ?? daemonPaths(process.cwd(), nextEnv).socketPath)
+  const localSocket = localEndpointPath(p.one('socket') ?? daemonPaths(process.cwd(), nextEnv).socketPath)
   const machineLabel = p.one('machine')?.trim() || hostname().split('.')[0] || 'This machine'
   const registry = new WorkspaceRegistry(ctx.paths.workspacesPath), savedMachine = await registry.upsertMachine({ label: machineLabel, socketPath: localSocket })
   const enrollLocal = ctx.options.enrollLocal ?? enrollOnLocalDaemon
@@ -418,7 +419,7 @@ async function cmdLink(ctx: CliCtx, rest: readonly string[]): Promise<number> {
   const [{ runHubLink, slug }, { daemonPaths }, { realSleep, spawnCommand }] = await Promise.all([import('./hubLink.js'), import('../daemon/paths.js'), import('./commandRunner.js')])
   const target = p.positional[0]!, machine = p.one('machine'), remoteXerxes = p.one('remote-xerxes')
   const r = await runHubLink({
-    target, localSocket: resolve(p.one('socket') ?? daemonPaths(process.cwd(), ctx.baseEnvironment).socketPath),
+    target, localSocket: localEndpointPath(p.one('socket') ?? daemonPaths(process.cwd(), ctx.baseEnvironment).socketPath),
     executable: ctx.executable, scriptPath: ctx.scriptPath, environment: ctx.baseEnvironment, logPath: join(ctx.paths.logsDir, `link-${slug(target)}.log`),
     ...(machine ? { machine } : {}), ...(remoteXerxes ? { remoteXerxes } : {}), service: !p.flags.has('no-service'),
   }, { platform: process.platform, home: homedir(), run: spawnCommand, sleep: realSleep, uid: process.getuid?.() ?? 0, user: userInfo().username, ssh: sshBin(), hostname: hostname(), socketExists: existsSync, out: progress, enrollLocal: enrollOnLocalDaemon })
@@ -429,7 +430,7 @@ async function cmdLink(ctx: CliCtx, rest: readonly string[]): Promise<number> {
 async function cmdTrust(ctx: CliCtx, rest: readonly string[]): Promise<number> {
   const p = parseFlags(rest, new Set(['socket', 'remote-xerxes'])), socket = p.one('socket'), enrollLocal = ctx.options.enrollLocal ?? enrollOnLocalDaemon
   if (p.flags.has('local') && !p.positional.length && socket) {
-    const socketPath = resolve(socket)
+    const socketPath = localEndpointPath(socket)
     if (!existsSync(socketPath)) throw new Error(`No Xerxes daemon is listening at ${socketPath}.`)
     const signer = await (await import('./signer.js')).loadOrCreateHubSigner({ paths: ctx.paths })
     await enrollLocal({ socketPath, hubId: signer.hubId, publicKeyPem: signer.publicKeyPem })
@@ -438,7 +439,7 @@ async function cmdTrust(ctx: CliCtx, rest: readonly string[]): Promise<number> {
   }
   if (p.positional.length !== 1 || !socket) throw new Error('usage: xerxes hub trust (<user@hub-host> | --local) --socket <daemon-socket> [--json]')
   const [{ runHubTrust }, { spawnCommand }] = await Promise.all([import('./hubLink.js'), import('./commandRunner.js')])
-  const remoteXerxes = p.one('remote-xerxes'), socketPath = resolve(socket)
+  const remoteXerxes = p.one('remote-xerxes'), socketPath = localEndpointPath(socket)
   const r = await runHubTrust({ target: p.positional[0]!, socketPath, ...(remoteXerxes ? { remoteXerxes } : {}) }, { ssh: sshBin(), run: ctx.options.runCommand ?? spawnCommand, socketExists: existsSync, enrollLocal })
   ctx.out(p.flags.has('json') ? JSON.stringify({ hub_id: r.hubId, enrolled: true }) : `Hub ${r.hubId} is trusted by the daemon at ${socketPath}.`)
   return 0
@@ -499,7 +500,7 @@ async function cmdMachines(ctx: CliCtx, rest: readonly string[]): Promise<number
     const alias = p.one('alias'), remoteSocket = p.one('remote-socket'), socket = p.one('socket')
     if (alias !== undefined) { if (remoteSocket === undefined) throw new Error('--alias needs --remote-socket <absolute path of the daemon socket on that host>'); return { via: p.one('via') ?? 'hub', endpoint: { kind: 'ssh', sshAlias: alias, remoteSocketPath: remoteSocket } } }
     if (socket === undefined) throw new Error('Give --alias <ssh-alias> --remote-socket <path>, or --socket <path>')
-    return { via: p.one('via') ?? 'mac', endpoint: { kind: 'local', socketPath: resolve(socket) } }
+    return { via: p.one('via') ?? 'mac', endpoint: { kind: 'local', socketPath: localEndpointPath(socket) } }
   }
   if (action === 'add-route' && p.positional.length === 1) {
     const id = p.positional[0]!, saved = await registry.addRoute(id, routeOf())
@@ -520,7 +521,7 @@ async function cmdMachines(ctx: CliCtx, rest: readonly string[]): Promise<number
   if (action === 'attach' && !p.positional.length) {
     const socket = p.one('socket'), label = p.one('label')
     if (!socket || !label) throw new Error('usage: xerxes hub machines attach --socket <path> --label <label> [--json]')
-    const socketPath = resolve(socket), [{ HubDaemonClient }, { getHubStatus }] = await Promise.all([import('./daemonClient.js'), import('./lifecycle.js')])
+    const socketPath = localEndpointPath(socket), [{ HubDaemonClient }, { getHubStatus }] = await Promise.all([import('./daemonClient.js'), import('./lifecycle.js')])
     const client = new HubDaemonClient({ socketPath, projectDir: '/', retryBaseMs: 60_000, requestTimeoutMs: 10_000, connectTimeoutMs: 5000 })
     let runtimeId: string | undefined
     try { const hs = await client.connect(); runtimeId = typeof hs.status.runtime_id === 'string' && hs.status.runtime_id ? hs.status.runtime_id : undefined } finally { client.close() }
@@ -552,7 +553,7 @@ async function cmdMachines(ctx: CliCtx, rest: readonly string[]): Promise<number
   }
   if (action === 'add-local' && p.positional.length === 1) {
     const socket = p.one('socket'); if (!socket) throw new Error('--socket <daemon-socket> is required')
-    const saved = await registry.upsertMachine({ label: p.positional[0]!, socketPath: resolve(socket) })
+    const saved = await registry.upsertMachine({ label: p.positional[0]!, socketPath: localEndpointPath(socket) })
     ctx.out(json ? JSON.stringify({ machine_id: saved.id, created: saved.created, removed_workspace_ids: saved.removed }) : `${saved.created ? 'Registered' : 'Updated'} machine ${saved.id}${saved.removed.length ? ` (replaced ${saved.removed.length} per-project entr${saved.removed.length === 1 ? 'y' : 'ies'})` : ''}.`)
     return 0
   }
@@ -638,7 +639,7 @@ async function cmdWorkspaces(ctx: CliCtx, rest: readonly string[]): Promise<numb
   }
   if (action === 'add-local') {
     const { socket: socketPath, rest: pos } = takeSocket(parameters, 'the daemon socket path'), p = withLabel(pos, 1)
-    const projectDir = resolve(p.values[0]!), endpoint = { kind: 'local' as const, ...(socketPath ? { socketPath: resolve(socketPath) } : {}) }, label = p.label ?? (basename(projectDir) || projectDir)
+    const projectDir = localEndpointPath(p.values[0]!), endpoint = { kind: 'local' as const, ...(socketPath ? { socketPath: localEndpointPath(socketPath) } : {}) }, label = p.label ?? (basename(projectDir) || projectDir)
     const existing = snap.workspaces.find(r => r.projectDir === projectDir && r.endpoint.kind === 'local' && (r.endpoint.socketPath ?? undefined) === endpoint.socketPath)
     const saved = existing ? await registry.update(existing.id, { label, connection: { autoConnect: true } }, snap.revision) : await registry.add({ label, projectDir, endpoint, connection: { autoConnect: true }, consent: { bootstrap: false, update: false } }, snap.revision)
     ctx.out(JSON.stringify(existing ? saved.workspaces.find(r => r.id === existing.id) : saved.workspaces.at(-1), null, 2)); return 0
@@ -729,4 +730,8 @@ export async function runHubCli(args: readonly string[], options: HubCliOptions 
     if (command === 'voice-models' && rest.includes('--json')) out(JSON.stringify({ error: 'invalid_request', reason: 'Invalid voice-models arguments.' }))
     return 1
   }
+}
+
+function localEndpointPath(value: string): string {
+  return process.platform === 'win32' && value.startsWith('/') && !value.startsWith('//') && !value.includes('..') ? value : resolve(value)
 }

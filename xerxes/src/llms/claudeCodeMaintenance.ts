@@ -21,7 +21,7 @@ export interface ClaudeCodeMaintenanceOptions {
 
 const defaultRunner: CommandRunner = async (argv, env, timeoutMs, signal) => {
   if (signal?.aborted) return { code: 1, output: 'aborted' }
-  const child = Bun.spawn([...argv], { env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
+  const child = Bun.spawn([...argv], { env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true })
   child.unref()
   const onAbort = (): void => { try { child.kill() } catch { /* already exited */ } }
   signal?.addEventListener('abort', onAbort, { once: true })

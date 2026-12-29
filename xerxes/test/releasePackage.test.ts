@@ -60,11 +60,15 @@ describe('native release package staging', () => {
       'bin/xerxes', 'bin/xerxes-acp', 'bin/xerxes-agents', 'bin/xerxes.js', 'LICENSE', 'package.json', 'README.md',
       'skills/fixture-skill/references/guide.md', 'skills/fixture-skill/SKILL.md', 'ui/entry.js',
     ])
-    for (const bin of ['bin/xerxes', 'bin/xerxes-acp', 'bin/xerxes-agents']) expect((await stat(join(packageDirectory, bin))).mode & 0o111).not.toBe(0)
+    for (const bin of ['bin/xerxes', 'bin/xerxes-acp', 'bin/xerxes-agents']) {
+      if (process.platform === 'win32') expect(await readFile(join(packageDirectory, bin), 'utf8')).toStartWith('#!/usr/bin/env bun\n')
+      else expect((await stat(join(packageDirectory, bin))).mode & 0o111).not.toBe(0)
+    }
     expect(await readFile(join(packageDirectory, 'bin/xerxes-agents'), 'utf8')).toBe(await readFile(join(packageDirectory, 'bin/xerxes'), 'utf8'))
     expect(await readFile(join(packageDirectory, 'bin/xerxes-acp'), 'utf8')).toContain("process.argv.splice(2, 0, 'acp')")
 
-    const acp = Bun.spawn([join(packageDirectory, 'bin/xerxes-acp'), '--write-registry'], { stderr: 'pipe', stdout: 'pipe' })
+    const acpLauncher = join(packageDirectory, 'bin/xerxes-acp')
+    const acp = Bun.spawn([...(process.platform === 'win32' ? [process.execPath, acpLauncher] : [acpLauncher]), '--write-registry'], { stderr: 'pipe', stdout: 'pipe' })
     expect(await new Response(acp.stderr).text()).toBe('')
     expect(await new Response(acp.stdout).text()).toBe('["acp","--write-registry"]\n')
     expect(await acp.exited).toBe(0)
@@ -100,6 +104,9 @@ describe('native release package staging', () => {
     await rm(packageDirectory, { force: true, recursive: true })
     await prepareReleasePackage({ outputDirectory: packageDirectory, repositoryRoot })
     await writeFile(join(packageDirectory, 'skills/fixture-skill/references/guide.md'), 'tampered', 'utf8')
+    await expect(validateReleasePackage({ packageDirectory })).rejects.toThrow('integrity mismatch')
+    await writeFile(join(packageDirectory, 'skills/fixture-skill/references/guide.md'), 'Bundled release skill asset.\n', 'utf8')
+    await writeFile(join(packageDirectory, 'bin/xerxes'), 'bogus launcher\n', 'utf8')
     await expect(validateReleasePackage({ packageDirectory })).rejects.toThrow('integrity mismatch')
   }))
 

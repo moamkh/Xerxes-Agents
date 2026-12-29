@@ -204,10 +204,11 @@ function readStatCachedText(filePath: string, maxBytes?: number): string | undef
 /** Split a shell-like command override (`agy acp --flag`) into command + args. */
 export function splitCommandString(commandLine: string): readonly string[] {
   const tokens: string[] = []
+  const windows = process.platform === 'win32'
   let current = '', quote: '"' | "'" | null = null, escaped = false
   for (const ch of commandLine.trim()) {
     if (escaped) { current += ch; escaped = false; continue }
-    if (ch === '\\' && quote !== "'") { escaped = true; continue }
+    if (!windows && ch === '\\' && quote !== "'") { escaped = true; continue }
     if (quote) { if (ch === quote) quote = null; else current += ch; continue }
     if (ch === '"' || ch === "'") { quote = ch; continue }
     if (/\s/.test(ch)) { if (current.length) { tokens.push(current); current = '' } continue }
@@ -231,17 +232,23 @@ export function resolveExecutablePath(
   if (!trimmed) return undefined
   const exists = options.binaryExists ?? defaultBinaryExists
   const env = options.env ?? process.env
-  const home = env.HOME?.trim() || homedir()
+  const windows = process.platform === 'win32'
+  const home = (windows ? env.USERPROFILE?.trim() || env.HOME?.trim() : env.HOME?.trim()) || homedir()
   const expanded = trimmed.startsWith('~/') || trimmed.startsWith('~\\') ? resolve(home, trimmed.slice(2)) : trimmed
   if (isAbsolute(expanded) || expanded.includes('/') || expanded.includes('\\')) return exists(expanded) ? expanded : undefined
-  const pathDirs = (env.PATH ?? '').split(delimiter).map(e => e.trim()).filter(Boolean)
+  const pathKey = windows ? Object.keys(env).find(key => key.toLowerCase() === 'path') ?? 'PATH' : 'PATH'
+  const pathDirs = (env[pathKey] ?? '').split(delimiter).map(e => e.trim()).filter(Boolean)
   const searchDirs = [...new Set([...pathDirs, ...(options.extraDirs ?? [])])]
-  const exts = process.platform === 'win32' ? ['', '.exe', '.cmd', '.bat'] : ['']
+  const exts = windows ? ['.exe', '.cmd', '.bat'] : ['']
   for (const dir of searchDirs) {
     for (const ext of exts) {
       const candidate = join(dir, `${expanded}${ext}`)
       if (exists(candidate)) return candidate
     }
+  }
+  if (windows) for (const dir of searchDirs) {
+    const candidate = join(dir, expanded)
+    if (exists(candidate)) return candidate
   }
   return undefined
 }
@@ -276,10 +283,11 @@ export function parseCustomAcpAgentsConfig(rawJson: string): readonly CustomAcpA
 /** Discover available agent runtimes (Xerxes, Claude Code, Antigravity, Codex, and custom ACP agents). */
 export function discoverExternalAcpAgents(options: DiscoverExternalAcpAgentsOptions = {}): readonly AcpExternalAgentInfo[] {
   const env = options.env ?? process.env
-  const home = options.homeDir ?? (env.HOME?.trim() || homedir())
+  const home = options.homeDir ?? ((process.platform === 'win32' ? env.USERPROFILE?.trim() || env.HOME?.trim() : env.HOME?.trim()) || homedir())
   const bunBin = join(env.BUN_INSTALL?.trim() || join(home, '.bun'), 'bin')
-  const claudeExtraDirs = [join(home, '.local', 'bin'), join(home, '.claude', 'local'), bunBin, '/opt/homebrew/bin', '/usr/local/bin']
-  const antigravityExtraDirs = [join(home, '.local', 'bin'), join(home, '.gemini', 'antigravity', 'bin'), bunBin, '/opt/homebrew/bin', '/usr/local/bin']
+  const systemDirs = process.platform === 'win32' ? [] : ['/opt/homebrew/bin', '/usr/local/bin']
+  const claudeExtraDirs = [join(home, '.local', 'bin'), join(home, '.claude', 'local'), bunBin, ...systemDirs]
+  const antigravityExtraDirs = [join(home, '.local', 'bin'), join(home, '.gemini', 'antigravity', 'bin'), bunBin, ...systemDirs]
 
   // Per-call directory/file memoizer avoids repeated accessSync calls on missing dirs when using default FS.
   const useDefaultFs = !options.binaryExists && !options.resolveBinary
@@ -1079,7 +1087,7 @@ function spawnBunClaudeStreamProcess(
   binaryPath: string, args: readonly string[],
   options: { readonly cwd: string; readonly env?: Readonly<Record<string, string | undefined>>; readonly input: string },
 ): ClaudeStreamJsonProcess {
-  const child = Bun.spawn([binaryPath, ...args], { cwd: options.cwd, env: mergeEnv(options.env), stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' })
+  const child = Bun.spawn([binaryPath, ...args], { cwd: options.cwd, env: mergeEnv(options.env), stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', windowsHide: true })
   if (child.stdin && typeof child.stdin !== 'number') { child.stdin.write(options.input); void child.stdin.end?.() }
   return {
     pid: child.pid, stdout: child.stdout, stderr: child.stderr,

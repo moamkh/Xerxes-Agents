@@ -117,8 +117,10 @@ export async function validateReleasePackage(options: ValidateReleasePackageOpti
   for (const expectedPath of expectedPaths) {
     if (!manifestPaths.has(expectedPath)) throw new Error(`Release manifest is missing required file: ${expectedPath}`)
   }
-  for (const [rel] of LAUNCHER_SPECS) {
-    if (((await stat(join(packageDirectory, rel))).mode & 0o111) === 0) throw new Error(`Release launcher must be executable: ${rel}`)
+  for (const [rel, body] of LAUNCHER_SPECS) {
+    if (process.platform === 'win32') {
+      if (await readFile(join(packageDirectory, rel), 'utf8') !== body) throw new Error(`Release launcher content mismatch: ${rel}`)
+    } else if (((await stat(join(packageDirectory, rel))).mode & 0o111) === 0) throw new Error(`Release launcher must be executable: ${rel}`)
   }
   if (options.archivePath !== undefined) {
     await assertPackedArchive(options.archivePath, [...manifest.files, await describeReleaseFile(packageDirectory, 'release-manifest.json')])

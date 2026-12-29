@@ -84,7 +84,7 @@ function xerxesHome(): string {
 export function resolveProjectDir(projectDir?: string): string {
   const raw = resolve(projectDir ?? process.cwd())
   try {
-    const root = execFileSync('git', ['-C', raw, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    const root = execFileSync('git', ['-C', raw, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim()
     if (root) return realpathSync(root)
   } catch { /* non-git directory */ }
   try { return realpathSync(raw) } catch { return raw }
@@ -570,7 +570,7 @@ export class GatewayClient extends EventEmitter {
         return false
       }
       const busy = activeTurns || activeSubagents === undefined || activeSubagents > 0
-      const stop = daemonPid === undefined ? `find its pid in ${pidPath} and stop that process` : `stop it with: kill ${daemonPid}`
+      const stop = daemonPid === undefined ? `find its pid in ${pidPath} and stop that process` : process.platform === 'win32' ? `stop it with Stop-Process -Id ${daemonPid}` : `stop it with: kill ${daemonPid}`
       const runningEntry = daemonPid === undefined ? undefined : parseDaemonCommandEntry(command, launch)
       const origin = runningEntry ? ` (running ${runningEntry})` : ''
       throw new Error(busy
@@ -632,7 +632,7 @@ export class GatewayClient extends EventEmitter {
   private spawnBunDaemon(socketPath: string, pidPath: string): void {
     const launch = bunDaemonLaunch(this.projectDir, socketPath, pidPath, this.launchEnv())
     this.spawnError = null
-    this.proc = spawn(launch.binary, launch.args, { stdio: ['ignore', 'ignore', 'pipe'], detached: true, env: bunDaemonEnvironment(this.expectedDaemonBuildId) })
+    this.proc = spawn(launch.binary, launch.args, { stdio: ['ignore', 'ignore', 'pipe'], detached: true, windowsHide: true, env: bunDaemonEnvironment(this.expectedDaemonBuildId) })
     this.spawnedDaemon = true
     this.proc.once('error', error => { this.spawnError = error; this.pushStderr(`Bun daemon launch failed: ${error.message}`) })
     this.proc.stderr?.setEncoding('utf8')
@@ -1727,7 +1727,7 @@ function mergeSessionInfo(base: SessionInfo, incoming?: null | Partial<SessionIn
 }
 
 async function localGitHead(projectDir: string): Promise<string> {
-  try { return (await execFileAsync('git', ['-C', projectDir, 'rev-parse', '--short=12', 'HEAD'], { encoding: 'utf8' })).stdout.trim() } catch { return '' }
+  try { return (await execFileAsync('git', ['-C', projectDir, 'rev-parse', '--short=12', 'HEAD'], { encoding: 'utf8', windowsHide: true })).stdout.trim() } catch { return '' }
 }
 
 const projectVersionCache = new Map<string, { mtimeMs: number; size: number; version: string }>()

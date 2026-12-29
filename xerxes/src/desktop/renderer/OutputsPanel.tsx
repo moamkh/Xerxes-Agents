@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import { desktopCall } from './desktopRpc.js'
 import { useDesktopNavigation } from './DesktopPanels.js'
 import { Icon } from './Icon.js'
+import { isWindowsPlatform } from './platform.js'
 import { isMacPlatform } from './runModeView.js'
 import type { Snapshot } from './store.js'
 
@@ -57,8 +58,9 @@ function OutputRow({ output, cwd, now }: { output: TaskOutput; cwd: string; now:
   const navigate = useDesktopNavigation(), [failure, setFailure] = useState('')
   const slash = output.path.lastIndexOf('/'), name = output.path.slice(slash + 1), folder = slash > 0 ? output.path.slice(0, slash) : ''
   const host = (typeof window === 'undefined' ? {} : window.xerxes) as { fileAction?: (a: 'open' | 'reveal', p: string, c: string) => Promise<{ ok: boolean; error?: string }> }
+  const showLabel = isMacPlatform() ? 'Show in Finder' : isWindowsPlatform() ? 'Show in File Explorer' : 'Reveal in folder'
   const act = (action: 'open' | 'reveal') => { setFailure(''); void host.fileAction?.(action, output.path, cwd).then(r => { if (!r.ok) setFailure(r.error ?? 'Could not open the file.') }).catch((e: unknown) => setFailure(e instanceof Error ? e.message : String(e))) }
-  return <li className="output-row"><button type="button" className="output-row__main" title={`Preview ${output.path}`} onClick={() => navigate('files', output.path)}><Icon name="file" size={15} /><span className="output-row__text"><span className="output-row__name">{name}</span><span className="output-row__meta">{[folder, fileSize(output.size), `turn ${output.turn}`, ago(output.modifiedAt, now)].filter(Boolean).join(' · ')}</span></span></button>{host.fileAction && <span className="output-row__actions"><button type="button" className="btn btn--ghost" onClick={() => act('open')} title="Open in its default app">Open</button><button type="button" className="btn btn--ghost" onClick={() => act('reveal')} title={isMacPlatform() ? 'Show in Finder' : 'Reveal in folder'}>Show</button></span>}{failure && <p className="output-row__error" role="alert">{failure}</p>}</li>
+  return <li className="output-row"><button type="button" className="output-row__main" title={`Preview ${output.path}`} onClick={() => navigate('files', output.path)}><Icon name="file" size={15} /><span className="output-row__text"><span className="output-row__name">{name}</span><span className="output-row__meta">{[folder, fileSize(output.size), `turn ${output.turn}`, ago(output.modifiedAt, now)].filter(Boolean).join(' · ')}</span></span></button>{host.fileAction && <span className="output-row__actions"><button type="button" className="btn btn--ghost" onClick={() => act('open')} title="Open in its default app">Open</button><button type="button" className="btn btn--ghost" onClick={() => act('reveal')} title={showLabel}>Show</button></span>}{failure && <p className="output-row__error" role="alert">{failure}</p>}</li>
 }
 
 export function OutputsList({ snap }: { snap: Snapshot }): ReactElement {

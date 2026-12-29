@@ -1,6 +1,8 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { protectNewWindowsPath } from '../src/security/windowsPrivate.js'
+import { expectPrivate } from './support/privatePaths.js'
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { mkdir, readdir, stat, unlink } from 'node:fs/promises'
@@ -31,6 +33,7 @@ function resolveFixture(relative: string): ResolvedVoiceModelFile | undefined {
 
 async function fixtureStore(options: Partial<HubVoiceModelStoreOptions> = {}) {
   const stateDir = await tempDir('xh-models-'), calls: string[] = []
+  if (process.platform === 'win32') protectNewWindowsPath(stateDir, true)
   const store = new HubVoiceModelStore({ stateDir, models, resolveFile: resolveFixture, environment: {}, fetch: async url => { calls.push(url); return new Response(bytes) }, ...options })
   registerCleanup(() => store.close())
   const resolved = store.files('all')[0]!, path = join(stateDir, 'voice-models', resolved.model.repo, resolved.model.revision, resolved.file.path)
@@ -47,7 +50,7 @@ describe('Hub voice model store', () => {
   test('streams verified chunks to private storage, then reuses the verified cache', async () => {
     const f = await fixtureStore({ fetch: async () => new Response(new ReadableStream<Uint8Array>({ start(c) { c.enqueue(bytes.slice(0, 3)); c.enqueue(bytes.slice(3)); c.close() } })) })
     expect(await f.store.get(f.resolved)).toBe(f.path); expect(new Uint8Array(await Bun.file(f.path).arrayBuffer())).toEqual(bytes)
-    expect((await stat(dirname(f.path))).mode & 0o777).toBe(0o700); expect((await stat(f.path)).mode & 0o777).toBe(0o600)
+    expectPrivate(dirname(f.path), 0o700); expectPrivate(f.path)
     const fresh = new HubVoiceModelStore({ stateDir: f.stateDir, models, resolveFile: resolveFixture, environment: {}, fetch: async () => { throw new Error('network must not be used') } })
     registerCleanup(() => fresh.close())
     expect(await fresh.get(f.resolved)).toBe(f.path); expect(await fresh.get(f.resolved)).toBe(f.path)

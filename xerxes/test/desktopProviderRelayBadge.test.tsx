@@ -21,7 +21,7 @@ test('only a conversation bound to this computer produces a badge', () => {
   expect(providerRelayView({ ok: true, bound: true, requests: -1, inFlight: 'x', profile: '' })).toEqual({ bound: true, live: false, requests: 0, inFlight: 0 })
 })
 
-test("a task on the host's own sign-in names the host, never \"via this Mac\"", () => {
+test("a task on the host's own sign-in names the host, never the local relay", () => {
   const view = providerRelayView({ ok: true, bound: false, destination: 'tpu-host', onHost: { profile: 'claude-code', model: 'claude-code/opus' } })!
   expect(view.onHost).toEqual({ profile: 'claude-code', model: 'claude-code/opus' })
   const markup = renderToStaticMarkup(createElement(RelayBadge, { relay: view }))
@@ -68,11 +68,11 @@ test('a local window never asks and never shows the badge', async () => {
 
 test('Settings rows say which provider an SSH task really uses', () => {
   const ssh = { storageScope: 'ssh:softnu-local:' }, relay = { bound: true, live: true, profile: 'codex', requests: 1, inFlight: 0 }
-  expect(providerRowState({ ...ssh, providerRelay: relay }, { name: 'codex', active: false, signsIn: true })).toEqual({ inUse: true, viaMac: true, chip: 'via this Mac', status: 'in use' })
+  expect(providerRowState({ ...ssh, providerRelay: relay }, { name: 'codex', active: false, signsIn: true })).toEqual({ inUse: true, viaMac: true, chip: `via ${localMachineLabel()}`, status: 'in use' })
   expect(providerRowState({ ...ssh, providerRelay: relay }, { name: 'zai', active: true, signsIn: false })).toEqual({ inUse: false, viaMac: false, chip: 'host default', status: 'saved' })
-  expect(providerRowState({ ...ssh, providerRelay: { ...relay, live: false } }, { name: 'codex', active: false, signsIn: true })).toMatchObject({ inUse: true, chip: 'Mac not connected' })
+  expect(providerRowState({ ...ssh, providerRelay: { ...relay, live: false } }, { name: 'codex', active: false, signsIn: true })).toMatchObject({ inUse: true, chip: `${localMachineNoun(true)} not connected` })
   expect(providerRowState({ ...ssh, providerRelay: { ...relay, live: false, reconnecting: true } }, { name: 'codex', active: false, signsIn: true })).toMatchObject({ inUse: true, chip: 'reconnecting' })
   expect(providerRowState({ ...ssh, providerRelay: null }, { name: 'kimi', active: true, signsIn: false })).toEqual({ inUse: true, viaMac: false, chip: 'active', status: 'in use' })
-  expect(providerRowState({ ...ssh, providerRelay: null }, { name: 'claude-code', active: false, signsIn: true })).toEqual({ inUse: false, viaMac: true, chip: null, status: 'runs on this Mac' })
+  expect(providerRowState({ ...ssh, providerRelay: null }, { name: 'claude-code', active: false, signsIn: true })).toEqual({ inUse: false, viaMac: true, chip: null, status: `runs on ${localMachineLabel()}` })
   expect(providerRowState({ storageScope: '', providerRelay: null }, { name: 'codex', active: true, signsIn: true })).toEqual({ inUse: true, viaMac: false, chip: 'active', status: 'in use' })
 })

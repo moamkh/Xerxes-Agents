@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { windowsShellScript } from "../core/windowsSpawn.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -55,6 +56,8 @@ import type { VerifiedHubContext, HubIdentityVerifier } from "../security/hubIde
 import type { ArtifactStore } from "../session/artifacts.js";
 import type { SnapshotManager } from "../session/snapshots.js";
 import type { TranscriptSearchIndex } from "../session/transcriptSearch.js";
+import { isWindowsPhysicalInput } from "../tools/computerUse/windowsPhysical.js";
+import { windowsInputActivity } from "../tools/computerUse/win32InputSafety.js";
 import type { PermissionMode } from "../streaming/permissions.js";
 import type { SteerInput } from "../streaming/steer.js";
 import type { SwarmCoordinatorWakeEvent, SwarmLifecycleEvent } from "../swarm/index.js";
@@ -372,6 +375,7 @@ export interface DaemonServerOptions {
   readonly localSuperagentPersona?: string;
   readonly localSuperagentTaskPollMs?: number;
   /** Native computer-use session for XERXES (undefined when the host has none or it is disabled in settings). */
+  readonly windowsSelection?: import("../tools/computerUse/windowsSelection.js").WindowsWindowSelection;
   readonly superagentComputerUse?: () => import("../tools/computerUse/backend.js").ComputerUseSession | undefined | Promise<import("../tools/computerUse/backend.js").ComputerUseSession | undefined>;
   /** Enables owner-confirmed local app updates (packaged macOS runtime only). */
   readonly appUpdates?: boolean;
@@ -567,6 +571,7 @@ export class DaemonServer {
   private readonly localSuperagentDbPath: string;
   private readonly localSuperagentPersona: string | undefined;
   private readonly localSuperagentTaskPollMs: number | undefined;
+  private readonly windowsSelection: DaemonServerOptions["windowsSelection"];
   private readonly superagentComputerUse: DaemonServerOptions["superagentComputerUse"];
   private readonly appUpdates: boolean;
   private readonly sessionArchiveDirectory: string;
@@ -716,6 +721,7 @@ export class DaemonServer {
     this.localSuperagentDbPath = options.localSuperagentDbPath ?? join(mD_paths().xerxesHome(), 'local-superagent.sqlite');
     this.localSuperagentPersona = options.localSuperagentPersona;
     this.localSuperagentTaskPollMs = options.localSuperagentTaskPollMs;
+    this.windowsSelection = options.windowsSelection;
     this.superagentComputerUse = options.superagentComputerUse;
     this.appUpdates = options.appUpdates === true;
     this.idleExitMs = posInt(options.idleExitMs);
@@ -1485,7 +1491,7 @@ export class DaemonServer {
       this.localSuperagent = undefined;
       this.hubModels?.abortAll();
       this.eventSubscriptions.close();
-      await this.eventJournal.close();
+      try { await this.eventJournal.close(); } finally { this.agentSettingsStore?.close(); }
     }
   }
 
@@ -2147,7 +2153,7 @@ export class DaemonServer {
     ["mcp.settings.save", (s, c, p, m) => s.rpcMcpSettings(c, m, p)],
     ["mcp.google", (s, c, p) => {
       if (!s.googleSettings || s.hubContexts.getStore() || ![...s.connections].some(socket => socket === c) || s.localSuperagentConnections.has(c)
-        || !s.personalization?.authenticate(p.proof, '\0mcp.google')) return { ok: false, error: 'Google sign-in requires a local macOS Desktop workspace.' };
+        || !s.personalization?.authenticate(p.proof, '\0mcp.google')) return { ok: false, error: 'Google sign-in requires a local macOS or Windows Desktop workspace.' };
       const { proof: _proof, ...params } = p;
       return s.googleSettings(params);
     }],
@@ -2507,6 +2513,16 @@ export class DaemonServer {
     if (method === "superagent.config") return agent.config(params);
     if (method === "superagent.list") return agent.list(params);
     if (method === "superagent.computer_use") {
+      if (params.window !== undefined) {
+        const value = params.window;
+        if (!this.windowsSelection || process.platform !== "win32" || typeof value !== "string" ||
+            !/^(?:list|status|stop|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.test(value) ||
+            Object.keys(params).some(k => k !== "window" && k !== "proof") ||
+            !this.personalization?.authenticate(params.proof, "\0superagent.computer_use.window\0" + value)) {
+          return { ok: false, error: "Select a window from the local Windows Desktop app." };
+        }
+        return agent.computerUseWindow(value);
+      }
       // Owner switch only: the local Desktop proves the request with a method-bound proof; a model or remote client cannot.
       // Autonomous computer control has its own proof binding, so a screen-control proof can never flip it.
       if (typeof params.autonomous === "boolean") {
@@ -4223,7 +4239,7 @@ export class DaemonServer {
       const consent = new ComputerUseConsentStore(join(home, "superagent-computer-use.json"));
       const session = this.superagentComputerUse;
       out.computerUseConsent = consent;
-      out.computerUse = new SuperagentComputerUseTarget({ consent, session: () => session(), now: () => Date.now() });
+      out.computerUse = new SuperagentComputerUseTarget({ consent, session: () => session(), now: () => Date.now(), ...(this.windowsSelection ? { windowsSelection: this.windowsSelection } : {}) });
     }
     if (this.appUpdates && process.platform === "darwin") {
       const [{ AppUpdateTarget }, { createAppUpdatePorts, recoverOrphanedUpdate }, store] = await Promise.all([
@@ -4489,10 +4505,10 @@ export class DaemonServer {
     const session = this.runtime.sessionStatus(connection.activeSessionKey);
     const cwd = session?.cwd ?? this.projectDirectory ?? process.cwd();
     if (session) await this.captureTurnSnapshot(session.sessionKey, connection);
-    const cmd = process.platform === "win32" ? ["cmd.exe", "/d", "/s", "/c", shellCommand] : ["/bin/sh", "-c", shellCommand];
+    const cmd = process.platform === "win32" ? windowsShellScript(shellCommand) : ["/bin/sh", "-c", shellCommand];
     let code = 0, stdout = "", stderr = "", timedOut = false, outputCapped = false;
     try {
-      const proc = Bun.spawn(cmd, { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+      const proc = Bun.spawn(cmd, { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true, windowsVerbatimArguments: process.platform === "win32" });
       const killer = setTimeout(() => { timedOut = true; proc.kill(); }, SHELL_TIMEOUT_MS);
       const readCapped = async (stream: ReadableStream<Uint8Array>): Promise<string> => {
         const dec = new TextDecoder(), reader = stream.getReader();
@@ -6630,11 +6646,11 @@ export class DaemonServer {
     const name = rawName.trim().replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
     if (!name) return { ok: false, error: "worktree name is required" };
     const cwd = session.cwd;
-    const inside = Bun.spawnSync(["git", "-C", cwd, "rev-parse", "--is-inside-work-tree"], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    const inside = Bun.spawnSync(["git", "-C", cwd, "rev-parse", "--is-inside-work-tree"], { stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true });
     if (inside.exitCode !== 0 || new TextDecoder().decode(inside.stdout).trim() !== "true") return { ok: false, error: `not a git work tree: ${cwd}` };
     const path = join(dirname(cwd), `${basename(cwd)}-${name}`);
     if (existsSync(path)) return { ok: false, error: `worktree path already exists: ${path}` };
-    const run = (args: string[]) => { const p = Bun.spawnSync(["git", "-C", cwd, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" }); return { code: p.exitCode ?? 1, stderr: new TextDecoder().decode(p.stderr).trim() }; };
+    const run = (args: string[]) => { const p = Bun.spawnSync(["git", "-C", cwd, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true }); return { code: p.exitCode ?? 1, stderr: new TextDecoder().decode(p.stderr).trim() }; };
     let created = run(["worktree", "add", path, "-b", name]);
     if (created.code !== 0 && !created.stderr.includes("already exists")) return { ok: false, error: created.stderr || "git worktree add failed" };
     if (created.code !== 0) created = run(["worktree", "add", path, name]);
@@ -7375,6 +7391,20 @@ export class DaemonServer {
       if (response !== expected) return { ok: false, error: "Permission response does not match the selected option." };
       this.acpApprovalOptionChoices.set(requestId, optionId);
     }
+    // Only the originating, authenticated local Desktop can request the
+    // foreground handoff. Bind the proof to the pending one-shot approval.
+    let focus: JsonRpcPayload | undefined;
+    if (process.platform === 'win32' && info.toolName === 'computer_use' && response === 'approve' &&
+        this.windowsSelection && typeof params.foreground_proof === 'string') {
+      const session = this.sessionById(info.sessionId);
+      const inputs = this.pendingInteractionFrames.get(requestId)?.payload.inputs;
+      if (session && this.personalEligible(connection, session) && isRecord(inputs) && isWindowsPhysicalInput(inputs) &&
+          this.personalization?.authenticate(params.foreground_proof, "\0computer_use.foreground\0" + requestId)) {
+        const share = this.windowsSelection.read();
+        if (share) focus = { pid: share.pid, hwnd: share.hwnd, started: share.started, app: share.app,
+          expires: Math.min(share.expires, Date.now() + 5000), stamp: windowsInputActivity() };
+      }
+    }
     const ok = this.interactions.respondPermission(requestId, response);
     if (!ok) { this.acpApprovalOptionChoices.delete(requestId); }
     else {
@@ -7382,7 +7412,7 @@ export class DaemonServer {
       const resolution = this.recordResolution(requestId, "permission", permissionDecisionName(response), hub, info.sessionId, info.toolCallId, info.toolName);
       this.emit(this.interactionAudience(owner, connection), "approval_response", { request_id: requestId, response, ...(optionId ? { option_id: optionId } : {}), ...(hub ? mD_collaboration().resolutionEventFields(resolution) : {}) });
     }
-    return { ok };
+    return ok && focus ? { ok, windows_focus: focus } : { ok };
   }
 
   private noteInteractionParticipant(hub: VerifiedHubContext, sessionId: string): void {

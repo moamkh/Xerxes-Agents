@@ -67,6 +67,19 @@ describe("native Bun workflow contracts", () => {
     expect(workflow).not.toMatch(/\b(?:python|pip|pypi|uv)\b/iu);
   });
 
+  test("Bun CI builds and smokes the experimental Windows x64 desktop package", async () => {
+    const workflow = await readWorkflow("bun-ci.yml");
+    const commands = [
+      "bun ./node_modules/electron/install.js",
+      "bun run --cwd xerxes build:desktop",
+      "bun xerxes/scripts/smokeDesktopDaemon.ts './xerxes/dist/Xerxes Agents-win32-x64'",
+    ];
+    for (const command of commands) expect(workflow).toContain(command);
+    expect(commands.map(command => workflow.indexOf(command))).toEqual(
+      commands.map(command => workflow.indexOf(command)).toSorted((a, b) => a - b),
+    );
+  });
+
   test("Bun release stages a private artifact with write permission isolated to attachment", async () => {
     const workflow = await readWorkflow("bun-release.yml");
     const parsed = record(Bun.YAML.parse(workflow), "release workflow");

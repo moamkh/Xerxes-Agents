@@ -80,7 +80,7 @@ describe('Google MCP catalog', () => {
     expect(html).toContain('class="btn btn--ghost">Refresh Google connections</button>')
   })
 
-  test('host eligibility fails closed for remote, unknown, offline and VS Code hosts', () => {
+  test('host eligibility allows supported local Desktop and fails closed for remote, unknown, offline and VS Code hosts', () => {
     expect(googleMcpAllowed({ storageScope: '', connection: 'online' }, true, false)).toBe(true)
     expect(googleMcpAllowed({ storageScope: 'ssh:host', connection: 'online' }, true, false)).toBe(false)
     expect(googleMcpAllowed({ connection: 'online' }, true, false)).toBe(false)

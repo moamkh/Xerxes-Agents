@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { protectNewWindowsPath } from '../security/windowsPrivate.js'
 import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
@@ -153,7 +154,11 @@ export class SharedExecutionState {
       if (existing && existing.size > 0) {
         throw new SharedStateError('JOURNAL_EXISTS', `journal ${path} already has content; use SharedExecutionState.restore() to continue it`)
       }
-      mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+      if (mkdirSync(dirname(path), { recursive: true, mode: 0o700 })) protectNewWindowsPath(dirname(path), true)
+      if (process.platform === 'win32' && !existing) {
+        writeFileSync(path, '', { flag: 'wx' })
+        protectNewWindowsPath(path)
+      }
       this.journalPath = path
       this.commit({ t: 'run', at: this.stamp(), runId: this.runId, boundaryMode: this.boundaryMode })
     }

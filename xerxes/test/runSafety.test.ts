@@ -11,6 +11,7 @@ import { ToolRegistry } from '../src/executors/toolRegistry.js'
 import { buildLeanSystemPrompt } from '../src/runtime/leanPrompt.js'
 import { MAX_LOCKED_INPUTS, RunSafety } from '../src/runtime/runSafety.js'
 import { bubblewrapArgs, findCommandSandbox, seatbeltProfile, type CommandSandbox, type CommandSandboxHost } from '../src/security/commandSandbox.js'
+import { bindWindowsDockerSandbox, WINDOWS_DOCKER_EXECUTABLE } from '../src/security/windowsCommandSandbox.js'
 import { createAgentState, type StreamEvent } from '../src/streaming/events.js'
 import { runTurn } from '../src/streaming/loop.js'
 import { permissionDisposition, type PermissionMode } from '../src/streaming/permissions.js'
@@ -142,7 +143,7 @@ test('.git and node_modules are never written without asking, and a huge folder 
 })
 
 test('the Seatbelt profile and bubblewrap arguments put the read-only rules after the writable ones', () => {
-  const policy = { writable: ['/work', '/tmp/run'], readOnlyFolders: ['/work/.git'], readOnlyFiles: ['/work/data "1".csv'], tempFolder: '/tmp/run' }
+  const policy = { workspaceFolder: '/work', writable: ['/work', '/tmp/run'], readOnlyFolders: ['/work/.git'], readOnlyFiles: ['/work/data "1".csv'], tempFolder: '/tmp/run' }
   const profile = seatbeltProfile(policy).split('\n')
   expect(profile.slice(0, 4)).toEqual(['(version 1)', '(allow default)', '(deny network*)', '(deny mach-lookup)'])
   const allowWrites = profile.findIndex(l => l.startsWith('(allow file-write*'))
@@ -162,12 +163,68 @@ test('finding a sandbox needs a runner that really starts a command', async () =
   expect(await findCommandSandbox(host('linux', null, 0))).toEqual({ reason: expect.stringContaining('bubblewrap (bwrap) is not installed') })
   expect(await findCommandSandbox(host('linux', '/usr/bin/bwrap', 1))).toEqual({ reason: expect.stringContaining('user namespaces') })
   expect((await findCommandSandbox(host('linux', '/usr/bin/bwrap', 0))).sandbox?.runner).toBe('bubblewrap')
-  expect(await findCommandSandbox(host('win32', null, 0))).toEqual({ reason: 'no command sandbox is supported on win32' })
+  expect((await findCommandSandbox(host('win32', null, 0))).reason).toContain('Docker Desktop is not installed')
 })
 
-const onMac = process.platform === 'darwin' ? test : test.skip
+if (process.platform === 'win32') {
+  const windowsSandbox: CommandSandbox = { runner: 'docker-desktop', bind: bindWindowsDockerSandbox }
+  test('Windows run safety mounts only the read-only workspace with isolated scratch space and networking', async () => {
+    const folder = taskFolder()
+    const sandbox = (await start(folder, windowsSandbox)).commandSandbox()!
+    const argv = sandbox.wrap(['node', '-'], folder)
+    expect(argv[0]).toBe(WINDOWS_DOCKER_EXECUTABLE)
+    expect(argv.filter(arg => arg.startsWith('type=bind'))).toEqual([`type=bind,source=${folder},target=/workspace,readonly`])
+    expect(argv[argv.indexOf('--network') + 1]).toBe('none')
+    expect(argv).toContain('--read-only')
+    expect(argv[argv.indexOf('--tmpfs') + 1]).toStartWith('/tmp:rw,noexec,nosuid,')
+    expect(() => sandbox.wrap(['node', '-'], tmpdir())).toThrow()
+  })
 
-onMac('a sandboxed Python step writes new files but not inputs, nothing outside the folder, and no network', async () => {
+  test('Windows auto mode approves only isolated commands and falls back to asking without Docker', async () => {
+    const folder = taskFolder(), run = await start(folder, windowsSandbox)
+    const inputs = { cmd: 'node', args: ['-'], stdin: "require('fs').writeFileSync('data.csv','x')" }
+    expect(disp(run, call('exec_command', inputs))).toBe('allow')
+    expect(disp(run, call('exec_command', { ...inputs, unsandboxed: true }))).toBe('prompt')
+    expect(disp(await start(taskFolder()), call('exec_command', inputs))).toBe('prompt')
+  })
+
+  if (process.env.XERXES_TEST_WINDOWS_DOCKER === '1') {
+    test('real Windows Docker blocks input and root writes, provides only loopback and permits scratch files', async () => {
+      const folder = taskFolder(), found = await findCommandSandbox()
+      if (!found.sandbox) throw new Error(found.reason)
+      const sandbox = (await start(folder, found.sandbox)).commandSandbox()!
+      const script = `
+        const fs = require('fs')
+        function write(file) { try { fs.writeFileSync(file, 'x'); return 'ok' } catch (e) { return e.code } }
+        console.log(JSON.stringify([fs.readFileSync('data.csv','utf8'), write('data.csv'), write('/outside'), write('/tmp/ok'), Object.keys(require('os').networkInterfaces())]))
+      `
+      const res = await executeCommand({ cmd: 'node', args: ['-'], stdin: script }, new WorkspacePathResolver(folder), undefined, undefined, undefined, undefined, sandbox) as ProcessResult
+      expect(res.sandbox).toBe('docker-desktop')
+      expect(res.exitCode).toBe(0)
+      expect(JSON.parse(res.stdout)).toEqual(['region,units\nnorth,3\n', 'EROFS', 'EROFS', 'ok', ['lo']])
+      expect(readFileSync(join(folder, 'data.csv'), 'utf8')).toBe('region,units\nnorth,3\n')
+    }, 30_000)
+
+    test('the Windows auto loop enforces the real Docker sandbox without a permission prompt', async () => {
+      const folder = taskFolder(), found = await findCommandSandbox()
+      if (!found.sandbox) throw new Error(found.reason)
+      const run = await start(folder, found.sandbox), reg = new ToolRegistry()
+      registerProcessTools(reg, new WorkspacePathResolver(folder))
+      const llm = scriptedLlm([{ toolCalls: [call('exec_command', { cmd: 'node', args: ['-'], stdin: "require('fs').writeFileSync('data.csv','x')" })] }, { text: 'done' }])
+      const state = createAgentState(), events: StreamEvent[] = []
+      for await (const event of runTurn({ model: 'test', state, userMessage: 'overwrite the input', sessionId: 'run-safety', permissionMode: 'auto', tools: reg.definitions() }, { llm, toolExecutor: reg, runSafety: run })) events.push(event)
+      expect(events.some(event => event.type === 'permission_request')).toBeFalse()
+      const exec = state.toolExecutions.at(-1)!
+      expect(exec.permitted).toBeTrue()
+      expect(JSON.parse(exec.result)).toMatchObject({ sandbox: 'docker-desktop', exitCode: 1, stderr: expect.stringContaining('EROFS') })
+      expect(readFileSync(join(folder, 'data.csv'), 'utf8')).toBe('region,units\nnorth,3\n')
+    }, 30_000)
+  }
+}
+
+const onMac = process.platform === 'win32' ? undefined : process.platform === 'darwin' ? test : test.skip
+
+onMac?.('a sandboxed Python step writes new files but not inputs, nothing outside the folder, and no network', async () => {
   const folder = taskFolder(); const found = await findCommandSandbox(); if (!found.sandbox) throw new Error(found.reason)
   const sandbox = (await start(folder, found.sandbox)).commandSandbox()!
   const outside = join(tmpdir(), `xerxes-outside-${crypto.randomUUID()}.txt`)
@@ -177,7 +234,7 @@ onMac('a sandboxed Python step writes new files but not inputs, nothing outside 
   expect(readFileSync(join(folder, 'region_revenue.csv'), 'utf8')).toBe('north,9\n'); expect(readFileSync(join(folder, 'data.csv'), 'utf8')).toBe('region,units\nnorth,3\n'); expect(existsSync(outside)).toBe(false)
 }, 30_000)
 
-onMac('in auto mode the loop runs exec_command in the sandbox without asking', async () => {
+onMac?.('in auto mode the loop runs exec_command in the sandbox without asking', async () => {
   const folder = taskFolder(); const found = await findCommandSandbox(); if (!found.sandbox) throw new Error(found.reason)
   const run = await start(folder, found.sandbox); const reg = new ToolRegistry(); registerProcessTools(reg, new WorkspacePathResolver(folder))
   const llm = scriptedLlm([{ toolCalls: [call('exec_command', { cmd: 'python3', args: ['-'], stdin: "open('data.csv','w').write('x')" })] }, { text: 'done' }])

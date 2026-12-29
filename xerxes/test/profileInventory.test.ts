@@ -33,6 +33,7 @@ test('inherited selection validates alternate models against the captured parent
 
 test('standalone Radius inventory reads gateway configuration and preserves credential ownership', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'radius-inventory-'))
+  const settings = new AgentSettingsStore(join(directory, 'settings.sqlite'))
   const requests: { path: string; auth: string | null }[] = []
   const endpoint = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: request => {
     requests.push({ path: new URL(request.url).pathname, auth: request.headers.get('authorization') })
@@ -41,17 +42,18 @@ test('standalone Radius inventory reads gateway configuration and preserves cred
   try {
     const profiles = new ProfileStore(join(directory, 'profiles.json'))
     profiles.save({ name: 'gateway', provider: 'radius', apiKey: 'radius-fixture-secret', baseUrl: String(endpoint.url), model: 'radius-worker' })
-    const host = profileInventoryHost(profiles, new AgentSettingsStore(join(directory, 'settings.sqlite')))
+    const host = profileInventoryHost(profiles, settings)
     const result = await host('session', { provider_profile: 'gateway' })
     expect(result).toMatchObject({ entries: [{ model: 'radius-worker', context_window: 128000, max_output_tokens: 8192, context_source: 'provider', output_source: 'provider' }] })
     expect(JSON.stringify(result)).not.toContain('radius-fixture-secret')
     await profileSelectionValidator(profiles)('gateway', 'radius-worker')
     expect(requests).toEqual(Array.from({ length: 2 }, () => ({ path: '/v1/config', auth: 'Bearer radius-fixture-secret' })))
-  } finally { endpoint.stop(true); await rm(directory, { recursive: true, force: true }) }
+  } finally { settings.close(); endpoint.stop(true); await rm(directory, { recursive: true, force: true }) }
 })
 
 test('standalone Codex inventory uses the selected named account rather than the global login', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'named-codex-inventory-')), previousHome = process.env.XERXES_HOME
+  const settings = new AgentSettingsStore(join(directory, 'settings.sqlite'))
   process.env.XERXES_HOME = directory
   const seen: (string | null)[] = []
   const endpoint = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: request => {
@@ -65,10 +67,11 @@ test('standalone Codex inventory uses the selected named account rather than the
     await mkdir(join(directory, 'provider-accounts', account.id, '.codex'), { recursive: true })
     await writeFile(join(directory, 'provider-accounts', account.id, '.codex', 'auth.json'), JSON.stringify({ tokens: { access_token: 'fixture-named-codex-key', refresh_token: 'fixture-refresh', token_type: 'Bearer', expires_at: 4102444800, scopes: [] } }))
     profiles.save({ name: account.profileName, provider: 'openai-codex', apiKey: '', baseUrl: String(endpoint.url), model: 'fixture-codex-worker', oauthAccountId: account.id })
-    const host = profileInventoryHost(profiles, new AgentSettingsStore(join(directory, 'settings.sqlite')))
+    const host = profileInventoryHost(profiles, settings)
     expect(await host('session', { provider_profile: account.profileName })).toMatchObject({ entries: [{ model: 'fixture-codex-worker' }] })
     expect(seen).toEqual(['Bearer fixture-named-codex-key'])
   } finally {
+    settings.close()
     endpoint.stop(true)
     if (previousHome === undefined) delete process.env.XERXES_HOME
     else process.env.XERXES_HOME = previousHome
@@ -78,6 +81,7 @@ test('standalone Codex inventory uses the selected named account rather than the
 
 test('standalone Copilot inventory and selection use the subscription catalog and sanitize failures', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'copilot-inventory-'))
+  const settings = new AgentSettingsStore(join(directory, 'settings.sqlite'))
   try {
     const profiles = new ProfileStore(join(directory, 'profiles.json'))
     profiles.save({ name: 'copilot', provider: 'github-copilot', apiKey: '', baseUrl: 'https://example.invalid', model: 'configured-worker' })
@@ -89,7 +93,7 @@ test('standalone Copilot inventory and selection use the subscription catalog an
       if (fail) throw new Error('oauth-fixture-secret')
       return ['subscription-worker']
     } }
-    const host = profileInventoryHost(profiles, new AgentSettingsStore(join(directory, 'settings.sqlite')), options)
+    const host = profileInventoryHost(profiles, settings, options)
     expect(await host('session', { provider_profile: 'copilot' }, controller.signal)).toMatchObject({ entries: [{ model: 'subscription-worker' }] })
     await profileSelectionValidator(profiles, options)('copilot', 'subscription-worker', undefined, controller.signal)
     expect(calls).toBe(2)
@@ -98,16 +102,16 @@ test('standalone Copilot inventory and selection use the subscription catalog an
     controller.abort(new Error('cancelled'))
     await expect(host('session', { provider_profile: 'copilot' }, controller.signal)).rejects.toThrow('cancelled')
     expect(calls).toBe(3)
-  } finally { await rm(directory, { recursive: true, force: true }) }
+  } finally { settings.close(); await rm(directory, { recursive: true, force: true }) }
 })
 test('standalone profile inventory discovers a configured endpoint, notes and provenance without exposing keys', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'profile-inventory-'))
+  const settings = new AgentSettingsStore(join(directory, 'settings.sqlite'))
   let fail = false
   const endpoint = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => fail ? new Response('fixture-secret', { status: 500 }) : Response.json({ data: [{ id: 'worker', context_length: 32000 }] }) })
   try {
     const profiles = new ProfileStore(join(directory, 'profiles.json'))
     profiles.save({ name: 'local', provider: 'openai', apiKey: 'fixture-secret', baseUrl: `${endpoint.url}v1`, model: 'worker' })
-    const settings = new AgentSettingsStore(join(directory, 'settings.sqlite'))
     settings.saveRoutingNote('local', 'worker', 'Review complex code', 0)
     const host = profileInventoryHost(profiles, settings)
     await expect(profileSelectionValidator(profiles)('wrong-host-name', 'worker')).rejects.toThrow('Configured profiles for this model on the execution host: "local"')
@@ -128,7 +132,7 @@ test('standalone profile inventory discovers a configured endpoint, notes and pr
     fail = true
     await expect(host('session', { provider_profile: 'local' })).rejects.toThrow()
     await expect(host('session', {}, AbortSignal.abort(new Error('cancelled')))).rejects.toThrow('cancelled')
-  } finally { endpoint.stop(true); await rm(directory, { recursive: true, force: true }) }
+  } finally { settings.close(); endpoint.stop(true); await rm(directory, { recursive: true, force: true }) }
 })
 
 test('standalone agent selections validate models, reasoning, cancellation and profile replacement', async () => {

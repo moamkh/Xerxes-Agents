@@ -177,7 +177,7 @@ test('malformed apply acknowledgements are reported and do not prevent a healthy
   }
 })
 test('concurrent syncNow calls share a pass; online arrivals coalesce into one cooldown-scheduled follow-up', async () => {
-  const t = await fixture([project('a')], {}, 20), gate = Promise.withResolvers<void>(); let waiting = true, active = 0, maxActive = 0
+  const t = await fixture([project('a')], {}, 160), gate = Promise.withResolvers<void>(); let waiting = true, active = 0, maxActive = 0
   t.respond(async () => { active++; maxActive = Math.max(maxActive, active); if (waiting) await gate.promise; active--; return undefined })
   const first = t.sync.syncNow(), second = t.sync.syncNow(); expect(first).toBe(second)
   await until(() => t.calls.length > 0); t.sync.workspaceOnline(); t.sync.workspaceOnline(); expect(t.calls).toHaveLength(1)

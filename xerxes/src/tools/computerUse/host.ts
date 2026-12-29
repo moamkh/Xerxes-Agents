@@ -13,6 +13,10 @@ import { CuaBackend, permissionsNeeded, type CuaDriverMcpPort } from './cuaBacke
 import { MCPClientCuaDriverPort } from './cuaDriverPort.js'
 import { macInputActivity, macLastHidEventAt } from './inputSafety.js'
 import { checkActiveScreenConsent, type ComputerUseToolsOptions } from './tool.js'
+import { WindowsWindowSelection } from './windowsSelection.js'
+import { Win32ComputerUseBackend } from './win32.js'
+import { windowsInputActivity } from './win32InputSafety.js'
+import { WindowsPowerShellComputerUseRunner, type WindowsComputerUseRunner } from './win32PowerShell.js'
 
 export { DEFAULT_CUA_DRIVER, computerUseDisabled }
 /** 32 MiB image bound in backend.ts plus room for the accessibility tree and JSON framing. */
@@ -27,8 +31,10 @@ export interface MacOSComputerUseHostOptions {
   readonly fileExists?: (path: string) => boolean
   readonly hostAvailable?: () => boolean
   readonly createDriver?: (path: string) => CuaDriverMcpPort
-  /** Test seam: replaces the CuaDriver backend itself. */
+  /** Test seam: replaces the platform backend itself. */
   readonly createPort?: () => ComputerUsePort
+  /** Test seam: replaces the fixed Windows PowerShell transport. */
+  readonly createWindowsRunner?: () => WindowsComputerUseRunner
   /** Installs the managed driver when it is missing or too old. */
   readonly ensureDriver?: () => Promise<unknown>
   /** Reads the managed driver's macOS permissions without starting its server. */
@@ -58,11 +64,12 @@ function abortable<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
   })
 }
 
-/** One owner per runtime, outside runner/registry rebuilds. Construction never spawns. CuaDriver is the only backend. */
+/** One owner per runtime, outside runner/registry rebuilds. Construction never spawns. CuaDriver serves macOS; fixed PowerShell/UIA serves Windows. */
 export class MacOSComputerUseHost {
   private driver: { path: string; port: CuaDriverMcpPort } | undefined
   private readonly sessions = new Map<string, ComputerUseSession>()
   private disposed = false
+  readonly windowsSelection = new WindowsWindowSelection()
 
   constructor(private readonly options: MacOSComputerUseHostOptions = {}) {}
 
@@ -70,11 +77,12 @@ export class MacOSComputerUseHost {
     if (computerUseDisabled(settings, environment)) return undefined
     if (this.disposed) throw new ConfigurationError('computer_use', 'runtime computer-use host is disposed')
     const maxDimension = resolveComputerUseMaxEdge(settings, environment)
-    const rawPath = resolveCuaDriverPath(settings, environment)
     const platform = this.options.platform ?? process.platform
     const forced = settings['computer_use_enabled'] === true || ['1', 'true', 'yes', 'on'].includes(computerUseFlag(environment))
     // A driver that is still installing does not hide the tool: the first call waits for it or reports why it failed.
-    if (!forced && !(this.options.hostAvailable?.() ?? platform === 'darwin')) return undefined
+    if (!forced && !(this.options.hostAvailable?.() ?? (platform === 'darwin' || platform === 'win32'))) return undefined
+    if (platform === 'win32') return this.windowsToolOptions(maxDimension, environment)
+    const rawPath = resolveCuaDriverPath(settings, environment)
     this.driver ??= { path: rawPath, port: this.options.createDriver?.(rawPath) ?? this.connectDriver(rawPath, platform, environment) }
     if (this.driver.path !== rawPath) {
       throw new ConfigurationError('computer_use_cua_driver', 'cannot change the driver path within a runtime; it owns one stdio connection')
@@ -115,6 +123,42 @@ export class MacOSComputerUseHost {
     }
   }
 
+  private windowsToolOptions(maxDimension: number, environment: Environment): ComputerUseToolsOptions {
+    const cfg = JSON.stringify(['win32', maxDimension])
+    const resolve = (owner: string): ComputerUseSession => {
+      if (this.disposed) throw new ConfigurationError('computer_use', 'runtime computer-use host is disposed')
+      const key = JSON.stringify([cfg, owner])
+      let session = this.sessions.get(key)
+      if (!session) {
+        const checkConsent = (): void => checkActiveScreenConsent(native)
+        const runner = this.options.createWindowsRunner?.() ?? new WindowsPowerShellComputerUseRunner({
+          environment, fileExists: this.options.fileExists ?? existsSync,
+        })
+        const port: ComputerUsePort = this.options.createPort?.() ?? new Win32ComputerUseBackend(runner, {
+          maxDimension, maxElements: 300, platform: 'win32', checkConsent, selection: this.windowsSelection,
+        })
+        const activity = this.options.inputActivity ?? windowsInputActivity
+        const native = new ComputerUseSession({
+          port,
+          inputActivity: () => {
+            checkActiveScreenConsent(native)
+            const stamp = activity()
+            checkActiveScreenConsent(native)
+            return stamp
+          },
+        })
+        session = native
+        this.sessions.set(key, session)
+      }
+      return session
+    }
+    return {
+      backend: 'win32-uia', requireOwner: true,
+      session: resolve(JSON.stringify(['default', 'default'])),
+      resolveSession: context => resolve(JSON.stringify([context.sessionId ?? 'default', context.agentId ?? 'default'])),
+    }
+  }
+
   private requestSetup(path: string, signal?: AbortSignal, checkConsent?: () => void): Promise<void> {
     return (this.options.requestSetup ?? requestCuaDriverSetup)(path, signal, checkConsent)
   }
@@ -150,6 +194,7 @@ export class MacOSComputerUseHost {
 
   async dispose(): Promise<void> {
     this.disposed = true
+    this.windowsSelection.clear()
     try { await this.driver?.port.stop?.() }
     finally {
       try { await Promise.all([...this.sessions.values()].map(s => s.stop())) }

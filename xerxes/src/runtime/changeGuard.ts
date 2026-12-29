@@ -102,7 +102,7 @@ function findingsForChanges(changes: readonly WorkspaceChange[]): ChangeGuardFin
 
 export async function defaultCommandRunner(args: readonly string[], options: { readonly cwd: string }): Promise<CommandResult> {
   if (args[0] === 'git') return runGit(args.slice(1), { cwd: options.cwd, allowNonZero: true })
-  const proc = Bun.spawn([...args], { cwd: options.cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
+  const proc = Bun.spawn([...args], { cwd: options.cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true })
   const [stdout, stderr, exitCode] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
   return { exitCode, stdout, stderr }
 }

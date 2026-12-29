@@ -39,6 +39,28 @@ test('computer_use doctor check reports platform fit, a missing CuaDriver, and p
   for (const s of ['CuaDriver found', 'Accessibility', 'Screen Recording']) expect(ready.message).toContain(s)
 })
 
+test('computer_use doctor reports Windows PowerShell/UIA availability without launching or probing CuaDriver', () => {
+  const path = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', probed: string[] = []
+  const ready = checkComputerUse({
+    platform: 'win32', environment: { SystemRoot: 'C:\\Windows' }, runtime: {},
+    fileExists: candidate => { probed.push(candidate); return candidate === path },
+    findExecutable: () => { throw new Error('unexpected PATH probe') },
+  })
+  expect(ready.severity).toBe('ok')
+  expect(probed).toEqual([path])
+  for (const text of ['PowerShell 5.1', 'UI Automation', 'owner opt-in', 'did not launch PowerShell']) expect(ready.message).toContain(text)
+  expect(ready.message).not.toContain('CuaDriver')
+  const missing = checkComputerUse({ platform: 'win32', environment: { SystemRoot: 'C:\\Windows' }, runtime: {}, fileExists: () => false })
+  expect(missing.severity).toBe('warn')
+  expect(missing.message).toContain(path)
+  const disabled = checkComputerUse({
+    platform: 'win32', environment: { XERXES_COMPUTER_USE: 'off' }, runtime: {},
+    fileExists: () => { throw new Error('unexpected filesystem probe') },
+  })
+  expect(disabled.severity).toBe('ok')
+  expect(disabled.message).toContain('disabled')
+})
+
 test('computer_use doctor checks the runtime path unless the environment overrides it', () => {
   const runtime = { computer_use_cua_driver: '/configured/driver' }
   const options = { platform: 'darwin', runtime, fileExists: (path: string) => path === '/configured/driver' } as const
@@ -55,11 +77,12 @@ test('computer_use doctor checks the runtime path unless the environment overrid
   expect(absent.fixHint).not.toContain('xerxes install')
 })
 
-test.skipIf(process.platform === 'win32')('computer_use doctor checks a saved path is an executable file without launching it', () => withTempDir(async home => {
+test('computer_use doctor checks a saved path is an executable file without launching it', () => withTempDir(async home => {
   const path = join(home, 'driver')
   await mkdir(join(home, 'daemon'))
   await writeFile(join(home, 'daemon', 'config.json'), JSON.stringify({ runtime: { computer_use_cua_driver: path } }))
-  await writeFile(path, 'not executable', { mode: 0o600 })
+  if (process.platform === 'win32') await mkdir(path)
+  else await writeFile(path, 'not executable', { mode: 0o600 })
   const result = checkComputerUse({ home, platform: 'darwin', environment: {} })
   expect(result.message).toContain(path)
   expect(result.severity).toBe('warn')

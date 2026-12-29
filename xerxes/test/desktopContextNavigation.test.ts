@@ -3,7 +3,7 @@
 
 import { expect, test } from 'bun:test'
 
-import { contextKey, contextLabel, contextScope, contextSessions, latestSessionIn, sameRemote, sessionsFor } from '../src/desktop/main/contextNavigation.js'
+import { contextKey, contextLabel, contextScope, contextSessions, inFolder, latestSessionIn, sameRemote, sessionsFor } from '../src/desktop/main/contextNavigation.js'
 
 const machine = { alias: 'worker', target: 'user@server', workspacePath: '/repo' }
 
@@ -43,6 +43,40 @@ test('navigation merges saved titles and live working state without leaking suba
 test('malformed and empty daemon session lists are safe to display', () => {
   expect(contextSessions(null, { sessions: [] })).toEqual([])
   expect(contextSessions([null, 42, {}, { id: '', cwd: '/repo' }, { id: 'no-path' }], [])).toEqual([])
+})
+
+test('contextSessions accepts fully-qualified drive and UNC paths without rewriting them', () => {
+  const drive = 'C:\\Work\\Project', unc = '\\\\server\\share\\Project'
+  expect(contextSessions([
+    { id: 'drive', cwd: drive }, { id: 'unc', cwd: unc },
+    { id: 'device', cwd: '\\\\?\\C:\\Work' }, { id: 'device-unc', cwd: '\\\\.\\server\\share' },
+    { id: 'drive-relative', cwd: 'C:Work' }, { id: 'relative', cwd: 'Work' }, { id: 'control-win', cwd: 'C:\\bad\npath' },
+  ], [])).toEqual([
+    { id: 'drive', cwd: drive, title: 'Session drive', status: 'idle' },
+    { id: 'unc', cwd: unc, title: 'Session unc', status: 'idle' },
+  ])
+})
+
+test('Windows folder matching canonicalizes roots and case while POSIX stays case-sensitive', () => {
+  expect(inFolder('C:\\Work\\Project\\', 'c:/work')).toBe(true)
+  expect(inFolder('c:\\', 'C:/')).toBe(true)
+  expect(inFolder('C:\\Work', 'c:/')).toBe(true)
+  expect(inFolder('\\\\HOST\\Share\\Project\\', '//host/share')).toBe(true)
+  expect(inFolder('C:\\Work-two', 'C:/Work')).toBe(false)
+  expect(inFolder('/Repo/Sub', '/repo')).toBe(false)
+  const drive = { id: 'drive', cwd: 'C:\\Work\\Project\\', title: 'Drive', status: 'idle' }
+  const unc = { id: 'unc', cwd: '\\\\HOST\\Share\\Project\\', title: 'UNC', status: 'idle' }
+  expect(sessionsFor([drive], 'c:/work', ['C:/Work', 'C:/Other'])).toEqual([drive])
+  expect(latestSessionIn([drive, unc], '//host/share')).toBe('unc')
+})
+
+test('drive roots retain ownership when the selected root is not first, and labels keep Windows casing', () => {
+  const rows = [
+    { id: 'c', cwd: 'C:\\Work\\Task', title: 'C', status: 'idle' },
+    { id: 'd', cwd: 'D:\\Work\\Task', title: 'D', status: 'idle' },
+  ]
+  expect(sessionsFor(rows, 'C:/', ['D:/', 'C:/']).map(row => row.id)).toEqual(['c'])
+  expect(contextLabel('host', 'C:\\Work\\MyProject\\')).toBe('host · MyProject')
 })
 
 test('context navigation bounds session identities, absolute paths, titles and row counts at the boundary', () => {

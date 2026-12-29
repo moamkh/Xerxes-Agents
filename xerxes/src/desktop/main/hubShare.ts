@@ -38,12 +38,12 @@ export function createNodeShareDeps(options: { readonly home: string; readonly c
     mode: () => { const hub = readHub(); return hub === undefined ? undefined : hub.mode === 'local' ? 'local' : hub.target ? 'remote' : undefined },
     target: () => readHub()?.target ?? undefined,
     ssh: (args, timeoutMs) => new Promise(resolve => {
-      execFile(ssh, [...args], { timeout: timeoutMs, maxBuffer: 1024 * 1024, encoding: 'utf8' }, (error, stdout, stderr) => {
+      execFile(ssh, [...args], { timeout: timeoutMs, maxBuffer: 1024 * 1024, encoding: 'utf8', windowsHide: true }, (error, stdout, stderr) => {
         resolve({ code: error === null ? 0 : typeof (error as { code?: unknown }).code === 'number' ? (error as { code: number }).code : null, stdout, stderr })
       })
     }),
     spawnSsh: args => {
-      const child = spawn(ssh, [...args], { stdio: ['ignore', 'ignore', 'ignore'] })
+      const child = spawn(ssh, [...args], { stdio: ['ignore', 'ignore', 'ignore'], windowsHide: true })
       return { exited: new Promise(r => { child.once('exit', code => r(code)); child.once('error', () => r(null)) }), kill: () => { child.kill('SIGTERM') } }
     },
     cli: options.cli, log: options.log ?? (m => console.warn(m)),

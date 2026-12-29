@@ -1,7 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
-import { GIT_NO_HOOKS_ARGS, sanitizedGitEnv } from '../core/git.js'
+import { GIT_NO_HOOKS_ARGS, GIT_NULL_DEVICE, sanitizedGitEnv } from '../core/git.js'
 import { errorMessage } from '../core/parse.js'
 
 export type DiffLineKind = 'add' | 'context' | 'del' | 'file' | 'hunk' | 'meta'
@@ -52,7 +52,7 @@ export async function readBoundedStream(stream: ReadableStream<Uint8Array>, limi
 }
 
 const defaultRunner: GitDiffRunner = async (args, cwd) => {
-  const proc = Bun.spawn(['git', ...GIT_NO_HOOKS_ARGS, ...args], { cwd, env: sanitizedGitEnv(), stderr: 'pipe', stdin: 'ignore', stdout: 'pipe' })
+  const proc = Bun.spawn(['git', ...GIT_NO_HOOKS_ARGS, ...args], { cwd, env: sanitizedGitEnv(), stderr: 'pipe', stdin: 'ignore', stdout: 'pipe', windowsHide: true })
   let failure = ''
   const timer = setTimeout(() => { failure = 'Git preview timed out'; proc.kill() }, 15_000)
   timer.unref?.()
@@ -163,7 +163,7 @@ export async function collectGitDiff(options: CollectGitDiffOptions): Promise<Gi
     for (const file of untracked) {
       const remLines = maxLines - parsed.lines.length, remBytes = maxBytes - usedBytes
       if (remLines <= 1 || remBytes <= 0) { parsed.truncated = true; break }
-      const preview = await run(['diff', '--no-index', '--no-color', '--no-ext-diff', '--', '/dev/null', file], cwd)
+      const preview = await run(['diff', '--no-index', '--no-color', '--no-ext-diff', '--', GIT_NULL_DEVICE, file], cwd)
       const extra = preview.code <= 1
         ? parseUnifiedDiff(preview.stdout, { maxLines: remLines, maxBytes: remBytes })
         : { lines: [{ kind: 'file' as const, text: file }, { kind: 'meta' as const, text: `Preview unavailable: ${preview.stderr.trim()}` }], files: 1, insertions: 0, deletions: 0, truncated: false }

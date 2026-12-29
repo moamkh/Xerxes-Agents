@@ -98,6 +98,7 @@ export interface XerxesBridge {
     }
   }>
   openNotificationSettings?(): Promise<boolean>
+  openMicrophoneSettings?(): Promise<boolean>
   getLoginItem?(): Promise<boolean>
   setLoginItem?(on: boolean): Promise<boolean>
   openPath?(path: string): Promise<boolean>

@@ -13,7 +13,7 @@ import { PHONON_BYTES, PHONON_MODEL, speakerId, speakerModel } from './phononMan
  * access in its interface. Only the main process supplies model paths. */
 function startHelper(executable: string, checkpoint: string, speaker: string) {
   const child = spawn(executable, [checkpoint, speaker], {
-    stdio: ['pipe', 'pipe', 'ignore'], env: { RAYON_NUM_THREADS: '4' },
+    stdio: ['pipe', 'pipe', 'ignore'], env: { RAYON_NUM_THREADS: '4' }, windowsHide: true,
   })
   const close = () => { if (!child.killed) child.kill('SIGKILL') }
   child.on('error', () => child.stdout.destroy())

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { appendFileSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 import { BUILTIN_MODELS, GIB, type CatalogEntry } from '../src/local/catalog.js'
 import { NO_ENGINE_HELP, runLocalCommand as run, type LocalCommandPorts, type SaveLocalProfileInput } from '../src/local/command.js'
@@ -76,7 +76,8 @@ describe('createLocalServer for mlx_lm.server', () => {
   })
   test('the version comes from mlx_lm beside the server, and is unknown when that is missing', async () => {
     const f = fakeProcesses({ 'mlx_lm.server': '/venv/bin/mlx_lm.server' }), server = createLocalServer(f.ports, { engine: 'mlx', stateDir: dir }); f.versionOutput = '0.32.2\n'
-    expect(await server.version()).toBeUndefined(); f.existing.add('/venv/bin/mlx_lm'); expect(await server.version()).toBe('0.32.2'); expect(f.ran).toEqual([['/venv/bin/mlx_lm', '--version']])
+    const versionBinary = join(dirname('/venv/bin/mlx_lm.server'), 'mlx_lm')
+    expect(await server.version()).toBeUndefined(); f.existing.add(versionBinary); expect(await server.version()).toBe('0.32.2'); expect(f.ran).toEqual([[versionBinary, '--version']])
   })
   test("llama-server's version is its own --version, and a missing binary names mlx-lm's install", async () => {
     const f = fakeProcesses({ 'llama-server': '/opt/bin/llama-server' }); f.versionOutput = 'version: 0.9.0 (build 11683, commit a1b2c3d)'

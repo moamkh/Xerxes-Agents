@@ -17,6 +17,23 @@ export async function makeTempDir(prefix = 'xrx-test-'): Promise<string> {
   return realpath(await mkdtemp(join(baseTempRoot(), prefix)))
 }
 
+/** Bun on Windows can leave SQLite statements awaiting finalization after close.
+ * Only retry a locked fixture. A persistent handle must still fail the test. */
+export async function removeTestDirectory(dir: string): Promise<void> {
+  const clean = () => rm(dir, { recursive: true, force: true })
+  try { await clean() } catch (error) {
+    if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EBUSY') throw error
+    Bun.gc(true)
+    for (const delay of [25, 75, 150, 300, 600]) {
+      await Bun.sleep(delay)
+      try { await clean(); return } catch (retry) {
+        if ((retry as NodeJS.ErrnoException).code !== 'EBUSY') throw retry
+      }
+    }
+    await clean()
+  }
+}
+
 /** Run `body` inside an isolated temporary directory that is always removed afterward. */
 export async function withTempDir<T>(
   body: (dir: string) => Promise<T> | T,
@@ -26,7 +43,7 @@ export async function withTempDir<T>(
   try {
     return await body(dir)
   } finally {
-    await rm(dir, { recursive: true, force: true })
+    await removeTestDirectory(dir)
   }
 }
 

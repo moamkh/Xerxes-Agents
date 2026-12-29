@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { Icon } from './Icon.js'
+import { shortcutKeys } from './platform.js'
 
 export async function copyToClipboard(text: string, write?: (text: string) => Promise<unknown>): Promise<boolean> {
   if (write) { try { await write(text); return true } catch { /* fallback */ } }
@@ -29,8 +30,8 @@ export function CopyButton({ text, label = 'Copy', icon = false, className = ico
         e.stopPropagation(); e.preventDefault()
         void copyToClipboard(text, write).then(copied => { setState(copied ? 'copied' : 'failed'); clearTimeout(timer.current); timer.current = setTimeout(() => setState('idle'), 1400) })
       }}
-      aria-label={state === 'copied' ? 'Copied' : label} title={state === 'failed' ? 'Copy failed. Select and press ⌘C.' : label}>
-      {icon ? <Icon name={state === 'copied' ? 'check' : state === 'failed' ? 'warning' : 'copy'} size={15} /> : state === 'copied' ? 'Copied' : state === 'failed' ? 'Press ⌘C' : label}
+      aria-label={state === 'copied' ? 'Copied' : label} title={state === 'failed' ? `Copy failed. Select and press ${shortcutKeys('⌘C')}.` : label}>
+      {icon ? <Icon name={state === 'copied' ? 'check' : state === 'failed' ? 'warning' : 'copy'} size={15} /> : state === 'copied' ? 'Copied' : state === 'failed' ? `Press ${shortcutKeys('⌘C')}` : label}
     </button>
   )
 }

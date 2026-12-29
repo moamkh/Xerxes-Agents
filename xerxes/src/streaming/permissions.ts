@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { isWindowsPhysicalInput } from '../tools/computerUse/windowsPhysical.js'
 import { isUserQuestionTool } from '../tools/askUserPolicy.js'
 import { isReadOnlyInvocation, isReadOnlyShellCommand } from '../security/shellAnalysis.js'
 import type { JsonObject, ToolCall } from '../types/toolCalls.js'
@@ -47,7 +48,11 @@ export class ComputerUseGate {
   private readonly grants = new WeakMap<JsonObject, { sessionId: string; epoch: number; current: () => boolean; localConfirmAt?: number }>()
   private readonly pending = new Map<AbortController, (live: ScreenConsent) => boolean>()
   private stopWatching: (() => void) | undefined
-  constructor(private readonly read: () => ScreenConsent, private readonly watch = watchScreenConsent) {}
+  constructor(
+    private readonly read: () => ScreenConsent,
+    private readonly watch = watchScreenConsent,
+    private readonly platform = process.platform,
+  ) {}
 
   /** One disk read per tick across all pending cards, including child requests. */
   private poll(): void {
@@ -75,7 +80,7 @@ export class ComputerUseGate {
         const exact = JSON.stringify(inputs)
         const policy = disposition(call)
         if (policy === 'deny') return 'reject'
-        const automatic = autonomous && policy === 'allow'
+        const automatic = autonomous && policy === 'allow' && !(this.platform === 'win32' && isWindowsPhysicalInput(inputs))
         const current = (live = this.read()) => {
           const now = disposition(call)
           return !signal?.aborted && live.enabled && live.epoch === epoch && live.autonomous === autonomous
@@ -214,6 +219,16 @@ export function checkPermission(
 export function screenDeliveryNotice(call: Pick<ToolCall, 'function'>): string | undefined {
   if (call.function.name !== 'computer_use') return undefined
   const action = stringInput(call.function.arguments, 'action')
+  if (process.platform === 'win32') {
+    if (isWindowsPhysicalInput(call.function.arguments)) {
+      const notice = 'Brings the window you shared to the foreground and uses your ' + (action === 'key' ? 'keyboard' : 'mouse') + '. Keep your hands off the keyboard and mouse until this step finishes.'
+      return action === 'key' ? notice + ' Shortcuts can affect the clipboard or trigger registered hotkeys. Pasted content may appear in later captures.' : notice
+    }
+    if (action === 'cursor_position') return 'Reads the pointer position relative to the captured window without moving it.'
+    if (['click', 'scroll', 'type', 'set_value'].includes(action)) {
+      return 'Uses a Windows accessibility control. Share the target window in Superagent → Controls → Safety to keep it selected during approval.'
+    }
+  }
   if (action === 'focus_app') return 'Open or bring the requested app to the foreground.'
   if (['click', 'double_click', 'triple_click', 'right_click', 'middle_click', 'drag', 'scroll', 'type', 'key'].includes(action)) {
     return 'May bring the target window to the foreground if needed.'

@@ -49,11 +49,13 @@ test('registered file tools read, write, edit, list, glob, and grep only within 
   await expect(registry.execute(call('ReadFile', { file_path: '../outside.txt' }), context)).rejects.toBeInstanceOf(FunctionExecutionError)
 }, 'xerxes-bun-tools-'))
 
-test.skipIf(process.platform === 'win32')('exec_command uses direct argv and returns bounded structured output', () => withTempDir(async workspace => {
-  const registry = new ToolRegistry(), context = { metadata: {}, sessionId: 'test-session' }, executable = Bun.which('printf') ?? 'printf'
+test('exec_command uses direct argv and returns bounded structured output', () => withTempDir(async workspace => {
+  const registry = new ToolRegistry(), context = { metadata: {}, sessionId: 'test-session' }
+  const executable = process.platform === 'win32' ? process.execPath : Bun.which('printf') ?? 'printf'
+  const args = process.platform === 'win32' ? ['-e', 'process.stdout.write(process.argv[1])', 'hello'] : ['hello']
   registerCoreTools(registry, { workspaceRoot: workspace })
-  const result = JSON.parse(await registry.execute(call('exec_command', { cmd: executable, args: ['hello'], workdir: '.' }), context)) as { command: string[]; cwd: string; exitCode: number; stdout: string; timedOut: boolean }
-  expect(result.command).toEqual([executable, 'hello']); expect(result.cwd).toBe('.'); expect(result.exitCode).toBe(0)
+  const result = JSON.parse(await registry.execute(call('exec_command', { cmd: executable, args, workdir: '.' }), context)) as { command: string[]; cwd: string; exitCode: number; stdout: string; timedOut: boolean }
+  expect(result.command).toEqual([executable, ...args]); expect(result.cwd).toBe('.'); expect(result.exitCode).toBe(0)
   expect(result.stdout).toBe('hello'); expect(result.timedOut).toBeFalse()
   await expect(registry.execute(call('exec_command', { cmd: 'printf hello' }), context)).rejects.toBeInstanceOf(FunctionExecutionError)
 }, 'xerxes-bun-tools-'))

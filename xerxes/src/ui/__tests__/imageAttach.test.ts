@@ -3,6 +3,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -166,7 +167,7 @@ describe('auto-attaching dropped or pasted image paths', () => {
     const rexPath = join(dir, 'rex-clipboard-01EF5484-DF58-468F-BCE9-461E65C7E72C.png'), spacedPath = join(dir, 'My Shot.jpg')
     writeFileSync(rexPath, PNG); writeFileSync(spacedPath, JPEG)
     expect(await attachDroppedImagePaths(rexPath, dir)).toEqual({ attachedCount: 1, consumed: true, errors: [] })
-    expect(await attachDroppedImagePaths(`file://${encodeURI(spacedPath)}`, dir)).toEqual({ attachedCount: 1, consumed: true, errors: [] })
+    expect(await attachDroppedImagePaths(pathToFileURL(spacedPath).href, dir)).toEqual({ attachedCount: 1, consumed: true, errors: [] })
     expect(getAttachments().map(i => i.mediaType)).toEqual(['image/png', 'image/jpeg'])
   })
   it('leaves non-image code file paths untouched as prompt text', async () => {

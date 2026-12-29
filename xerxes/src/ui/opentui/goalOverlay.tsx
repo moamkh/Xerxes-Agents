@@ -12,7 +12,7 @@ import { useTurnSelector } from '../app/turnStore.js'
 import { $uiState } from '../app/uiStore.js'
 import { parseGoalInspection, type GoalContinuation, type GoalInspection, type GoalTokenUsage, type InspectedGoal } from '../lib/goalInspection.js'
 import { isAcceptKey } from '../lib/keyHints.js'
-import { isPageDownKey, isPageUpKey } from '../lib/pageKeys.js'
+import { isPageDownKey, isPageUpKey, PAGE_KEY_LABEL } from '../lib/pageKeys.js'
 import type { Theme } from '../theme.js'
 import { FullScreenCanvasShell, type KeyboardHint } from './dialogChrome.js'
 import { SectionRuleHeader } from './immortalSprites.js'
@@ -153,7 +153,7 @@ export function GoalOverlay({ t }: GoalOverlayProps) {
   const keyboardHints: KeyboardHint[] = dec.idx !== null
     ? [{ key: 'Enter', label: 'accept' }, { key: 'Ctrl+R', label: 'review' }, { key: 'Esc', label: 'back' }]
     : [...(fullWidth < 60 ? (criteria.length && inspected?.phase !== 'complete' ? [{ key: 'Tab', label: 'select' }, { key: 'A', label: 'accept' }] : [{ key: '↑↓', label: 'scroll' }])
-        : [{ key: 'Tab', label: 'select' }, { key: 'A/Enter', label: 'accept' }, { key: '↑↓', label: 'scroll' }, { key: 'R', label: 'refresh' }, { key: '⌃b/⌃f', label: 'page' }, { key: 'L', label: 'follow-ups' }]),
+        : [{ key: 'Tab', label: 'select' }, { key: 'A/Enter', label: 'accept' }, { key: '↑↓', label: 'scroll' }, { key: 'R', label: 'refresh' }, { key: PAGE_KEY_LABEL, label: 'page' }, { key: 'L', label: 'follow-ups' }]),
       { key: 'Esc', label: 'close' }]
 
   return (

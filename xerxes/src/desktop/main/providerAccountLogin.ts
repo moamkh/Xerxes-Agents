@@ -10,7 +10,7 @@ export async function runBunProviderAccountLogin(
   options: { cwd?: string; env?: NodeJS.ProcessEnv; entry?: string; onAuthorizationUrl?: (url: string) => void } = {},
 ): Promise<void> {
   const cwd = options.cwd ?? process.cwd(), env = options.env ?? process.env, entry = options.entry ?? daemonEntryOf(cwd, env)
-  const child = spawn(bunBinaryOf(env), [entry, 'provider-account-login', accountId], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(bunBinaryOf(env), [entry, 'provider-account-login', accountId], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
   let output = '', stdout = ''
   const accept = (line: string): void => {
     if (!line.trim()) return

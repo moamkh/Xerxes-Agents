@@ -174,8 +174,9 @@ test('premature close mid-stream reports the close code', async () => {
 test('an idle gap closes the socket and reports idle_timeout', async () => {
   const { sockets, factory } = mkHarness()
   const pending = collect(streamCodexWebSocket(body(), opts({ idleTimeoutMs: 20, webSocketFactory: factory })))
-  await tick()
-  await expect(pending).rejects.toThrow('idle_timeout')
+  const failure = await failOf(pending)
+  expect(failure).toBeInstanceOf(CodexWsApiError)
+  expect((failure as Error).message).toContain('idle_timeout')
   expect(sockets[0]!.closeCalls).toContainEqual({ code: 1000, reason: 'idle_timeout' })
 })
 

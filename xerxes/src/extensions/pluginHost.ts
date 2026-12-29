@@ -117,7 +117,7 @@ export class PluginProcess {
     const timeout = this.options.loadTimeoutMs ?? DEFAULT_LOAD_TIMEOUT_MS
     const child = Bun.spawn([this.options.executable ?? process.execPath, '--no-env-file', harness()], {
       cwd: dirname(this.options.path), env: { ...pluginBaselineEnvironment(), ...(this.options.env ?? {}) },
-      stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', serialization: 'json',
+      stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true, serialization: 'json',
       ipc: msg => this.receive(msg),
       onExit: (_p, code, sig) => this.exit(sig ? `was stopped (${String(sig)})` : `exited with code ${code ?? 'unknown'}`),
     })

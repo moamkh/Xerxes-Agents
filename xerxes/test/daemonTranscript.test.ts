@@ -254,12 +254,12 @@ test('journalled messages survive a crash between the append and the next save',
   await store.remove(sid); expect(await Bun.file(store.journalPathFor(sid)).exists()).toBeFalse()
 }))
 
-test.skipIf(process.platform === 'win32')('store writes Python-readable v2 supersets and resumes only explicit IDs', () => withTempDir(async dir => {
-  const sid = 'a1b2c3d4e5f6a7b8', opts = { currentProjectDirectory: '/projects/current', workspaceRoot: '/users/.xerxes/agents' }, store = mkStore(dir, opts)
-  const norm = mkTranscript(sid, { key: 'old-slot-key', cwd: '/users/.xerxes/agents/default', messages: [u('hello')], mode: 'code', extra_future_field: { preserve: true } }, opts)
+test('store writes Python-readable v2 supersets and resumes only explicit IDs', () => withTempDir(async dir => {
+  const sid = 'a1b2c3d4e5f6a7b8', opts = { currentProjectDirectory: join(dir, 'projects', 'current'), workspaceRoot: join(dir, 'users', '.xerxes', 'agents') }, store = mkStore(dir, opts)
+  const norm = mkTranscript(sid, { key: 'old-slot-key', cwd: join(opts.workspaceRoot, 'default'), messages: [u('hello')], mode: 'code', extra_future_field: { preserve: true } }, opts)
   expect(norm.totalApiCalls).toBeUndefined(); expect(norm.apiCallsComplete).toBeUndefined()
   await store.save(norm)
-  expect(await store.load(sid)).toMatchObject({ format: 'bun-v2', key: sid, cwd: '/projects/current', extra: { extra_future_field: { preserve: true } } })
+  expect(await store.load(sid)).toMatchObject({ format: 'bun-v2', key: sid, cwd: opts.currentProjectDirectory, extra: { extra_future_field: { preserve: true } } })
   expect(await store.load('tui:default')).toBeUndefined()
   const raw = JSON.parse(await Bun.file(store.pathFor(sid)).text()) as Record<string, unknown>
   expect(raw.format).toBe(DAEMON_SESSION_FORMAT); expect(raw.extra_future_field).toEqual({ preserve: true })

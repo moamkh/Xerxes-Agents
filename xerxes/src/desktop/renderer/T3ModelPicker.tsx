@@ -17,6 +17,7 @@ import { T3Icon } from './T3Icons.js'
 import type { AgentBrandProvider } from './XerxesSprites.js'
 import { isCompanionAgent, store, type AcpExternalAgentInfo, type AcpExternalModelOption, type PickerProfile, type Snapshot } from './store.js'
 import type { PermissionMode } from './types.js'
+import { shortcutKeys } from './platform.js'
 
 export { RuntimeBrandIcon }
 const FAVORITES_KEY = 'xerxes.desktop.favoriteModels.v1'
@@ -422,7 +423,7 @@ export const T3ModelPicker = memo(function T3ModelPicker({ snap, defaultOpen = f
                                 {e.unavailable && <span className="t3-mpop__row-effort">Unavailable</span>}
                                 {!e.unavailable && effectiveRail === 'favorites' && favEff && <span className="t3-mpop__row-effort" title="Favorite thinking effort">{reasoningLevelLabel(favEff)}</span>}
                                 {e.active && !e.unavailable && <T3Icon name="check" size={13} className="t3-mpop__row-check" />}
-                                {!e.unavailable && idx < 8 && <kbd className="t3-mpop__kbd">⌘{idx + 1}</kbd>}
+                                {!e.unavailable && idx < 8 && <kbd className="t3-mpop__kbd">{shortcutKeys(`⌘${idx + 1}`)}</kbd>}
                               </button>
                               {!e.connectOnly && <button type="button" className={`t3-mpop__star${starred ? ' is-starred' : ''}`} title={starred ? 'Remove from favorites' : 'Pin to favorites'} aria-label={starred ? `Unfavorite ${e.name}` : `Favorite ${e.name}`} onClick={ev => { ev.stopPropagation(); toggleFav(e) }}><T3Icon name="star" size={11} /></button>}
                             </div>

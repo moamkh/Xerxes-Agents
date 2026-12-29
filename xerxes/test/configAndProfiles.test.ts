@@ -32,7 +32,7 @@ test('profile store preserves active selection and filters sampling keys', () =>
   expect(store.get('local')).toMatchObject({ name: 'local', model: 'llama3.3' })
   for (const key of ['missing', '__proto__', 'constructor']) expect(store.get(key)).toBeUndefined()
   for (const key of ['__proto__', 'constructor']) { expect(store.updateSampling(key, { temperature: 0.2 })).toBeUndefined(); expect(store.get(key)).toBeUndefined() }
-  expect((await stat(store.filePath)).mode & 0o777).toBe(0o600)
+  if (process.platform !== 'win32') expect((await stat(store.filePath)).mode & 0o777).toBe(0o600)
 }, 'xerxes-profiles-'))
 
 test('resolved profile capacity layers provider metadata over models.dev', () => {
@@ -53,7 +53,7 @@ test('profile store writes atomically and leaves no temporary files behind', () 
   const doc = JSON.parse(await readFile(store.filePath, 'utf8')) as { profiles: Record<string, { api_key: string }> }
   expect(doc.profiles.one?.api_key).toBe('sk-one'); expect(doc.profiles.two?.api_key).toBe('sk-two')
   expect((await readdir(home)).filter(e => e.includes('.tmp'))).toEqual([])
-  expect((await stat(store.filePath)).mode & 0o777).toBe(0o600)
+  if (process.platform !== 'win32') expect((await stat(store.filePath)).mode & 0o777).toBe(0o600)
 }, 'xerxes-profiles-atomic-'))
 
 test('profile capabilities persist provider metadata, migrate old documents, and clear on connection changes', () => withTempDir(async home => {

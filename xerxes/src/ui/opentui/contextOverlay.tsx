@@ -6,7 +6,7 @@ import { useKeyboard, useTerminalDimensions } from '@opentui/react'
 import { useEffect, useRef, useState } from 'react'
 import { useOptionalGateway } from '../app/gatewayContext.js'
 import { patchOverlayState } from '../app/overlayStore.js'
-import { isPageDownKey, isPageUpKey } from '../lib/pageKeys.js'
+import { isPageDownKey, isPageUpKey, PAGE_KEY_LABEL } from '../lib/pageKeys.js'
 import type { Theme } from '../theme.js'
 import { FullScreenCanvasShell, KeyboardFooter, type KeyboardHint } from './dialogChrome.js'
 import { MiniProgressBar } from './immortalSprites.js'
@@ -79,7 +79,7 @@ export function ContextOverlay({ t }: { t: Theme }) {
   const summary = page?.sections.find(s => s.id === page.section)
   const totalTokens = page ? page.sections.filter(s => s.id !== 'compaction' && s.available).reduce((sum, s) => sum + Math.max(0, s.estimated_tokens), 0) : 0
   const sectionMeta = `${sectionId}${offset ? ` · ${offset + 1}+` : ''}${loading ? ' · loading…' : ''}`
-  const hints: KeyboardHint[] = [...(page?.section === 'memory' ? [{ key: 'J/K', label: 'select' }, { key: 'I', label: 'pin' }, { key: 'X', label: 'exclude' }] : []), { key: 'Tab', label: 'section' }, { key: 'N/P', label: 'next/prev' }, { key: 'R', label: 'refresh' }, { key: '↑↓', label: 'scroll' }, { key: '⌃b/⌃f', label: 'page' }, { key: 'Esc', label: 'close' }]
+  const hints: KeyboardHint[] = [...(page?.section === 'memory' ? [{ key: 'J/K', label: 'select' }, { key: 'I', label: 'pin' }, { key: 'X', label: 'exclude' }] : []), { key: 'Tab', label: 'section' }, { key: 'N/P', label: 'next/prev' }, { key: 'R', label: 'refresh' }, { key: '↑↓', label: 'scroll' }, { key: PAGE_KEY_LABEL, label: 'page' }, { key: 'Esc', label: 'close' }]
   return (
     <FullScreenCanvasShell {...(page?.section === 'conversation' ? { footer: <Box flexDirection="column" flexShrink={0} width="100%"><Text color={t.ds.meta} wrap="truncate-end">Branch after closing: /branch --through-turn N</Text><KeyboardFooter hints={hints} padX={0} t={t} width={innerWidth} /></Box> } : { keyboardHints: hints })} t={t} title={`Context · ${sectionMeta}`}>
       <Box flexDirection="row" flexShrink={0} gap={1} overflow="hidden" width="100%">

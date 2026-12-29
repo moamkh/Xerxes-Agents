@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import type { Socket } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -19,6 +20,7 @@ import { catalogReasoningLevels, fallbackReasoningLevels } from '../../llms/reas
 import { LocalProviderEndpoint } from '../../security/localProviderEndpoint.js'
 import { LocalProviderRelay } from '../../security/localProviderRelay.js'
 import { DaemonTranscriptStore } from '../../session/daemonTranscript.js'
+import { controlChannelPath } from '../lib/hostPlatform.js'
 import { GatewayClient } from '../gatewayClient.js'
 
 seedModelsDev()
@@ -38,21 +40,22 @@ async function withFixture<T>(
 
 async function createFixture(provider: LlmClient, model = 'gpt-4o') {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'xr-bind-')))
-  const bindings = new RemoteProviderBindings(1000)
+  const socketPath = process.platform === 'win32' ? controlChannelPath(dir, 'rpc-' + randomUUID()) : join(dir, 'rpc.sock')
+  const bindings = new RemoteProviderBindings(process.platform === 'win32' ? 5_000 : 1_000)
   const profiles = new ProfileStore(join(dir, 'profiles.json'))
   const fallback = vi.fn()
   const remote: LlmClient = { async *stream() { fallback(); yield { content: 'unapproved remote provider' } } }
   const auxiliaryFallback = vi.fn(() => remote)
   const runner = new AgentTurnRunner({ model, llm: remote, fallbackModel: 'other-model', createLlmForModel: () => remote, remoteProviderBindings: bindings, tools: [] })
   const runtime = new InMemoryDaemonRuntime(runner, { model, currentProjectDirectory: dir, sessionDirectory: join(dir, 'sessions') })
-  const server = new DaemonServer({ runtime, socketPath: join(dir, 'rpc.sock'), projectDirectory: dir, remoteProviderBindings: bindings, titleClientFactory: auxiliaryFallback, projectAgentClientFactory: auxiliaryFallback, profileStore: profiles })
+  const server = new DaemonServer({ runtime, socketPath, pidPath: join(dir, 'daemon.pid'), projectDirectory: dir, remoteProviderBindings: bindings, titleClientFactory: auxiliaryFallback, projectAgentClientFactory: auxiliaryFallback, profileStore: profiles })
   const authority = new LocalProviderRelay(), peer = { destination: 'isolated-fixture', workspace: dir }
   const grant = authority.authorize(peer, { profile: 'local-profile', model, expiresAt: Date.now() + 60_000, maxRequests: 8, maxOutputTokens: 8192, maxConcurrent: 1 }, () => ({ client: provider, routeIdentity: 'fixed' }), 'fixed')
   const endpoint = new LocalProviderEndpoint(authority, peer, grant.token)
   let expectedBinding = ''
   const privateRequests: unknown[] = [], publicEvents: unknown[] = []
   const client = new GatewayClient({
-    externalSocketPath: join(dir, 'rpc.sock'), projectDir: dir,
+    externalSocketPath: socketPath, projectDir: dir,
     providerRelay: async (binding, frame) => { expect(binding).toBe(expectedBinding); privateRequests.push(frame); return endpoint.handle(frame) },
   })
   client.on('event', event => publicEvents.push(event))
@@ -84,8 +87,8 @@ it('real socket binding runs the native agent through private frames and persist
   await withFixture('Approved local reply.', async f => {
     expect(await f.client.request('provider.remote.bind', { consent: false })).toMatchObject({ ok: false, code: 'invalid_request' })
     await f.bind(); await f.client.request('turn.submit', { text: 'Use the approved provider.' })
-    await vi.waitFor(() => expect(JSON.stringify(f.runtime.listSessions())).toContain('Approved local reply.'))
-    await vi.waitFor(() => expect(f.runtime.listSessions().every(s => !s.activeTurnId)).toBe(true))
+    await vi.waitFor(() => expect(JSON.stringify(f.runtime.listSessions())).toContain('Approved local reply.'), { timeout: 5000 })
+    await vi.waitFor(() => expect(f.runtime.listSessions().every(s => !s.activeTurnId)).toBe(true), { timeout: 5000 })
     expect(f.privateRequests.length).toBeGreaterThan(0)
     expect(JSON.stringify(f.publicEvents)).not.toContain('provider.remote.request')
     expect(f.fallback).not.toHaveBeenCalled()
@@ -116,11 +119,14 @@ it('disconnect rejects pending context requests and reconnect requires an explic
   let requested = false
   await withFixture({ async *stream(_r, signal) { requested = true; await new Promise<void>(r => signal!.addEventListener('abort', () => r(), { once: true })); yield { content: 'late' } } }, async f => {
     await f.bind(); await f.client.request('turn.submit', { text: 'Wait for provider.' })
-    await vi.waitFor(() => expect(requested).toBe(true))
+    await vi.waitFor(() => expect(requested).toBe(true), { timeout: 5000 })
     ;(f.client as unknown as { socket: Socket }).socket.destroy()
-    await Bun.sleep(40)
-    await vi.waitFor(() => expect(f.session().activeTurnId).toBe(''))
-    expect(() => f.bindings.client(f.session(), 'gpt-4o')).toThrow('unavailable')
+    // The local turn may finish before a Windows named pipe reports its
+    // disconnect. Check both effects before reconnecting the client.
+    await vi.waitFor(() => {
+      expect(f.session().activeTurnId).toBe('')
+      expect(() => f.bindings.client(f.session(), 'gpt-4o')).toThrow('unavailable')
+    }, { timeout: process.platform === 'win32' ? 8_000 : 1_000 })
     await f.client.start(); await f.client.request('session.resume', { session_id: f.created.session_id, preserve_view: true })
     expect(() => f.bindings.client(f.session(), 'gpt-4o')).toThrow('unavailable')
     expect(f.fallback).not.toHaveBeenCalled()
@@ -132,7 +138,7 @@ it('automatic titles use only the authorized model and local binding', async () 
   const models: string[] = []
   await withFixture({ async *stream(req) { models.push(req.model); yield { content: String(req.messages[0]?.content).startsWith('Write a very short title') ? 'Local Bound Title' : 'First local answer.' } } }, async f => {
     await f.bind(); await f.client.request('turn.submit', { text: 'Title this first exchange.' })
-    await vi.waitFor(() => expect(f.session().metadata.title).toBe('Local Bound Title'))
+    await vi.waitFor(() => expect(f.session().metadata.title).toBe('Local Bound Title'), { timeout: process.platform === 'win32' ? 5_000 : 1_000 })
     expect(models).toEqual(['gpt-4o', 'gpt-4o'])
     expect(f.auxiliaryFallback).not.toHaveBeenCalled(); expect(f.fallback).not.toHaveBeenCalled()
   })
@@ -170,7 +176,7 @@ it('ordinary session titles use their pinned profile, not the globally active pr
     f.saveRemote({ name: 'global', provider: 'anthropic', model: 'claude-fixture', baseUrl: 'https://unused.invalid/v1', apiKey: 'synthetic-global', setActive: true })
     f.session().metadata.provider_profile = 'pinned'
     await f.client.request('turn.submit', { text: 'Use my session profile for the title.' })
-    await vi.waitFor(() => expect(f.auxiliaryFallback).toHaveBeenCalled())
+    await vi.waitFor(() => expect(f.auxiliaryFallback).toHaveBeenCalled(), { timeout: process.platform === 'win32' ? 5_000 : 1_000 })
     expect(f.auxiliaryFallback).toHaveBeenCalledWith('gpt-4o-mini', expect.objectContaining({ name: 'pinned' }))
     expect(f.profiles.active()?.name).toBe('global')
   })
@@ -182,7 +188,7 @@ it('missing pinned credentials do not select global credentials for an automatic
     const session = f.session()
     session.metadata.provider_profile = 'removed-profile'
     await f.client.request('turn.submit', { text: 'Keep the provisional title.' })
-    await vi.waitFor(() => expect(session.turnCount).toBe(1))
+    await vi.waitFor(() => expect(session.turnCount).toBe(1), { timeout: process.platform === 'win32' ? 5_000 : 1_000 })
     await Bun.sleep(30)
     expect(f.auxiliaryFallback).not.toHaveBeenCalled(); expect(session.metadata.title_derived).toBe(true)
   })
@@ -209,7 +215,7 @@ it('optional titles never create a provider pin for an unpinned session', async 
     f.saveRemote({ name: 'global', baseUrl: 'https://unused.invalid/v1', apiKey: 'synthetic-global' })
     expect(f.session().metadata.provider_profile).toBeUndefined()
     await f.client.request('turn.submit', { text: 'Keep the inherited route.' })
-    await vi.waitFor(() => expect(f.auxiliaryFallback).toHaveBeenCalled())
+    await vi.waitFor(() => expect(f.auxiliaryFallback).toHaveBeenCalled(), { timeout: process.platform === 'win32' ? 5_000 : 1_000 })
     expect(f.session().metadata.provider_profile).toBeUndefined()
     expect(f.auxiliaryFallback).toHaveBeenCalledWith('gpt-4o', undefined)
   })

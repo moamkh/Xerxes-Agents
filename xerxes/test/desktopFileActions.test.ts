@@ -35,10 +35,12 @@ test('open and reveal resolve inside the task folder, symlinks included', () => 
 }, 'file-actions-'))
 
 test('a file that would run as a program is never opened, only shown', () => withTempDir(async ws => {
-  await Promise.all([Bun.write(join(ws, 'report.command'), 'echo hi'), Bun.write(join(ws, 'run'), '#!/bin/sh\n'), Bun.write(join(ws, 'summary.pdf'), '%PDF-')])
-  await Promise.all([chmod(join(ws, 'run'), 0o755), chmod(join(ws, 'summary.pdf'), 0o755)])
+  const script = process.platform === 'win32' ? 'run.cmd' : 'run'
+  await Promise.all([Bun.write(join(ws, 'report.command'), 'echo hi'), Bun.write(join(ws, script), process.platform === 'win32' ? '@echo off\r\n' : '#!/bin/sh\n'), Bun.write(join(ws, 'summary.pdf'), '%PDF-')])
+  if (process.platform !== 'win32') await chmod(join(ws, script), 0o755)
+  await chmod(join(ws, 'summary.pdf'), 0o755)
   const { calls, port } = recorder()
-  for (const path of ['report.command', 'run']) {
+  for (const path of ['report.command', script]) {
     expect(await performFileAction({ action: 'open', path, cwd: ws }, port)).toMatchObject({ ok: false, error: expect.stringContaining('run as a program') })
     expect(await performFileAction({ action: 'reveal', path, cwd: ws }, port)).toEqual({ ok: true })
   }

@@ -111,7 +111,7 @@ export class RemoteNetwork {
       if (this.closed) throw new Error('The SSH workspace is closed')
       if (row.stopped) throw new Error('The SSH forward was stopped')
       row.local = local
-      const child = (this.ports.spawn ?? (args => spawn('ssh', [...args], { stdio: ['ignore', 'ignore', 'pipe'] })))(forwardArgs(this.machine, spec(local)))
+      const child = (this.ports.spawn ?? (args => spawn('ssh', [...args], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })))(forwardArgs(this.machine, spec(local)))
       row.child = child
       let errors = ''
       child.stderr?.on('data', chunk => { errors = (errors + String(chunk)).slice(-2048) })

@@ -26,7 +26,7 @@ export function remoteBootstrapScript(workspacePath: string, mode: 'tui' | 'daem
     `process.exit(0);`,
   ].join('\n')
 
-  const publish = `const { renameSync, existsSync } = require('node:fs'); const [stage, release] = process.argv.slice(-2); try { renameSync(stage, release); } catch (e) { if (!['EEXIST', 'ENOTEMPTY'].includes(e.code) || !existsSync(release + '/.ready')) process.exit(1); }`
+  const publish = `const { renameSync, existsSync } = require('node:fs'); const [stage, release] = process.argv.slice(-2); try { renameSync(stage, release); } catch (e) { if (!(['EEXIST', 'ENOTEMPTY'].includes(e.code) || (process.platform === 'win32' && e.code === 'EPERM')) || !existsSync(release + '/.ready')) process.exit(1); }`
 
   const setup = `set -eu
 umask 077

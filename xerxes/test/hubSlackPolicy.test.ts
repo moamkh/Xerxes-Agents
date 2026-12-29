@@ -1,7 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
-import { Database } from 'bun:sqlite'
+import { openHubDatabase } from '../src/hub/sqlite.js'
 import { afterEach, expect, test } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -23,7 +23,7 @@ function setup() {
   const owners = new Set([alice.id, bob.id]), calls: { ownerId: string; operation: string; peer?: SlackPeer }[] = [], sent: { ownerId: string; peer: SlackPeer; text: string }[] = []
   const fake = { owners, mismatchAuth: false, mismatchProfile: false, wrongChannel: false, wrongReceipt: false, beforeProfile: async () => {}, afterRead: async () => {}, beforeSendApproval: async () => {}, afterSend: async () => {}, messages: (_ownerId: string, _peer: SlackPeer): readonly SlackMessage[] => [] }
   const connect = () => {
-    const db = new Database(path); db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000;')
+    const db = openHubDatabase(path); db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000;')
     const policy = new SlackPolicy({
       db, isHubOwner: id => owners.has(id),
       transportForOwner: (ownerId, approve): SlackTransport => {

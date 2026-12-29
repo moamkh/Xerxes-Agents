@@ -1,9 +1,10 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { removeTestDirectory } from './support/tempWorkspace.js'
 import { expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
-import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { mkdtemp, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ProfileStore } from '../src/bridge/profiles.js'
@@ -26,7 +27,7 @@ test('a live private owner message reaches the typed risk path end to end; Confi
     stop: () => { calls.push('stop') },
   } as unknown as ComputerUsePort
   const consent = new ComputerUseConsentStore(join(root, 'cu.json'))
-  const computerUse = new SuperagentComputerUseTarget({ consent, session: () => new ComputerUseSession({ port }), now: Date.now })
+  const computerUse = new SuperagentComputerUseTarget({ consent, session: () => new ComputerUseSession({ port }), platform: 'darwin', now: Date.now })
   let script: Array<ReturnType<typeof reply>> = []
   const agent = new LocalSuperagent({
     databasePath: join(root, 'local-superagent.sqlite'), hostname: 'test-mac', profiles,
@@ -75,7 +76,7 @@ test('a live private owner message reaches the typed risk path end to end; Confi
     await agent.send({ text: 'Update Xerxes.' })
     await waitUntil(() => events.some(e => e.kind === 'message' && (e.message as { text?: string }).text === 'No update.'))
     expect(toolOutputs.some(o => o.includes('app.update is not available on this host'))).toBe(true)
-  } finally { agent.close(); await rm(root, { recursive: true, force: true }) }
+  } finally { agent.close(); await removeTestDirectory(root) }
 })
 
 test('Autonomous computer control: owner switch, a spoken owner request runs without a card, other risky actions keep theirs', async () => {
@@ -89,7 +90,7 @@ test('Autonomous computer control: owner switch, a spoken owner request runs wit
     stop: () => { calls.push('stop') },
   } as unknown as ComputerUsePort
   const consent = new ComputerUseConsentStore(join(root, 'cu.json'))
-  const computerUse = new SuperagentComputerUseTarget({ consent, session: () => new ComputerUseSession({ port }), now: Date.now })
+  const computerUse = new SuperagentComputerUseTarget({ consent, session: () => new ComputerUseSession({ port }), platform: 'darwin', now: Date.now })
   let script: Array<ReturnType<typeof reply>> = []
   const databasePath = join(root, 'local-superagent.sqlite')
   const agent = new LocalSuperagent({
@@ -154,5 +155,5 @@ test('Autonomous computer control: owner switch, a spoken owner request runs wit
         'supervisor.intent:risk.execute', 'supervisor.confirm:risk.execute', 'supervisor.dispatch:risk.execute', 'supervisor.outcome:risk.execute',
       ]))
     } finally { db.close() }
-  } finally { agent.close(); await rm(root, { recursive: true, force: true }) }
+  } finally { agent.close(); await removeTestDirectory(root) }
 })

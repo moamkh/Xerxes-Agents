@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { join } from 'node:path'
 import { daemonPaths } from '../src/daemon/paths.js'
 import { expect, test } from 'bun:test'
 
@@ -95,10 +96,10 @@ test('loader safely falls back to defaults for unreadable or malformed explicit 
     readFile: () => { throw new Error('unavailable') }
   })
   expect(config.control).toEqual({
-    log_dir: '/isolated/home/daemon/logs', pid_file: daemonPaths('.', { XERXES_HOME: '/isolated/home' }).pidPath,
+    log_dir: join('/isolated/home', 'daemon', 'logs'), pid_file: daemonPaths('.', { XERXES_HOME: '/isolated/home' }).pidPath,
     unix_socket: daemonPaths('.', { XERXES_HOME: '/isolated/home' }).socketPath, websocket_host: '127.0.0.1', websocket_port: 11996
   })
-  expect(config.workspace).toEqual({ default_agent_id: 'default', root: '/isolated/home/agents' })
+  expect(config.workspace).toEqual({ default_agent_id: 'default', root: join('/isolated/home', 'agents') })
   expect(config.channels.discord).toEqual({
     enabled: true, settings: { require_mention: true, token_env: 'DISCORD_TOKEN', transport: 'gateway' }, type: 'discord'
   })
@@ -106,6 +107,6 @@ test('loader safely falls back to defaults for unreadable or malformed explicit 
   const malformed = loadDaemonConfig({ environment: {}, home: '/malformed/home', projectDirectory: '/malformed/project', readFile: () => '{not valid json' })
   expect(malformed).toMatchObject({
     channels: {}, control: { websocket_host: '127.0.0.1', websocket_port: 11996 }, projectDirectory: '/malformed/project',
-    workspace: { default_agent_id: 'default', root: '/malformed/home/agents' }
+    workspace: { default_agent_id: 'default', root: join('/malformed/home', 'agents') }
   })
 })

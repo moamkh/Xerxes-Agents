@@ -49,9 +49,9 @@ test('manager cancellation retains a real checkout until the running agent settl
   try {
     await git(root, 'init'); await Bun.write(join(root, 'file.txt'), 'original'); await git(root, 'add', '.')
     await git(root, 'commit', '-m', 'fixture baseline'); const task = await manager.spawn({ prompt: 'isolated task', isolation: 'worktree' })
-    await manager.waitFor(() => task.status === 'running', { timeoutMs: 1000 }); expect(manager.cancel(task.id)).toBe(true)
+    await manager.waitFor(() => task.status === 'running', { timeoutMs: process.platform === 'win32' ? 10_000 : 1000 }); expect(manager.cancel(task.id)).toBe(true)
     expect(await Bun.file(join(task.worktreePath, 'file.txt')).exists()).toBe(true); release()
-    await manager.waitFor(() => manager.peekMailbox().some(event => event.taskId === task.id && event.type === 'worktree_removed'), { timeoutMs: 1000 })
+    await manager.waitFor(() => manager.peekMailbox().some(event => event.taskId === task.id && event.type === 'worktree_removed'), { timeoutMs: process.platform === 'win32' ? 10_000 : 1000 })
     expect(await Bun.file(join(task.worktreePath, 'file.txt')).exists()).toBe(false)
   } finally { release(); await manager.close(); await rm(root, { recursive: true, force: true }) }
 })

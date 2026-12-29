@@ -77,7 +77,7 @@ export function executionView(item: ToolItem) {
   return { command, summary, stdout, stderr: typeof output?.stderr === 'string' ? output.stderr : null, exitCode: rawExit ?? envExit, cwd: typeof output?.cwd === 'string' ? output.cwd : null }
 }
 
-export type SemanticToolCategory = 'swarm' | 'shell' | 'file' | 'search' | 'web' | 'skill' | 'mcp' | 'memory' | 'schedule' | 'monitor' | 'agent' | 'plan' | 'other'
+export type SemanticToolCategory = 'swarm' | 'shell' | 'file' | 'search' | 'web' | 'desktop' | 'skill' | 'mcp' | 'memory' | 'schedule' | 'monitor' | 'agent' | 'plan' | 'other'
 
 export interface SemanticToolSummary {
   readonly category: SemanticToolCategory; readonly icon: IconName; readonly badge: string; readonly target: string
@@ -202,8 +202,13 @@ export function classifyToolItem(item: ToolItem, fallbackLabel?: string): Semant
     const method = pickStr(args, 'method').toUpperCase()
     return { category: 'web', icon: 'cloud', badge: tail === 'api_client' ? 'API' : 'Web fetch', target: formatUrlTarget(pickStr(args, 'url', 'Url', 'endpoint') || cleanArg(item.arg)) || 'request', ...(method ? { scope: method } : {}) }
   }
-  if (/^(browser|computer_use)/.test(tail)) {
-    const action = tail === 'computer_use' ? pickStr(args, 'action') : tail.replace(/^browser_?/, '').replace(/_/g, ' ') || pickStr(args, 'action')
+  if (tail === 'computer_use') {
+    // Surface the operation and app only. Typed values can contain private text.
+    const action = pickStr(args, 'action').replace(/_/g, ' ')
+    return { category: 'desktop', icon: 'laptop', badge: 'Screen control', target: [action, pickStr(args, 'app')].filter(Boolean).join(' · ') || 'desktop' }
+  }
+  if (/^browser/.test(tail)) {
+    const action = tail.replace(/^browser_?/, '').replace(/_/g, ' ') || pickStr(args, 'action')
     const raw = pickStr(args, 'url', 'endpoint', 'selector', 'text')
     const fmt = raw.startsWith('http') || raw.startsWith('ws') ? formatUrlTarget(raw) : clipText(raw, 56)
     return { category: 'web', icon: 'laptop', badge: 'Browser', target: [action, fmt].filter(Boolean).join(' · ') || cleanArg(item.arg) || 'session' }

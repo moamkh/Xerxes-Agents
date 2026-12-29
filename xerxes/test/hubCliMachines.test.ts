@@ -91,8 +91,8 @@ describe('hub remote and the launcher', () => {
   test('hub setup writes the launcher 0755 with the absolute bun and cli, and rewrites it only when it differs', async () => {
     const home = await tempDir('xh-launch-'), path = await ensureLauncher(home, '/opt/bun', '/opt/x y/cli.js'), text = await readFile(path, 'utf8')
     expect(path).toBe(join(home, '.xerxes', 'bin', 'xerxes')); expect(text).toBe(launcherScript('/opt/bun', '/opt/x y/cli.js'))
-    expect(text.startsWith('#!/bin/sh\n')).toBe(true); expect(text).toContain("exec '/opt/bun' '/opt/x y/cli.js' \"$@\""); expect((await stat(path)).mode & 0o777).toBe(0o755)
+    expect(text.startsWith('#!/bin/sh\n')).toBe(true); expect(text).toContain("exec '/opt/bun' '/opt/x y/cli.js' \"$@\""); if (process.platform === 'win32') expect((await stat(path)).isFile()).toBeTrue(); else expect((await stat(path)).mode & 0o777).toBe(0o755)
     const before = (await stat(path)).mtimeMs; await ensureLauncher(home, '/opt/bun', '/opt/x y/cli.js'); expect((await stat(path)).mtimeMs).toBe(before)
-    await ensureLauncher(home, '/opt/bun2', '/opt/cli.js'); expect(await readFile(path, 'utf8')).toContain("exec '/opt/bun2' '/opt/cli.js'"); expect((await stat(path)).mode & 0o777).toBe(0o755)
+    await ensureLauncher(home, '/opt/bun2', '/opt/cli.js'); expect(await readFile(path, 'utf8')).toContain("exec '/opt/bun2' '/opt/cli.js'"); if (process.platform === 'win32') expect((await stat(path)).isFile()).toBeTrue(); else expect((await stat(path)).mode & 0o777).toBe(0o755)
   })
 })

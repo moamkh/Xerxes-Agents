@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from 'bun:test'
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -316,8 +316,12 @@ describe('Wave 2 skills, images, Slack broker, and playground hardening', () => 
       await expect(shortEvaluator.invoke({ args: [], exportName: 'wedge', modulePath: 'hangPipe.ts', workspaceDirectory: workspace })).rejects.toThrow('timed out after 150ms')
       expect(Date.now() - started).toBeLessThan(2_500)
 
-      const runsRoot = join(root, 'runs'); await mkdir(runsRoot, { recursive: true }); await symlink(outside, join(runsRoot, 'run-symlinked'))
+      const runsRoot = join(root, 'runs'); await mkdir(runsRoot, { recursive: true })
+      const linkedRun = join(runsRoot, 'run-symlinked')
+      if (process.platform === 'win32') await symlink(outside, linkedRun, 'dir')
+      else await symlink(outside, linkedRun)
       await sweepStaleEvaluationRuns(runsRoot); expect(await Bun.file(join(outside, 'secret.ts')).exists()).toBeTrue()
+      await expect(lstat(linkedRun)).rejects.toMatchObject({ code: 'ENOENT' })
     } finally {
       await rm(root, { force: true, recursive: true })
     }

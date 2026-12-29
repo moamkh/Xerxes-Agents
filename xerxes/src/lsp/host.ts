@@ -1,7 +1,8 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 import { constants } from 'node:fs'
-import { open, realpath } from 'node:fs/promises'
+import { openRegularFile } from '../security/regularFile.js'
+import { realpath } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { isRecord } from '../core/parse.js'
 import type { LspAdapter, LspRequest } from '../tools/claudeTools/search.js'
@@ -141,7 +142,7 @@ export function completionItems(result: unknown, line: number): { readonly items
   return { items: items.slice(0, LSP_COMPLETION_LIMIT), incomplete: incomplete || items.length > LSP_COMPLETION_LIMIT }
 }
 async function readDocument(path: string): Promise<string> {
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  const file = await openRegularFile(path, constants.O_RDONLY)
   try {
     if (!(await file.stat()).isFile()) throw new Error('LSP document must be a regular file')
     const buf = Buffer.alloc(1_048_577); let size = 0

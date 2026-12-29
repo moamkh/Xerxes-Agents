@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { protectNewWindowsPath, windowsPrivate } from '../../security/windowsPrivate.js'
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, unlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -20,10 +21,10 @@ export class SlackCredentialStore {
     if (create) await mkdir(this.#stateDir, { recursive: true, mode: 0o700 })
     try {
       const state = await lstat(this.#stateDir)
-      if (!state.isDirectory() || !isOwned(state) || (state.mode & 0o022) !== 0) throw new SlackTransportError('storage_error')
-      if (create) await mkdir(this.#directory, { recursive: true, mode: 0o700 })
+      if (!state.isDirectory() || (process.platform === 'win32' ? !windowsPrivate(this.#stateDir, true) : !isOwned(state) || (state.mode & 0o022) !== 0)) throw new SlackTransportError('storage_error')
+      if (create && await mkdir(this.#directory, { recursive: true, mode: 0o700 })) protectNewWindowsPath(this.#directory, true)
       const dir = await lstat(this.#directory)
-      if (!dir.isDirectory() || !isOwned(dir) || (dir.mode & 0o777) !== 0o700) throw new SlackTransportError('storage_error')
+      if (!dir.isDirectory() || (process.platform === 'win32' ? !windowsPrivate(this.#directory) : !isOwned(dir) || (dir.mode & 0o777) !== 0o700)) throw new SlackTransportError('storage_error')
       return join(this.#directory, `${account.teamId}-${account.userId}.json`)
     } catch (error) { if (!create && isMissing(error)) return undefined; throw error }
   }
@@ -36,7 +37,7 @@ export class SlackCredentialStore {
       catch (error) { if (isMissing(error)) return undefined; throw error }
       try {
         const info = await file.stat()
-        if (!isPrivateFile(info) || info.size < 1 || info.size > MAX_RECORD_BYTES) throw new SlackTransportError('storage_error')
+        if (!isPrivateFile(info, path) || info.size < 1 || info.size > MAX_RECORD_BYTES) throw new SlackTransportError('storage_error')
         const bytes = Buffer.alloc(info.size + 1), { bytesRead } = await file.read(bytes, 0, bytes.length, 0)
         if (bytesRead !== info.size) throw new SlackTransportError('storage_error')
         const data = record(JSON.parse(bytes.toString('utf8', 0, bytesRead)))
@@ -50,7 +51,7 @@ export class SlackCredentialStore {
     let committed = false
     try {
       const path = await this.#path(account, true); if (!path) throw new SlackTransportError('storage_error')
-      try { if (!isPrivateFile(await lstat(path))) throw new SlackTransportError('storage_error') } catch (error) { if (!isMissing(error)) throw error }
+      try { if (!isPrivateFile(await lstat(path), path)) throw new SlackTransportError('storage_error') } catch (error) { if (!isMissing(error)) throw error }
       committed = await writePrivateJson(this.#directory, path, { version: 1, ...account, token }, '', signal)
     } catch { throw new SlackTransportError('storage_error') }
     if (!committed) throw new SlackTransportError('aborted')

@@ -12,12 +12,14 @@ const openOutputFold=async()=>{
   await run(`(() => { const s = Array.from(document.querySelectorAll('.agent-card details.agent-card__fold>summary')).find(el => el.textContent.trim() === 'Output'); if (s && !s.parentElement.open) s.click(); })()`);
 };
 (async()=>{require(out+'/main.cjs');await app.whenReady();await delay(1200);win=BrowserWindow.getAllWindows()[0];wc=win.webContents;
+await until('typeof window.fixture?.onScenario==="function"');
+await until('Boolean(document.querySelector(\'button[aria-label="Views"]\'))');
 wc.send('fixture','Work monitor');await delay(400);
+await until('document.querySelectorAll("button.acard__row").length===3');
 await run('document.querySelector(\'button[aria-label="Views"]\').click()');
 await until('Boolean(document.querySelector(\'[data-surface="activity"]\'))');
 await run('document.querySelector(\'[data-surface="activity"]\').click()');
 await until('document.querySelectorAll("[aria-label=\\"Agents\\"] .railrow[data-state=\\"working\\"]").length===3');
-await until('document.querySelectorAll("button.acard__row").length===3');
 await run('document.querySelector("button.acard__row").click()');
 await until('document.querySelector(".agent-card")?.textContent.includes("reviewer")');
 await openOutputFold();

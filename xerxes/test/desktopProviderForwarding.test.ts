@@ -20,7 +20,7 @@ import { seedModelsDev } from './fixtures/modelsDev.js'
 
 seedModelsDev()
 
-const until = async (check: () => boolean) => { for (let i = 0; i < 300; i++) { if (check()) return; await Bun.sleep(10) } throw new Error('Timed out') }
+const until = async (check: () => boolean) => { for (let i = 0; i < (process.platform === 'win32' ? 900 : 300); i++) { if (check()) return; await Bun.sleep(10) } throw new Error('Timed out') }
 const signIn = (profiles: ProfileStore) => profiles.save({ name: 'local-signin', provider: 'openai', model: 'gpt-4o', apiKey: '', baseUrl: 'https://fixture.invalid', setActive: false })
 
 async function fixture(preferred?: () => Promise<string | undefined>, options: { revokeOnDrop?: boolean } = {}) {
@@ -45,9 +45,10 @@ async function fixture(preferred?: () => Promise<string | undefined>, options: {
   const remoteRuntime = new InMemoryDaemonRuntime(runner, { currentProjectDirectory: dir, sessionDirectory: join(dir, 'remote-sessions'), model: 'gpt-4o' })
   const remoteServer = new DaemonServer({ cronLeasePath: join(dir, 'remote-cron.lease'), cronStoreFactory: () => new JobStore(join(dir, 'remote-jobs.json')), runtime: remoteRuntime, socketPath: join(dir, 'r.sock'), projectDirectory: dir, remoteProviderBindings: bindings, profileStore: new ProfileStore(join(dir, 'remote-profiles.json')) })
   await localServer.start(); await remoteServer.start()
-  const local = new DaemonRpc({ socketPath: join(dir, 'l.sock'), projectDir: dir, deadlineMs: 3000 })
+  const deadlineMs = process.platform === 'win32' ? 10000 : 3000
+  const local = new DaemonRpc({ socketPath: join(dir, 'l.sock'), projectDir: dir, deadlineMs })
   let forwarding: DesktopProviderForwarding
-  const remote = new DaemonRpc({ socketPath: join(dir, 'r.sock'), projectDir: dir, deadlineMs: 3000, providerRelay: (b, fr, sig) => forwarding.relay(b, fr, sig) })
+  const remote = new DaemonRpc({ socketPath: join(dir, 'r.sock'), projectDir: dir, deadlineMs, providerRelay: (b, fr, sig) => forwarding.relay(b, fr, sig) })
   forwarding = new DesktopProviderForwarding((m, p) => local.call(m, p), (m, p) => remote.call(m, p), 'verified-host', dir, preferred)
   remote.onConnection(on => { if (!on && options.revokeOnDrop !== false) void forwarding.disconnect() })
   local.onConnection(on => { if (!on) void forwarding.disconnect() })
@@ -116,7 +117,9 @@ test('review is bound to the session and refuses working tasks, stale selections
   try {
     const review = await f.forwarding.inspect()
     await f.remote.call('session.open', { session_key: 'another' })
-    await expect(f.forwarding.authorize({ consent: true, review: review.review, profiles: ['local-api'], profile: 'local-api', minutes: 60 })).rejects.toThrow('conversation changed')
+    const changed = await f.forwarding.authorize({ consent: true, review: review.review, profiles: ['local-api'], profile: 'local-api', minutes: 60 }).then(() => null, (err: unknown) => err)
+    expect(changed).toBeInstanceOf(Error)
+    expect((changed as Error).message).toContain('conversation changed')
     expect(await f.remote.call('provider.remote.bind', { consent: true, session_key: review.sessionKey, source: 'test', profile: 'local-api', model: 'gpt-4o' })).toMatchObject({ ok: false })
     await f.remote.call('initialize', { resume_session_id: f.created.session_id })
     await f.authorize(); f.save('fixture-new-key', 'https://changed.invalid')
@@ -124,7 +127,9 @@ test('review is bound to the session and refuses working tasks, stale selections
     f.save('fixture-new-key'); await f.authorize(); f.hold(); await f.remote.call('turn.submit', { text: 'Hold' })
     await until(() => f.seen.length > 0)
     const busy = await f.forwarding.inspect(); expect(busy.running).toBe(true)
-    await expect(f.forwarding.authorize({ consent: true, review: busy.review, profiles: ['local-api'], profile: 'local-api', minutes: 60 })).rejects.toThrow('working')
+    const working = await f.forwarding.authorize({ consent: true, review: busy.review, profiles: ['local-api'], profile: 'local-api', minutes: 60 }).then(() => null, (err: unknown) => err)
+    expect(working).toBeInstanceOf(Error)
+    expect((working as Error).message).toContain('working')
   } finally { await f.close() }
 }, 15000)
 
@@ -250,7 +255,9 @@ test('switching an SSH task to a provider on this computer sticks through renewa
     await f.forwarding.disconnect()
     expect(await f.forwarding.follow()).toEqual({ status: 'bound' })
     expect((await f.forwarding.inspect()).sharedProfiles[0]).toBe('local-api')
-    await expect(f.forwarding.useLocal('missing')).rejects.toThrow('no missing profile')
+    const missing = await f.forwarding.useLocal('missing').then(() => null, (err: unknown) => err)
+    expect(missing).toBeInstanceOf(Error)
+    expect((missing as Error).message).toContain('no missing profile')
   } finally { await f.close() }
 }, 20000)
 

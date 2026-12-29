@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { expect, test } from 'bun:test'
+import { join, resolve, sep } from 'node:path'
 
 import type { CommandResult, CommandRunner } from '../src/runtime/changeGuard.js'
 import {
@@ -9,7 +10,7 @@ import {
   formatEditDiagnostics, parseDiagnostics, resetEditDiagnostics,
 } from '../src/runtime/editDiagnostics.js'
 
-const CWD = '/workspace'
+const CWD = resolve('/workspace')
 const TSC = { source: 'tsc', command: ['tsc', '--noEmit'] } as const
 
 function scriptedRunner(outputs: readonly string[], gitStatus = '') {
@@ -41,14 +42,14 @@ test('diagnostics parse per source into path-keyed identity tuples', () => {
     + 'src/a.ts(12,5): error TS2345: Argument of type string is not assignable.\n'
     + 'src/b.ts(3,1): warning TS6133: Unused local.\nerror TS18003: No inputs were found in config file.\n', 'tsc', CWD,
   )
-  expect(tsc.get('/workspace/src/a.ts')?.size).toBe(1)
-  expect([...(tsc.get('/workspace/src/b.ts') ?? new Map()).values()][0])
+  expect(tsc.get(resolve(CWD, 'src', 'a.ts'))?.size).toBe(1)
+  expect([...(tsc.get(resolve(CWD, 'src', 'b.ts')) ?? new Map()).values()][0])
     .toMatchObject({ severity: 'warning', source: 'tsc', code: 'TS6133', range: { startLine: 3, startColumn: 1, endLine: 3, endColumn: 1 } })
   expect(tsc.size).toBe(2)
-  const ruff = [...(parseDiagnostics('pkg/mod.py:4:1: F401 [*] `os` imported but unused\npkg/mod.py:9:80: W505 doc line too long\n', 'ruff', CWD).get('/workspace/pkg/mod.py') ?? new Map()).values()]
+  const ruff = [...(parseDiagnostics('pkg/mod.py:4:1: F401 [*] `os` imported but unused\npkg/mod.py:9:80: W505 doc line too long\n', 'ruff', CWD).get(resolve(CWD, 'pkg', 'mod.py')) ?? new Map()).values()]
   expect(ruff.map(e => e.severity)).toEqual(['error', 'warning'])
   expect(ruff[0]?.message).toBe('`os` imported but unused')
-  expect([...(parseDiagnostics('src/main.rs:2:5: error[E0425]: cannot find value `x`\n', 'cargo', CWD).get('/workspace/src/main.rs') ?? new Map()).values()][0])
+  expect([...(parseDiagnostics('src/main.rs:2:5: error[E0425]: cannot find value `x`\n', 'cargo', CWD).get(resolve(CWD, 'src', 'main.rs')) ?? new Map()).values()][0])
     .toMatchObject({ code: 'E0425', message: 'cannot find value `x`', severity: 'error' })
   expect(parseDiagnostics('src/a.ts(1,1): error TS1: x', 'unknown-checker', CWD).size).toBe(0)
   expect(diagnosticKey({ severity: 'error', source: 'tsc', code: 'TS1', range: { startLine: 1, startColumn: 2, endLine: 1, endColumn: 2 }, message: 'boom' }).split('\u001f'))
@@ -60,12 +61,12 @@ test('only new diagnostics in baselined paths reach the report, and baselines re
   const after = base + 'src/tracked.ts(9,3): error TS2345: fresh breakage\nsrc/untouched.ts(4,4): error TS2322: someone else broke this\n'
   const diag = new EditDiagnostics(CWD, { checker: TSC, commandRunner: scriptedRunner([base, after, after]).runner, includeWorkspaceRisk: false })
   await diag.noteFileWillChange('src/tracked.ts')
-  expect(diag.trackedPaths).toEqual(['/workspace/src/tracked.ts'])
+  expect(diag.trackedPaths).toEqual([resolve(CWD, 'src', 'tracked.ts')])
   const rep = await diag.report()
   expect(rep.files).toHaveLength(1)
-  expect(rep.files[0]?.path).toBe('/workspace/src/tracked.ts')
+  expect(rep.files[0]?.path).toBe(resolve(CWD, 'src', 'tracked.ts'))
   expect(rep.files[0]?.diagnostics.map(e => e.code)).toEqual(['TS2345'])
-  expect(rep.text).toContain('src/tracked.ts:9:3 error TS2345: fresh breakage')
+  expect(rep.text).toContain(`${join('src', 'tracked.ts')}:9:3 error TS2345: fresh breakage`)
   expect(rep.text).not.toContain('pre-existing')
   expect(rep.text).not.toContain('untouched.ts')
   await diag.noteFileWillChange('src/tracked.ts')
@@ -90,7 +91,7 @@ test('unannounced edits are recovered from git status and risky changes ride alo
   const diag = new EditDiagnostics(CWD, { checker: TSC, commandRunner: runner })
   diag.begin()
   const rep = await diag.report()
-  expect(rep.text).toContain('src/daemon/server.ts:4:2 error TS2554: expected 1 argument')
+  expect(rep.text).toContain(`${join('src', 'daemon', 'server.ts')}:4:2 error TS2554: expected 1 argument`)
   expect(rep.text).toContain('tracked test file(s) were deleted')
   expect(rep.text).not.toContain('No recent Bun test')
   expect(calls.some(c => c[0] === 'git' && c.includes('--untracked-files=all'))).toBe(true)
@@ -98,7 +99,7 @@ test('unannounced edits are recovered from git status and risky changes ride alo
 
 test('reports are hard bounded by file count, per-file count, and total characters', () => {
   const files = Array.from({ length: 12 }, (_, fi) => ({
-    path: `/workspace/src/file${fi}.ts`,
+    path: resolve(CWD, 'src', `file${fi}.ts`),
     diagnostics: Array.from({ length: 9 }, (_, i) => ({
       severity: 'error' as const, source: 'tsc', code: `TS${1000 + i}`,
       range: { startLine: i + 1, startColumn: 1, endLine: i + 1, endColumn: 1 }, message: 'x'.repeat(400),
@@ -109,11 +110,11 @@ test('reports are hard bounded by file count, per-file count, and total characte
   expect(bounded.text.length).toBeLessThanOrEqual(3000)
   expect(bounded.text).toContain('108 new problem(s) in 12 file(s)')
   const single = formatEditDiagnostics([{
-    path: '/workspace/src/one.ts',
+    path: resolve(CWD, 'src', 'one.ts'),
     diagnostics: [{ severity: 'warning', source: 'tsc', code: 'TS6133', range: { startLine: 2, startColumn: 4, endLine: 2, endColumn: 4 }, message: 'unused' }],
   }], { cwd: CWD, source: 'tsc', suffix: 'Risky workspace changes detected:' })
   expect(single.truncated).toBe(false)
-  expect(single.text).toContain('src/one.ts:2:4 warning TS6133: unused')
+  expect(single.text).toContain(`${join('src', 'one.ts')}:2:4 warning TS6133: unused`)
   expect(single.text).toContain('Risky workspace changes detected:')
   expect(formatEditDiagnostics([], { cwd: CWD, source: 'tsc' })).toEqual({ text: '', truncated: false })
 })
@@ -121,8 +122,8 @@ test('reports are hard bounded by file count, per-file count, and total characte
 test('the per-workspace instance is shared so the mutation site and the turn boundary agree', () => {
   resetEditDiagnostics()
   const first = editDiagnosticsFor(CWD, { checker: TSC, fileExists: () => false })
-  expect(editDiagnosticsFor('/workspace/')).toBe(first)
-  expect(editDiagnosticsFor('/other-workspace', { fileExists: () => false })).not.toBe(first)
+  expect(editDiagnosticsFor(`${CWD}${sep}`)).toBe(first)
+  expect(editDiagnosticsFor(resolve('/other-workspace'), { fileExists: () => false })).not.toBe(first)
   resetEditDiagnostics(CWD)
   expect(editDiagnosticsFor(CWD, { fileExists: () => false })).not.toBe(first)
   resetEditDiagnostics()

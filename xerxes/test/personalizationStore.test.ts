@@ -154,19 +154,22 @@ test('malformed, future, corrupt and oversized profiles fail closed without clob
   }
 })
 
-test.skipIf(process.platform === 'win32')('reject insecure file mode, symlinks, hardlinks and redirected store directory', async () => {
+test('reject insecure file mode, symlinks, hardlinks and redirected store directory', async () => {
   await store.update(a, 0, save)
-  await chmod(file, 0o644)
-  await expect(store.get(a)).rejects.toMatchObject({ code: 'unavailable' })
-  await chmod(file, 0o600)
+  if (process.platform !== 'win32') {
+    await chmod(file, 0o644)
+    await expect(store.get(a)).rejects.toMatchObject({ code: 'unavailable' })
+    await chmod(file, 0o600)
+  }
   const elsewhere = join(home, 'outside')
   await link(file, elsewhere)
   await expect(store.get(a)).rejects.toMatchObject({ code: 'unavailable' })
   await unlink(file)
-  await symlink(elsewhere, file)
+  if (process.platform === 'win32') await mkdir(file)
+  else await symlink(elsewhere, file)
   await expect(store.update(a, 1, optIn)).rejects.toMatchObject({ code: 'unavailable' })
   await rm(dir, { recursive: true })
-  await symlink(a.projectRoot, dir)
+  await symlink(a.projectRoot, dir, process.platform === 'win32' ? 'junction' : undefined)
   await expect(store.update(a, 0, save)).rejects.toMatchObject({ code: 'unavailable' })
   expect(await readdir(a.projectRoot)).toEqual([])
 })

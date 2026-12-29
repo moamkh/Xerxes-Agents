@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+import { openRegularFileSync } from '../security/regularFile.js'
 import { closeSync, constants, fstatSync, fsyncSync, linkSync, openSync, readSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { parseLspConfig, type LspServerConfig } from './config.js'
@@ -13,7 +14,7 @@ export class LspSettingsStore {
   constructor(readonly path: string) {}
   read(): LspSettingsSnapshot {
     let fd: number
-    try { fd = openSync(this.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK) } catch (e) {
+    try { fd = openRegularFileSync(this.path, constants.O_RDONLY) } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { revision: MISSING, servers: [] }
       throw new Error('Cannot open user lsp.json; use a readable regular file')
     }
@@ -44,7 +45,7 @@ export class LspSettingsStore {
       if (revision === MISSING) linkSync(temp, this.path); else { renameSync(temp, this.path); exists = false }
       committed = { revision: digest(source), servers, warnings: [] }
       let dirFd: number | undefined
-      try { dirFd = openSync(dirname(this.path), constants.O_RDONLY); fsyncSync(dirFd) }
+      try { if (process.platform !== 'win32') { dirFd = openSync(dirname(this.path), constants.O_RDONLY); fsyncSync(dirFd) } }
       catch { committed.warnings.push('Settings saved; directory synchronization failed and crash durability is uncertain') }
       finally { if (dirFd !== undefined) try { closeSync(dirFd) } catch { committed.warnings.push('Settings saved; directory handle cleanup failed') } }
       return committed

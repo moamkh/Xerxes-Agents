@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test } from 'bun:test'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -165,7 +166,7 @@ test('all daemon event serialization sinks remain behind the journal choke point
   const server = await Bun.file(new URL('../src/daemon/server.ts', import.meta.url)).text(); expect([...server.matchAll(/daemonEvent\(/g)]).toHaveLength(2) // subscription wrappers + committed legacy delivery
   expect([...server.matchAll(/websocketGateway\?\.broadcast\(/g)]).toHaveLength(1); expect(server).toContain('private publishEvent('); expect(server).toContain('this.eventJournal.append(')
   expect(server).toContain("this.connectionLeases.sendPrivate(connection, { jsonrpc: '2.0', method: 'provider.remote.request'")
-  const sources = await Array.fromAsync(new Bun.Glob('*.ts').scan({ cwd: new URL('../src/daemon/', import.meta.url).pathname }))
+  const sources = await Array.fromAsync(new Bun.Glob('*.ts').scan({ cwd: fileURLToPath(new URL('../src/daemon/', import.meta.url)) }))
   for (const path of sources.filter(p => !['server.ts', 'websocketGateway.ts'].includes(p))) {
     expect(await Bun.file(new URL(`../src/daemon/${path}`, import.meta.url)).text()).not.toMatch(/daemonEvent\(/)
   }

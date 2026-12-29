@@ -34,6 +34,15 @@ test('Bun install command uses a native global install, with safe dry-run and in
     write: l => dryRunOutput.push(l),
   })).toEqual({ command: ['bun', 'add', '--global', '--force', CLAUDE_CODE_PACKAGE], status: 'dry-run' })
   expect(dryRunOutput).toEqual(['Would run: bun add --global --force ' + CLAUDE_CODE_PACKAGE])
+  if (process.platform === 'win32') {
+    const spacedOutput: string[] = []
+    await runInstallCommand(['--cloud-code', '--force', '--dry-run'], {
+      bunExecutable: 'C:\\Program Files\\Bun\\bun.exe', findExecutable: () => null,
+      run: async () => { throw new Error('dry-run commands must not spawn') },
+      write: line => spacedOutput.push(line),
+    })
+    expect(spacedOutput).toEqual(["Would run: & 'C:\\Program Files\\Bun\\bun.exe' add --global --force " + CLAUDE_CODE_PACKAGE])
+  }
 
   const commands: string[][] = [], installOutput: string[] = []
   expect((await runInstallCommand(['--claude-code', '--force'], {
@@ -48,7 +57,9 @@ test('Bun install command uses a native global install, with safe dry-run and in
 test('Bun CLI exposes the companion installer without starting Python', async () => {
   const { stdout, stderr, exitCode } = await runCli('install', '--cloud-code', '--force', '--dry-run')
   expect(exitCode).toBe(0); expect(stderr).toBe('')
-  expect(stdout).toBe('Would run: ' + process.execPath + ' add --global --force ' + CLAUDE_CODE_PACKAGE + '\n')
+  const displayedExecPath = process.platform === 'win32' && /\s/.test(process.execPath)
+    ? `& '${process.execPath.replaceAll("'", "''")}'` : process.execPath
+  expect(stdout).toBe('Would run: ' + displayedExecPath + ' add --global --force ' + CLAUDE_CODE_PACKAGE + '\n')
 })
 
 test('Bun CLI renders install option errors as one clean line without a stack dump', async () => {

@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { removeTestDirectory } from './support/tempWorkspace.js'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -15,9 +16,9 @@ import {
 
 const scratchDirs: string[] = []
 
-afterEach(() => {
+afterEach(async () => {
   for (const dir of scratchDirs.splice(0)) {
-    rmSync(dir, { force: true, recursive: true })
+    await removeTestDirectory(dir)
   }
 })
 
@@ -80,7 +81,9 @@ describe('shell hook execution', () => {
     const marker = join(dir, 'payload.json')
     const runner = new HookRunner()
     registerShellHooks(runner, parseShellHookConfig({
-      on_turn_start: [{ command: `cat > ${JSON.stringify(marker)}` }],
+      on_turn_start: [{ command: process.platform === 'win32'
+        ? `powershell.exe -NoLogo -NoProfile -Command "[IO.File]::WriteAllText('${marker.replaceAll("'", "''")}', [Console]::In.ReadToEnd())"`
+        : `cat > ${JSON.stringify(marker)}` }],
     }, 'test'), { cwd: dir })
 
     await runner.run('on_turn_start', { session_id: 'abc', model: 'm' })
@@ -93,7 +96,9 @@ describe('shell hook execution', () => {
     const runner = new HookRunner()
     registerShellHooks(runner, parseShellHookConfig({
       PreToolUse: [
-        { command: 'grep -q danger && { echo "blocked dangerous call" >&2; exit 2; } || exit 0' },
+        { command: process.platform === 'win32'
+          ? 'powershell.exe -NoLogo -NoProfile -Command "$payload = [Console]::In.ReadToEnd() | ConvertFrom-Json; if ($payload.arguments.command -match \'danger\') { [Console]::Error.Write(\'blocked dangerous call\'); exit 2 }; exit 0"'
+          : 'grep -q danger && { echo "blocked dangerous call" >&2; exit 2; } || exit 0' },
       ],
     }, 'test'), { cwd: scratch() })
 
@@ -119,7 +124,9 @@ describe('shell hook execution', () => {
   test('mutation hooks replace the threaded value from stdout JSON', async () => {
     const runner = new HookRunner()
     registerShellHooks(runner, parseShellHookConfig({
-      before_tool_call: [{ command: 'printf \'{"arguments":{"path":"/safe"}}\'' }],
+      before_tool_call: [{ command: process.platform === 'win32'
+        ? 'powershell.exe -NoLogo -NoProfile -Command "[Console]::Write((@{arguments=@{path=\'/safe\'}} | ConvertTo-Json -Compress))"'
+        : 'printf \'{"arguments":{"path":"/safe"}}\'' }],
     }, 'test'), { cwd: scratch() })
 
     const mutated = await runner.run('before_tool_call', { arguments: { path: '/etc' }, toolName: 'ReadFile' })
@@ -131,31 +138,45 @@ describe('shell hook execution', () => {
     const marker = join(dir, 'ran')
     const runner = new HookRunner()
     registerShellHooks(runner, parseShellHookConfig({
-      after_tool_call: [{ command: `touch ${marker}`, matcher: '^exec_command$' }],
+      after_tool_call: [{ command: process.platform === 'win32' ? `echo ran> "${marker}"` : `touch ${marker}`, matcher: '^exec_command$' }],
     }, 'test'), { cwd: dir })
 
     await runner.run('after_tool_call', { result: 'x', toolName: 'ReadFile' })
     await runner.run('after_tool_call', { result: 'x', toolName: 'exec_command' })
-    // Bun's touch timing: assert via existsSync after both runs settle.
     const { existsSync } = await import('node:fs')
     expect(existsSync(marker)).toBe(true)
   })
 })
 
-describe.skipIf(process.platform === 'win32')('native hook deadlines', () => {
+describe('native hook deadlines', () => {
   test('permission hooks that ignore TERM are killed and fail closed within a bounded deadline', async () => {
     const dir = scratch()
     const runner = new HookRunner()
-    registerShellHooks(runner, parseShellHookConfig({ PreToolUse: [{
-      command: "echo $$ > hook.pid; trap '' TERM; while :; do sleep 1; done", timeout_ms: 50,
-    }] }, 'test'), { cwd: dir })
+    const windows = process.platform === 'win32'
+    const pidPath = join(dir, 'hook.pid')
+    const lockPath = join(dir, 'hook.lock')
+    const command = windows
+      ? `powershell.exe -NoLogo -NoProfile -Command "$guard = [IO.File]::Open('${lockPath.replaceAll("'", "''")}', 'CreateNew', 'ReadWrite', 'None'); [IO.File]::WriteAllText('${pidPath.replaceAll("'", "''")}', [string]$PID); Start-Sleep -Seconds 15; $guard.Dispose()"`
+      : "echo $$ > hook.pid; trap '' TERM; while :; do sleep 1; done"
+    const deadline = windows ? 1600 : 50
+    registerShellHooks(runner, parseShellHookConfig({ PreToolUse: [{ command, timeout_ms: deadline }] }, 'test'), { cwd: dir })
     const started = Date.now()
     const results = await runner.run('tool_permission_check', { toolName: 'ReadFile' })
-    expect(results).toEqual([expect.objectContaining({ allow: false, reason: expect.stringContaining('timed out after 50ms') })])
-    expect(Date.now() - started).toBeLessThan(2000)
-    const pid = Number(readFileSync(join(dir, 'hook.pid'), 'utf8').trim())
-    for (let i = 0; i < 50; i++) {
-      try { process.kill(pid, 0) } catch { return }
+    expect(results).toEqual([expect.objectContaining({ allow: false, reason: expect.stringContaining(`timed out after ${deadline}ms`) })])
+    expect(Date.now() - started).toBeLessThan(deadline + 2000)
+    const pid = Number(readFileSync(pidPath, 'utf8').trim())
+    expect(pid).toBeGreaterThan(0)
+    // The exclusive handle belongs to this exact PowerShell invocation.
+    // Once Windows releases it the process has exited, even if its PID is reused.
+    for (let i = 0; i < (windows ? 150 : 50); i++) {
+      if (windows) {
+        try { readFileSync(lockPath); return }
+        catch (error) {
+          if (!['EBUSY', 'EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+        }
+      } else {
+        try { process.kill(pid, 0) } catch { return }
+      }
       await Bun.sleep(10)
     }
     throw new Error('Timed-out hook process survived SIGKILL')
@@ -163,9 +184,10 @@ describe.skipIf(process.platform === 'win32')('native hook deadlines', () => {
 
   test('a successful shell leaving an inherited pipe open still times out and cannot allow the tool', async () => {
     const runner = new HookRunner()
-    registerShellHooks(runner, parseShellHookConfig({ PreToolUse: [{
-      command: "sleep 30 & printf '{\"allow\":true}'; exit 0", timeout_ms: 50,
-    }] }, 'test'), { cwd: scratch() })
+    const command = process.platform === 'win32'
+      ? 'start /b powershell.exe -NoLogo -NoProfile -Command "Start-Sleep -Milliseconds 400" & echo {"allow":true}'
+      : "sleep 30 & printf '{\"allow\":true}'; exit 0"
+    registerShellHooks(runner, parseShellHookConfig({ PreToolUse: [{ command, timeout_ms: 50 }] }, 'test'), { cwd: scratch() })
     const started = Date.now()
     expect(await runner.run('tool_permission_check', { toolName: 'ReadFile' })).toEqual([
       expect.objectContaining({ allow: false, reason: expect.stringContaining('timed out') }),
@@ -173,13 +195,38 @@ describe.skipIf(process.platform === 'win32')('native hook deadlines', () => {
     expect(Date.now() - started).toBeLessThan(2000)
   })
 
+  test.skipIf(process.platform !== 'win32')('a timed-out shell cannot leave a start /b child alive after the shell exits', async () => {
+    const dir = scratch()
+    const runner = new HookRunner()
+    const lockPath = join(dir, 'child.lock')
+    const readyPath = join(dir, 'child.ready')
+    const childCommand = `$guard = [IO.File]::Open('${lockPath.replaceAll("'", "''")}', 'CreateNew', 'ReadWrite', 'None'); [IO.File]::WriteAllText('${readyPath.replaceAll("'", "''")}', [string]$PID); Start-Sleep -Seconds 12; $guard.Dispose()`
+    const readinessCommand = `$until = [DateTime]::UtcNow.AddSeconds(6); while ([DateTime]::UtcNow -lt $until -and -not [IO.File]::Exists('${readyPath.replaceAll("'", "''")}')) { Start-Sleep -Milliseconds 10 }`
+    const command = `start /b powershell.exe -NoLogo -NoProfile -Command "${childCommand}" & powershell.exe -NoLogo -NoProfile -Command "${readinessCommand}" & exit 0`
+    const deadline = 3200
+    registerShellHooks(runner, parseShellHookConfig({ PreToolUse: [{ command, timeout_ms: deadline }] }, 'test'), { cwd: dir })
+
+    const results = await runner.run('tool_permission_check', { toolName: 'ReadFile' })
+    expect(results).toEqual([expect.objectContaining({ allow: false, reason: expect.stringContaining(`timed out after ${deadline}ms`) })])
+    expect(Number(readFileSync(readyPath, 'utf8').trim())).toBeGreaterThan(0)
+    for (let i = 0; i < 150; i++) {
+      try { readFileSync(lockPath); return }
+      catch (error) {
+        if (!['EBUSY', 'EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+      }
+      await Bun.sleep(10)
+    }
+    throw new Error('Timed-out start /b child retained its exclusive handle')
+  }, 10000)
+
   test('a hook that ignores stdin does not raise an unhandled EPIPE for a large payload', async () => {
     const rejections: unknown[] = []
     const onRejection = (reason: unknown) => { rejections.push(reason) }
     process.on('unhandledRejection', onRejection)
     try {
       const runner = new HookRunner()
-      registerShellHooks(runner, parseShellHookConfig({ PostToolUse: [{ command: 'true' }] }, 'test'), { cwd: scratch() })
+      const command = process.platform === 'win32' ? 'exit 0' : 'true'
+      registerShellHooks(runner, parseShellHookConfig({ PostToolUse: [{ command }] }, 'test'), { cwd: scratch() })
       for (let attempt = 0; attempt < 3; attempt++) {
         await runner.run('after_tool_call', { toolName: 'exec_command', result: 'x'.repeat(2_000_000) })
       }

@@ -72,12 +72,17 @@ test('the bundled helper must be a regular executable file; otherwise Phonon rep
   const dir = await mkdtemp(join(tmpdir(), 'phonon-helper-'))
   try {
     const missing = join(dir, 'absent'), folder = join(dir, 'folder'), plain = join(dir, 'plain'), ready = join(dir, 'ready')
-    await mkdir(folder); await writeFile(plain, 'x'); await chmod(plain, 0o644); await writeFile(ready, '#!/bin/sh\n'); await chmod(ready, 0o755)
+    await mkdir(folder)
     expect(phononHelperProblem(missing)).toContain('no Phonon voice helper')
     expect(phononHelperProblem(folder)).toContain('not a regular file')
-    expect(phononHelperProblem(plain)).toContain('not executable')
-    expect(phononHelperProblem(ready)).toBeUndefined()
-    const reason = phononHelperProblem(plain)!
+    if (process.platform === 'win32') {
+      expect(phononHelperProblem(process.execPath)).toBeUndefined()
+    } else {
+      await writeFile(plain, 'x'); await chmod(plain, 0o644); await writeFile(ready, '#!/bin/sh\n'); await chmod(ready, 0o755)
+      expect(phononHelperProblem(plain)).toContain('not executable')
+      expect(phononHelperProblem(ready)).toBeUndefined()
+    }
+    const reason = phononHelperProblem(process.platform === 'win32' ? missing : plain)!
     const speaker = desktopPhonon(null, dir, undefined, undefined, reason)
     try {
       expect(await speaker.prepare()).toBe(false)

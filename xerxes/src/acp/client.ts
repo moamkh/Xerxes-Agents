@@ -1334,7 +1334,7 @@ function spawnBunAcpProcess(
   const child = Bun.spawn([command, ...args], {
     ...(options.cwd ? { cwd: options.cwd } : {}),
     env: mergeEnv(options.env),
-    stdin: 'pipe', stdout: 'pipe', stderr: 'pipe',
+    stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', windowsHide: true,
   })
   const closeStdin = () => { try { if (child.stdin && typeof child.stdin !== 'number') void child.stdin.end?.() } catch { /* ignore */ } }
   return {

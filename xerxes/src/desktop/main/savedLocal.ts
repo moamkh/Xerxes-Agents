@@ -15,7 +15,7 @@ export interface SavedLocalPorts {
   readonly firstLoadTimeoutMs?: number
 }
 
-/** Read-only local ("This Mac") sidebar contexts when no local view is materialized. */
+/** Read-only local sidebar contexts when no local view is materialized. */
 export class SavedLocalContexts {
   private readonly idsByFolder = new Map<string, number>()
   private readonly foldersById = new Map<number, string>()
@@ -63,7 +63,7 @@ export class SavedLocalContexts {
     for (const folder of allFolders) {
       if (options?.coveredFolders?.has(folder)) continue
       result.push({
-        id: this.idFor(folder), label: contextLabel('This Mac', folder), workspace: folder, remote: false, saved: true,
+        id: this.idFor(folder), label: contextLabel(process.platform === 'darwin' ? 'This Mac' : 'This computer', folder), workspace: folder, remote: false, saved: true,
         sessions: includeSessions ? sessionsFor(this.cachedSessions, folder, allFolders) : [],
       })
     }

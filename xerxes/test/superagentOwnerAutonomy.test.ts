@@ -21,7 +21,7 @@ const start = () => call('task_start', { text: 'Start a task' })
 const ordinary = () => [
   start(), call('task_steer', { task_id: 's2', text: 'Check the result' }), write('proof.txt'),
   call('workspace_edit', { path: 'proof.txt', old_text: 'original', new_text: 'verified' }),
-  call('workspace_run', { command: 'cat', args: ['proof.txt'] }),
+  call('workspace_run', process.platform === 'win32' ? { command: 'bun', args: ['-e', 'process.stdout.write(await Bun.file("proof.txt").text())'] } : { command: 'cat', args: ['proof.txt'] }),
 ]
 const coordination = (task_id = 's1') => [
   call('model_set', { task_id, provider_profile: 'openai', model: 'gpt-5-codex' }),

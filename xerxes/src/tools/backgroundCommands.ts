@@ -63,7 +63,7 @@ export class BackgroundCommandManager {
     const child = Bun.spawn(argv, {
       cwd: options.cwd,
       ...(options.env ? { env: { ...process.env, ...options.env } } : {}),
-      stdin: 'ignore', stdout: 'pipe', stderr: 'pipe',
+      stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true,
       ...(PROCESS_GROUPS_AVAILABLE ? { detached: true } : {}),
     })
     const stdout = new BoundedOutputBuffer(OUTPUT_CAPACITY_CHARS)

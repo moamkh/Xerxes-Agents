@@ -34,7 +34,7 @@ test('inspectLocalAgyCredentials reports available modes without ever exposing s
   const adcSecret = 'super-secret-adc-refresh-token'
   const geminiSecret = 'AIzaSy-secret-gemini-key'
   await mkdir(join(home, '.local', 'bin'), { recursive: true })
-  await writeFile(join(home, '.local', 'bin', 'agy'), '#!/bin/sh\n', { mode: 0o755 })
+  await writeFile(join(home, '.local', 'bin', process.platform === 'win32' ? 'agy.exe' : 'agy'), '#!/bin/sh\n', { mode: 0o755 })
   await mkdir(join(home, '.config', 'gcloud'), { recursive: true })
   await writeFile(adcCredentialsPath(home), JSON.stringify({
     type: 'authorized_user', quota_project_id: 'demo-proj', refresh_token: adcSecret, client_secret: 'client-secret-value',
@@ -107,7 +107,9 @@ test('agy SSH writer sends credentials over stdin only and receiver writes mode 
     expect(adcRes.stdout).not.toContain('adc-secret-tok')
 
     const adcFile = join(remoteHome, '.config', 'gcloud', 'application_default_credentials.json')
-    expect((await stat(adcFile)).mode & 0o777).toBe(0o600)
+    const adcStat = await stat(adcFile)
+    expect(adcStat.isFile()).toBe(true)
+    if (process.platform !== 'win32') expect(adcStat.mode & 0o777).toBe(0o600)
     expect(await Bun.file(adcFile).json()).toMatchObject({ type: 'authorized_user', refresh_token: 'adc-secret-tok' })
     expect(await Bun.file(join(remoteHome, '.gemini', 'config', 'config.json')).json()).toEqual({ theme: 'dark', userSettings: { existingFlag: true, enableAdc: true } })
 
@@ -118,7 +120,9 @@ test('agy SSH writer sends credentials over stdin only and receiver writes mode 
     expect(await Bun.file(join(remoteHome, '.gemini', 'antigravity-cli', 'settings.json')).json()).toEqual({ customOption: 'keep-me', modelProvider: 'gemini' })
 
     expect(await loadAgyRuntimeEnv(remoteHome)).toEqual({ AGY_ADC_AUTH: 'true', GOOGLE_CLOUD_QUOTA_PROJECT: 'proj-1', GEMINI_API_KEY: secret })
-    expect((await stat(join(remoteHome, '.xerxes', 'provider-accounts', 'agy', 'env.json'))).mode & 0o777).toBe(0o600)
+    const envStat = await stat(join(remoteHome, '.xerxes', 'provider-accounts', 'agy', 'env.json'))
+    expect(envStat.isFile()).toBe(true)
+    if (process.platform !== 'win32') expect(envStat.mode & 0o777).toBe(0o600)
   })
 })
 
@@ -151,7 +155,7 @@ test('companion installer supports explicit --agy with Terms notice and never au
     findExecutable: () => null, run: async () => { throw new Error('dry-run must not spawn') }, write: l => dryRunLines.push(l),
   })
   expect(dryRun.status).toBe('dry-run')
-  expect(dryRunLines[0]).toContain('https://antigravity.google/cli/install.sh')
+  expect(dryRunLines[0]).toContain(process.platform === 'win32' ? 'https://antigravity.google/cli/install.ps1' : 'https://antigravity.google/cli/install.sh')
   expect(dryRunLines[0]).not.toContain('--skip-aliases')
   expect(dryRunLines[0]).not.toContain('--skip-path')
   expect(dryRunLines.join('\n')).toContain('https://antigravity.google/terms/')

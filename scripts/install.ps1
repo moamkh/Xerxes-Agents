@@ -229,15 +229,22 @@ function Write-Launcher {
     Stop-WithError "unsupported launcher command prefix: $CommandPrefix"
   }
   $entry = Join-Path $SourceRoot 'xerxes\dist\cli.js'
+  $batchEntry = $entry.Replace('%', '%%')
   $launcher = Join-Path $script:ResolvedBinDirectory "$LauncherName.cmd"
   $prefix = if ($CommandPrefix) { " $CommandPrefix" } else { '' }
-  # `@echo off` keeps the shim silent; %* forwards every argument unparsed.
+  # `%*` forwards every argument unparsed; `%%` preserves percent signs in paths.
   $lines = @(
     '@echo off',
-    "bun `"$entry`"$prefix %*"
+    'setlocal DisableDelayedExpansion',
+    'for /f "tokens=2 delims=:" %%a in (''chcp'') do set "_XERXES_CHCP=%%a"',
+    'chcp 65001 >nul',
+    "bun `"$batchEntry`"$prefix %*",
+    'set "_XERXES_EXIT=%ERRORLEVEL%"',
+    'chcp %_XERXES_CHCP:.=% >nul',
+    'exit /b %_XERXES_EXIT%'
   )
-  # ASCII avoids a UTF-8 BOM, which cmd.exe would try to execute as a command.
-  Set-Content -LiteralPath $launcher -Value $lines -Encoding Ascii
+  # Windows PowerShell 5.1 writes a BOM with Set-Content -Encoding UTF8.
+  [System.IO.File]::WriteAllLines($launcher, $lines, [System.Text.UTF8Encoding]::new($false))
   Write-Ok "installed native launcher at $launcher"
 }
 

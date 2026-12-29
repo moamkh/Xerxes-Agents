@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { homedir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname } from 'node:path/posix'
 import { approvedInstallPaths, compareVersions, findStagedCandidate, inspectBundle, updateRevision, type BundleProbe } from './appUpdate.js'
 import { failedPath, incomingPath, previousPath, rollbackPath, type SwapJournal } from './swapTransaction.js'
 import { parseJournal, updateStagingRoot } from './updateStore.js'

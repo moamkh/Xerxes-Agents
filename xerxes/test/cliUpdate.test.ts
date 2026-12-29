@@ -4,6 +4,8 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 
+import { displayWindowsCommand } from '../src/runtime/cliStyle.js'
+
 async function runCli(...args: string[]) {
   const child = Bun.spawn([process.execPath, join(import.meta.dir, '../src/cli.ts'), ...args], { stderr: 'pipe', stdout: 'pipe' })
   const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
@@ -14,7 +16,16 @@ test('Bun CLI exposes a no-mutation update dry-run surface', async () => {
   const { stdout, stderr, exitCode } = await runCli('update', '--dry-run', '--spec', 'file:./release-preview')
   expect(exitCode).toBe(0); expect(stderr).toBe('')
   expect(stdout).toMatch(/\n  Git {2,}\S/); expect(stdout).toMatch(/\n  Registry {2,}not checked/)
-  expect(stdout).toContain(`Would run: ${process.execPath} add --global file:./release-preview`)
+  const displayedExecPath = process.platform === 'win32' && !/^[-A-Za-z0-9_@./:=+,\\]+$/.test(process.execPath)
+    ? `& '${process.execPath.replaceAll("'", "''")}'` : process.execPath
+  expect(stdout).toContain(`Would run: ${displayedExecPath} add --global file:./release-preview`)
+})
+
+test('Windows command display quotes unsafe PowerShell paths and arguments', () => {
+  expect(displayWindowsCommand([
+    'C:\\Program Files\\O\'Brien & $Tools\\bun.exe', 'add', '@anthropic-ai/claude-code',
+    'C:\\Users\\tester\\bun.exe', '--tag=latest', 'C:\\tmp\\O\'Brien & $HOME\\pkg',
+  ])).toBe("& 'C:\\Program Files\\O''Brien & $Tools\\bun.exe' add @anthropic-ai/claude-code C:\\Users\\tester\\bun.exe --tag=latest 'C:\\tmp\\O''Brien & $HOME\\pkg'")
 })
 
 test('Bun CLI renders update option errors as one clean line without a stack dump', async () => {

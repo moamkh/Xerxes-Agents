@@ -5,7 +5,7 @@ import { describe, expect, test } from 'bun:test'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { mkdir, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 
 import { AcpStdioClient, normalizeAcpSessionUpdate, type AcpClientEvent } from '../src/acp/client.js'
 import {
@@ -16,6 +16,8 @@ import {
   discoverExternalAcpAgents,
   discoverRuntimeSkillEntries,
   parseMarkdownSkillFrontmatter,
+  resolveExecutablePath,
+  splitCommandString,
   type AcpBridgeStreamEvent,
   type AcpExternalAgentInfo,
   type ClaudeStreamJsonProcess,
@@ -210,14 +212,15 @@ describe('discoverExternalAcpAgents priority order & custom config validation', 
     expect(withOverrides.find(a => a.id === 'claude-code')).toMatchObject({ transport: 'acp', available: true, binaryPath: '/custom/bin/my-claude-acp', args: ['--stdio'] })
     expect(withOverrides.find(a => a.id === 'antigravity')).toMatchObject({ transport: 'acp', available: true, binaryPath: '/custom/bin/my-agy-acp', args: ['--mode', 'acp'] })
 
+    const claude = join('/tmp/tester', '.local', 'bin', 'claude'), agy = join('/tmp/tester', '.gemini', 'antigravity', 'bin', 'agy')
     const withClis = discoverExternalAcpAgents({
       env: { HOME: '/tmp/tester', PATH: '/usr/bin' },
       homeDir: '/tmp/tester',
-      binaryExists: p => p === '/tmp/tester/.local/bin/claude' || p === '/tmp/tester/.gemini/antigravity/bin/agy',
+      binaryExists: p => p === claude || p === agy,
       readConfigText: () => undefined,
     })
-    expect(withClis.find(a => a.id === 'claude-code')).toMatchObject({ transport: 'claude-stream-json', available: true, binaryPath: '/tmp/tester/.local/bin/claude' })
-    expect(withClis.find(a => a.id === 'antigravity')).toMatchObject({ transport: 'acp', available: true, binaryPath: '/tmp/tester/.gemini/antigravity/bin/agy', args: ['acp'] })
+    expect(withClis.find(a => a.id === 'claude-code')).toMatchObject({ transport: 'claude-stream-json', available: true, binaryPath: claude })
+    expect(withClis.find(a => a.id === 'antigravity')).toMatchObject({ transport: 'acp', available: true, binaryPath: agy, args: ['acp'] })
 
     const missing = discoverExternalAcpAgents({
       env: { HOME: '/tmp/nobody', PATH: '' },
@@ -237,6 +240,43 @@ describe('discoverExternalAcpAgents priority order & custom config validation', 
     expect(agyMissing?.installHint).toContain('XERXES_ANTIGRAVITY_ACP_CMD')
     expect(missing.find(a => a.id === 'codex-acp')).toMatchObject({ id: 'codex-acp', name: 'Codex ACP', provider: 'codex', transport: 'acp', available: false, args: ['--stdio'] })
     expect(missing.find(a => a.id === 'xerxes')?.transport).toBe('native')
+  })
+
+  test('command overrides preserve Windows paths and retain POSIX escaping', () => {
+    if (process.platform === 'win32') {
+      expect(splitCommandString(String.raw`"C:\Program Files\Antigravity\agy.exe" acp --cwd "\\server\share\work dir"`)).toEqual([
+        String.raw`C:\Program Files\Antigravity\agy.exe`, 'acp', '--cwd', String.raw`\\server\share\work dir`,
+      ])
+      expect(splitCommandString(String.raw`\\server\share\agy.exe acp`)).toEqual([String.raw`\\server\share\agy.exe`, 'acp'])
+      expect(splitCommandString(String.raw`C:\tools/bin\agy.exe acp`)).toEqual([String.raw`C:\tools/bin\agy.exe`, 'acp'])
+      return
+    }
+    expect(splitCommandString(String.raw`/tmp/agy\ beta acp`)).toEqual(['/tmp/agy beta', 'acp'])
+  })
+
+  test('executable discovery uses platform paths and Windows extension precedence', () => {
+    if (process.platform === 'win32') {
+      const home = join('C:\\', 'Users', 'tester'), first = join(home, 'first'), second = join(home, 'second')
+      const extensionless = join(first, 'agy'), executable = join(second, 'agy.exe')
+      const env = { USERPROFILE: home, Path: [first, second].join(delimiter) }
+      expect(resolveExecutablePath('agy', { env, binaryExists: p => p === extensionless || p === executable })).toBe(executable)
+      expect(resolveExecutablePath('agy', { env, binaryExists: p => p === extensionless })).toBe(extensionless)
+      const command = join(first, 'agy.cmd'), batch = join(first, 'agy.bat')
+      expect(resolveExecutablePath('agy', { env, binaryExists: p => p === command || p === batch })).toBe(command)
+      const tilde = join(home, 'bin', 'agy.exe')
+      expect(resolveExecutablePath('~/bin/agy.exe', { env: { USERPROFILE: home }, binaryExists: p => p === tilde })).toBe(tilde)
+
+      const homebrewAgy = join('/opt/homebrew/bin', 'agy'), localClaude = join('/usr/local/bin', 'claude')
+      const homebrewOnly = discoverExternalAcpAgents({
+        env: { USERPROFILE: home, Path: '' }, homeDir: home,
+        binaryExists: p => p === homebrewAgy || p === localClaude, readConfigText: () => undefined,
+      })
+      expect(homebrewOnly.find(agent => agent.id === 'claude-code')?.available).toBe(false)
+      expect(homebrewOnly.find(agent => agent.id === 'antigravity')?.available).toBe(false)
+      return
+    }
+    const executable = join('/usr/bin', 'agy')
+    expect(resolveExecutablePath('agy', { env: { HOME: '/tmp/tester', PATH: '/usr/bin' }, binaryExists: p => p === executable })).toBe(executable)
   })
 })
 

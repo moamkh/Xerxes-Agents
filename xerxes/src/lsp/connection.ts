@@ -23,7 +23,7 @@ export class LspConnection {
     this.timeoutMs = options.timeoutMs ?? 30_000
     if (!Number.isSafeInteger(this.timeoutMs) || this.timeoutMs < 1 || this.timeoutMs > 120_000) throw new Error('LSP timeout must be 1–120000 milliseconds')
     const plan = planSpawn(options.command, options.args ?? [])
-    try { this.child = Bun.spawn(plan.argv, { cwd: options.cwd, env: { ...process.env, ...options.env }, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', ...(plan.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}) }) }
+    try { this.child = Bun.spawn(plan.argv, { cwd: options.cwd, env: { ...process.env, ...options.env }, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', windowsHide: true, ...(plan.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}) }) }
     catch { throw new Error('Cannot launch configured language server; verify its executable, arguments and workspace directory') }
     this.stdout = this.child.stdout.getReader(); const stderr = this.stderr = this.child.stderr.getReader()
     void this.read()

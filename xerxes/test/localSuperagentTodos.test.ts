@@ -1,8 +1,9 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { removeTestDirectory } from './support/tempWorkspace.js'
 import { expect, test } from 'bun:test'
-import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { mkdtemp, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ProfileStore } from '../src/bridge/profiles.js'
@@ -91,5 +92,5 @@ test('todo_write drives a live todos event, survives restart, stays per-thread, 
     expect(dots).toHaveLength(1)
     expect((agent.open({ dot_id: dots[0]!.id }) as { todos: { items: unknown[] } }).todos.items).toEqual([])
     expect((agent.open({}) as { todos: { revision: number } }).todos.revision).toBe(4)
-  } finally { agent.close(); await rm(root, { recursive: true, force: true }) }
+  } finally { agent.close(); await removeTestDirectory(root) }
 })

@@ -161,7 +161,9 @@ test('the coding surface enforces the same read-before-write rule as the upper-c
 test('runGit collects output even when a hook keeps the pipe open after git exits', () =>
   withStubGit('(sleep 30) &\necho hook-output\nexit 0\n', async (ws, stub) => {
     const t0 = Date.now()
-    const out = await runGit(ws, ['status'], undefined, undefined, stub)
+    const out = process.platform === 'win32'
+      ? await runGit(ws, ['-e', `Bun.spawn([process.execPath, '-e', 'await Bun.sleep(3000)'], { stdout: 'inherit', windowsHide: true }).unref(); console.log('hook-output')`], undefined, undefined, process.execPath)
+      : await runGit(ws, ['status'], undefined, undefined, stub)
     expect(Date.now() - t0).toBeLessThan(10_000)
     expect(out).toContain('hook-output')
   }))
@@ -169,7 +171,10 @@ test('runGit collects output even when a hook keeps the pipe open after git exit
 test('runGit rejects with the timeout error instead of hanging when the child ignores SIGTERM', () =>
   withStubGit("trap '' TERM\n(sleep 3) &\necho out\nwhile :; do :; done\n", async (ws, stub) => {
     const t0 = Date.now()
-    await expect(runGit(ws, [stub], undefined, 800, '/bin/sh')).rejects.toThrow('command timed out after 800ms')
+    const child = process.platform === 'win32'
+      ? runGit(ws, ['-e', 'await Bun.sleep(30000)'], undefined, 800, process.execPath)
+      : runGit(ws, [stub], undefined, 800, '/bin/sh')
+    await expect(child).rejects.toThrow('command timed out after 800ms')
     const elapsed = Date.now() - t0; expect(elapsed).toBeGreaterThan(700); expect(elapsed).toBeLessThan(15_000)
   }))
 
@@ -197,15 +202,33 @@ test('move_file still refuses an existing destination for directories without ov
   expect(await Bun.file(join(ws, 'src/a.txt')).text()).toBe('a\n'); expect(await readdir(join(ws, 'dst'))).toEqual([])
 }))
 
-test.skipIf(process.platform === 'win32')('runGit takes down a hook helper forked during the kill window', () => withTempDir(async ws => {
+test(process.platform === 'win32'
+  ? 'runGit terminates a Windows hook helper when Git times out'
+  : 'runGit takes down a hook helper forked during the kill window', () => withTempDir(async ws => {
   const logPath = join(ws, 'ticks.log')
   await withTempDir(async stubDir => {
     const stub = join(stubDir, 'git')
-    await Bun.write(stub, `#!/bin/sh\ntrap '(while :; do echo tick >> "${logPath}"; sleep 0.05; done) &' TERM\necho out\nwhile :; do :; done\n`)
-    chmodSync(stub, 0o755)
+    if (process.platform === 'win32') {
+      const hook = `
+        import { appendFileSync } from 'node:fs'
+        setInterval(() => appendFileSync('ticks.log', 'tick'), 30)
+        setTimeout(() => process.exit(), 12000)
+      `
+      await Bun.write(stub, `
+        const hook = Bun.spawn([process.execPath, '-e', ${JSON.stringify(hook)}], {
+          windowsHide: true, stdout: 'inherit', stderr: 'inherit',
+        })
+        await hook.exited
+      `)
+    } else {
+      await Bun.write(stub, `#!/bin/sh\ntrap '(while :; do echo tick >> "${logPath}"; sleep 0.05; done) &' TERM\necho out\nwhile :; do :; done\n`)
+      chmodSync(stub, 0o755)
+    }
+    const windows = process.platform === 'win32'
     const t0 = Date.now()
-    await expect(runGit(ws, [stub], undefined, 800, '/bin/sh')).rejects.toThrow('command timed out after 800ms')
-    const elapsed = Date.now() - t0; expect(elapsed).toBeGreaterThan(2_500); expect(elapsed).toBeLessThan(15_000)
+    const timeout = windows ? 2_500 : 800
+    await expect(runGit(ws, [stub], undefined, timeout, windows ? process.execPath : '/bin/sh')).rejects.toThrow(`command timed out after ${timeout}ms`)
+    const elapsed = Date.now() - t0; expect(elapsed).toBeGreaterThan(windows ? 2_400 : 2_500); expect(elapsed).toBeLessThan(15_000)
     await Bun.sleep(200)
     const file = Bun.file(logPath)
     const before = (await file.exists()) ? (await file.text()).length : -1

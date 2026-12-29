@@ -25,7 +25,7 @@ export function canonicalProjectDir(projectDir?: string): string {
   const raw = resolve(projectDir ?? process.cwd())
   try {
     const root = execFileSync('git', ['-C', raw, 'rev-parse', '--show-toplevel'], {
-      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 1_000, killSignal: 'SIGKILL', maxBuffer: 64 * 1024,
+      encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], timeout: 1_000, killSignal: 'SIGKILL', maxBuffer: 64 * 1024,
     }).trim()
     if (root) return realpathSync(root)
   } catch { /* not a git checkout */ }
@@ -83,7 +83,7 @@ export const daemonArgv = (projectDir: string, socketPath: string, pidPath: stri
 /** Launch the daemon detached; the child outlives this app by contract. */
 export function launchDaemon(projectDir: string, socketPath: string, pidPath: string, env: Env, onStderr: (line: string) => void): ChildProcess {
   const { binary, args } = daemonArgv(projectDir, socketPath, pidPath, env)
-  const child = spawn(binary, args, { stdio: ['ignore', 'ignore', 'pipe'], detached: true, env: env as NodeJS.ProcessEnv | undefined })
+  const child = spawn(binary, args, { stdio: ['ignore', 'ignore', 'pipe'], detached: true, windowsHide: true, env: env as NodeJS.ProcessEnv | undefined })
   child.unref()
   child.once('error', () => { /* connect polling surfaces the failure; stderr ring keeps the why */ })
   child.stderr?.setEncoding('utf8')

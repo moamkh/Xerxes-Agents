@@ -3,7 +3,7 @@
 
 import { existsSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { expect, test } from 'bun:test'
 
 import { agentsHome, agentsSubdirFor, xerxesHome, xerxesSubdirFor } from '../src/core/paths.js'
@@ -17,8 +17,9 @@ test('core home helpers honor default, blank, and tilde XERXES_HOME values witho
 })
 
 test('core subdirectory helpers retain independent Xerxes and agents homes', () => {
-  expect(xerxesSubdirFor({ XERXES_HOME: '/tmp/custom-xerxes' })).toBe('/tmp/custom-xerxes')
-  expect(xerxesSubdirFor({ XERXES_HOME: '/tmp/custom-xerxes' }, 'daemon', 'logs')).toBe('/tmp/custom-xerxes/daemon/logs')
-  expect(agentsHome('/tmp/home')).toBe('/tmp/home/.agents')
-  expect(agentsSubdirFor('/tmp/home', 'skills')).toBe('/tmp/home/.agents/skills')
+  const xerxes = resolve('/tmp/custom-xerxes'), home = resolve('/tmp/home')
+  expect(xerxesSubdirFor({ XERXES_HOME: xerxes })).toBe(xerxes)
+  expect(xerxesSubdirFor({ XERXES_HOME: xerxes }, 'daemon', 'logs')).toBe(join(xerxes, 'daemon', 'logs'))
+  expect(agentsHome(home)).toBe(join(home, '.agents'))
+  expect(agentsSubdirFor(home, 'skills')).toBe(join(home, '.agents', 'skills'))
 })

@@ -214,7 +214,7 @@ describe('MCP: concurrent connect deduplication, AbortSignal cancellation, and d
       expect(manager.getAllTools().map(t => t.name)).toEqual(['unlock', 'newly_published'])
       expect(manager.getAllResources().map(r => r.uri)).toEqual(['memo://live'])
       expect(manager.getAllPrompts().map(p => p.name)).toEqual(['live_prompt'])
-      await expect(manager.callTool('newly_published')).resolves.toEqual({ content: [{ type: 'text', text: 'dynamic-ok' }] })
+      expect(await manager.callTool('newly_published')).toEqual({ content: [{ type: 'text', text: 'dynamic-ok' }] })
       expect(events.map(i => i.name)).toEqual(expect.arrayContaining(['dynamic']))
     } finally { await manager.disconnectAll() }
   })
@@ -230,9 +230,13 @@ describe('LSP, Cron, and Operators fixes', () => {
       try {
         expect(await manager.forWorkspace(root).execute({ action: 'hover', filePath: 'COMPONENT.TS', line: 0, character: 0 })).toBe('ts-srv:hover')
         expect(await manager.forWorkspace(root).execute({ action: 'hover', filePath: 'GLOBAL.D.TS', line: 0, character: 0 })).toBe('dts-srv:hover')
-        const fakeRuff = join(root, 'fake-ruff.sh')
-        writeFileSync(fakeRuff, '#!/bin/sh\ncat\n')
-        chmodSync(fakeRuff, 0o755)
+        const fakeRuff = join(root, process.platform === 'win32' ? 'fake-ruff.cmd' : 'fake-ruff.sh')
+        if (process.platform === 'win32') {
+          writeFileSync(fakeRuff, '@echo off\r\nbun.exe -e "const text = await Bun.stdin.text(); process.stdout.write(text)"\r\n')
+        } else {
+          writeFileSync(fakeRuff, '#!/bin/sh\ncat\n')
+          chmodSync(fakeRuff, 0o755)
+        }
         expect((await ruffFormat(root, { filePath: 'MODULE.PYI', text: 'x: int = 1\n' }, undefined, fakeRuff)).text).toBe('x: int = 1\n')
       } finally { await manager.close() }
     }, 'xerxes-swarm-ext-mcp-')

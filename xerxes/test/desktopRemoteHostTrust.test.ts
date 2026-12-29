@@ -10,7 +10,7 @@ import { verifyRemoteHost } from '../src/desktop/main/remoteHostTrust.js'
 const dest = 'worker-host', fp = 'SHA256:' + 'A'.repeat(43)
 const prompt = `The authenticity of host '${dest}' can't be established.\nED25519 key fingerprint is ${fp}.\nAre you sure you want to continue connecting (yes/no/[fingerprint])?`
 const sig = () => new AbortController().signal
-const skipWin = test.skipIf(process.platform === 'win32')
+
 
 const askpassRun = (text: string, observe: (answer: string, path: string, args: string[]) => void): RemoteRunner => async (binary, args, reqSig, timeout, env) => {
   expect(binary).toBe('ssh')
@@ -23,47 +23,91 @@ const askpassRun = (text: string, observe: (answer: string, path: string, args: 
   return ''
 }
 
-skipWin('trust confirmation is explicit, fail-closed and cleans up its private askpass bridge', async () => {
-  let helper = '', dialogs = 0
-  const run = askpassRun(prompt, (answer, path, args) => {
-    helper = path; expect(answer).toBe('no')
-    for (const a of ['StrictHostKeyChecking=ask', 'UpdateHostKeys=no', 'PasswordAuthentication=no', 'ControlMaster=no']) expect(args).toContain(a)
-    for (const a of ['StrictHostKeyChecking=no', 'StrictHostKeyChecking=accept-new']) expect(args).not.toContain(a)
+if (process.platform !== 'win32') {
+  test('trust confirmation is explicit, fail-closed and cleans up its private askpass bridge', async () => {
+    let helper = '', dialogs = 0
+    const run = askpassRun(prompt, (answer, path, args) => {
+      helper = path; expect(answer).toBe('no')
+      for (const a of ['StrictHostKeyChecking=ask', 'UpdateHostKeys=no', 'PasswordAuthentication=no', 'ControlMaster=no']) expect(args).toContain(a)
+      for (const a of ['StrictHostKeyChecking=no', 'StrictHostKeyChecking=accept-new']) expect(args).not.toContain(a)
+    })
+    await expect(openRemote({ alias: dest, target: dest, workspacePath: '/srv/project' }, sig(), () => {}, undefined, {
+      confirmHostKey: async (target, text) => { dialogs++; expect(target).toBe(dest); expect(text).toBe(prompt); return false },
+      run, spawnTunnel: () => { throw new Error('must not open a tunnel without trust') },
+    })).rejects.toThrow('Host key verification failed')
+    expect(dialogs).toBe(1)
+    await expect(access(helper)).rejects.toThrow()
   })
-  await expect(openRemote({ alias: dest, target: dest, workspacePath: '/srv/project' }, sig(), () => {}, undefined, {
-    confirmHostKey: async (target, text) => { dialogs++; expect(target).toBe(dest); expect(text).toBe(prompt); return false },
-    run, spawnTunnel: () => { throw new Error('must not open a tunnel without trust') },
-  })).rejects.toThrow('Host key verification failed')
-  expect(dialogs).toBe(1)
-  await expect(access(helper)).rejects.toThrow()
-})
 
-skipWin('password prompts and malformed or control-character prompts are never offered as host trust', async () => {
-  for (const text of ['Password:', 'Enter passphrase for key:', 'Are you sure you want to continue connecting?', prompt + '\u001b[0m']) {
-    let dialogs = 0
-    await expect(verifyRemoteHost(dest, sig(), async () => { dialogs++; return true }, askpassRun(text, a => expect(a).toBe('no')), sshOptions)).rejects.toThrow('Host key verification failed')
+  test('password prompts and malformed or control-character prompts are never offered as host trust', async () => {
+    for (const text of ['Password:', 'Enter passphrase for key:', 'Are you sure you want to continue connecting?', prompt + '\u001b[0m']) {
+      let dialogs = 0
+      await expect(verifyRemoteHost(dest, sig(), async () => { dialogs++; return true }, askpassRun(text, a => expect(a).toBe('no')), sshOptions)).rejects.toThrow('Host key verification failed')
+      expect(dialogs).toBe(0)
+    }
+  })
+
+  test('a known host needs no dialog and a changed key is never replaced', async () => {
+    let dialogs = 0; const confirm = async () => { dialogs++; return true }
+    await verifyRemoteHost(dest, sig(), confirm, async () => '', sshOptions)
+    await expect(verifyRemoteHost(dest, sig(), confirm, async () => { throw new Error('REMOTE HOST IDENTIFICATION HAS CHANGED!') }, sshOptions)).rejects.toThrow('HOST IDENTIFICATION HAS CHANGED')
     expect(dialogs).toBe(0)
-  }
-})
+  })
 
-skipWin('a known host needs no dialog and a changed key is never replaced', async () => {
-  let dialogs = 0; const confirm = async () => { dialogs++; return true }
-  await verifyRemoteHost(dest, sig(), confirm, async () => '', sshOptions)
-  await expect(verifyRemoteHost(dest, sig(), confirm, async () => { throw new Error('REMOTE HOST IDENTIFICATION HAS CHANGED!') }, sshOptions)).rejects.toThrow('HOST IDENTIFICATION HAS CHANGED')
-  expect(dialogs).toBe(0)
-})
+  test('cancelling while the host dialog is open aborts the dialog and removes helper files', async () => {
+    const ac = new AbortController(); let helper = '', dialogSig: AbortSignal | undefined
+    const pending = verifyRemoteHost(dest, ac.signal, async (_t, _x, s) => { dialogSig = s; ac.abort(); return true },
+      async (_b, _a, s, timeout, env) => { helper = env!.SSH_ASKPASS!; return runCaptured(helper, [prompt], s, timeout, env) }, sshOptions)
+    await expect(pending).rejects.toThrow(/cancel|abort/i)
+    expect(dialogSig?.aborted).toBe(true)
+    await expect(access(helper)).rejects.toThrow()
+  })
 
-skipWin('cancelling while the host dialog is open aborts the dialog and removes helper files', async () => {
-  const ac = new AbortController(); let helper = '', dialogSig: AbortSignal | undefined
-  const pending = verifyRemoteHost(dest, ac.signal, async (_t, _x, s) => { dialogSig = s; ac.abort(); return true },
-    async (_b, _a, s, timeout, env) => { helper = env!.SSH_ASKPASS!; return runCaptured(helper, [prompt], s, timeout, env) }, sshOptions)
-  await expect(pending).rejects.toThrow(/cancel|abort/i)
-  expect(dialogSig?.aborted).toBe(true)
-  await expect(access(helper)).rejects.toThrow()
-})
+  test('a failed handshake closes a pending trust dialog', async () => {
+    let dialogSig: AbortSignal | undefined
+    await expect(verifyRemoteHost(dest, sig(), async (_t, _x, s) => { dialogSig = s; return true }, askpassRun(prompt, () => { throw new Error('connection closed') }), sshOptions)).rejects.toThrow('connection closed')
+    expect(dialogSig?.aborted).toBe(true)
+  })
+} else {
+  test('Windows host verification is strict and pretrusted-only for known, unknown, and changed keys', async () => {
+    let dialogs = 0, calls = 0
+    const confirm = async () => { dialogs++; return true }
+    const run: RemoteRunner = async (binary, args, _signal, _timeout, env) => {
+      calls++
+      expect(binary).toBe('ssh')
+      for (const flag of ['BatchMode=yes', 'StrictHostKeyChecking=yes', 'ControlMaster=no', 'none']) expect(args).toContain(flag)
+      for (const flag of ['BatchMode=no', 'StrictHostKeyChecking=ask', 'StrictHostKeyChecking=accept-new', 'StrictHostKeyChecking=no']) expect(args).not.toContain(flag)
+      expect(args.slice(-4)).toEqual(['-T', '--', dest, 'true'])
+      expect(env).toBeUndefined()
+      return ''
+    }
+    await verifyRemoteHost(dest, sig(), confirm, run, sshOptions)
+    await expect(verifyRemoteHost(dest, sig(), confirm, async () => { calls++; throw new Error('Host key verification failed.') }, sshOptions)).rejects.toThrow('Host key verification failed')
+    await expect(verifyRemoteHost(dest, sig(), confirm, async () => { calls++; throw new Error('REMOTE HOST IDENTIFICATION HAS CHANGED!') }, sshOptions)).rejects.toThrow('HOST IDENTIFICATION HAS CHANGED')
+    expect(calls).toBe(3)
+    expect(dialogs).toBe(0)
+  })
 
-skipWin('a failed handshake closes a pending trust dialog', async () => {
-  let dialogSig: AbortSignal | undefined
-  await expect(verifyRemoteHost(dest, sig(), async (_t, _x, s) => { dialogSig = s; return true }, askpassRun(prompt, () => { throw new Error('connection closed') }), sshOptions)).rejects.toThrow('connection closed')
-  expect(dialogSig?.aborted).toBe(true)
-})
+  test('Windows host verification cancellation aborts the strict probe without a dialog', async () => {
+    const ac = new AbortController()
+    let dialogs = 0, probeSig: AbortSignal | undefined
+    const pending = verifyRemoteHost(dest, ac.signal, async () => { dialogs++; return true }, async (_binary, _args, probeSignal) => {
+      probeSig = probeSignal
+      await new Promise<void>((_resolve, reject) => {
+        if (probeSignal.aborted) { reject(new Error('cancelled')); return }
+        probeSignal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true })
+      })
+      return ''
+    }, sshOptions)
+    ac.abort()
+    await expect(pending).rejects.toThrow(/cancel|abort/i)
+    expect(probeSig?.aborted).toBe(true)
+    expect(dialogs).toBe(0)
+  })
+
+  test('Windows host verification propagates handshake failure without a dialog', async () => {
+    let dialogs = 0
+    await expect(verifyRemoteHost(dest, sig(), async () => { dialogs++; return true }, async () => { throw new Error('connection closed') }, sshOptions)).rejects.toThrow('connection closed')
+    expect(dialogs).toBe(0)
+  })
+}

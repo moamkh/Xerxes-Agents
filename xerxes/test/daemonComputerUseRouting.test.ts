@@ -7,16 +7,22 @@ import { AgentTurnRunner } from '../src/daemon/turnRunner.js'
 import { ToolRegistry } from '../src/executors/toolRegistry.js'
 import type { LlmDelta } from '../src/llms/client.js'
 import { PersonalizationStore } from '../src/memory/personalization.js'
+import { WindowsWindowSelection } from '../src/tools/computerUse/windowsSelection.js'
 import { ComputerUseGate } from '../src/streaming/permissions.js'
+import type { JsonObject } from '../src/types/toolCalls.js'
 import { InMemoryDaemonClient, withSocketDaemon, type SocketDaemonContext } from './support/daemonHarness.js'
 import { withTempDir } from './support/tempWorkspace.js'
 
 const session_key = 'native-control'
 const submit = { session_key, text: 'Use the dummy tool', personalization_input: true }
 
-function fixture(autonomous: boolean, check: (ctx: SocketDaemonContext, calls: string[]) => Promise<void>) {
+function fixture(
+  autonomous: boolean,
+  check: (ctx: SocketDaemonContext, calls: string[]) => Promise<void>,
+  { platform = process.platform, inputs = { action: 'key', key: 'Tab' }, selection }: { platform?: NodeJS.Platform; inputs?: JsonObject; selection?: WindowsWindowSelection } = {},
+) {
   const interactions = new DaemonInteractionBoard()
-  const gate = new ComputerUseGate(() => ({ enabled: true, autonomous, epoch: 1 }))
+  const gate = new ComputerUseGate(() => ({ enabled: true, autonomous, epoch: 1 }), undefined, platform)
   const tools = new ToolRegistry()
   const calls: string[] = []
   tools.register({ type: 'function', function: { name: 'computer_use', description: 'Offline stub', parameters: { type: 'object', properties: {} } } }, (inputs, context) => {
@@ -29,13 +35,16 @@ function fixture(autonomous: boolean, check: (ctx: SocketDaemonContext, calls: s
     model: 'offline', permissionMode: 'accept-all', interactions, computerUseGate: gate,
     toolRegistry: tools, tools: tools.definitions(), toolExecutor: tools,
     llm: { async *stream(): AsyncGenerator<LlmDelta> {
-      if (!rounds++) yield { toolCalls: [{ id: 'stub', type: 'function', function: { name: 'computer_use', arguments: { action: 'key', key: 'Tab' } } }] }
+      if (!rounds++) yield { toolCalls: [{ id: 'stub', type: 'function', function: { name: 'computer_use', arguments: inputs } }] }
       else yield { content: 'Done' }
     } },
   })
   return withTempDir(root => withSocketDaemon(ctx => check(ctx, calls), {
     runner, runtimeOptions: { interactions, model: 'offline' },
-    serverOptions: { interactions, personalization: { store: new PersonalizationStore(root, root), authenticate: proof => proof === 'owner' } },
+    serverOptions: { interactions, ...(selection ? { windowsSelection: selection } : {}), personalization: {
+      store: new PersonalizationStore(root, root),
+      authenticate: (proof, binding) => binding.startsWith('\0computer_use.foreground\0') ? proof === 'signed:' + binding : proof === 'owner',
+    } },
   }))
 }
 
@@ -119,11 +128,54 @@ test('non-socket transport cannot claim native authority with a lease or compose
   } finally { remote.close() }
 }))
 
-test('verified private Desktop composer can still use opt-in autonomy', () => fixture(true, async ({ client, dir }, calls) => {
+test.each([
+  { platform: 'darwin', inputs: { action: 'key', key: 'Tab' } },
+  { platform: 'win32', inputs: { action: 'capture', app: 'Notepad', mode: 'ax' } },
+] as const)('verified private Desktop composer can still use opt-in autonomy: %p', options => fixture(true, async ({ client, dir }, calls) => {
   await client.init(session_key, { project_dir: dir, session_owned_turns: true, personalization_proof: 'owner' })
   await client.call('connection.lease')
   await client.call('turn.submit', submit)
-  await client.nextEvent('turn_end')
+  const first = await client.next(frame => frame.params?.type === 'approval_request' || frame.params?.type === 'turn_end')
+  expect(first.params?.type).toBe('turn_end')
   expect(client.eventsOf('approval_request')).toEqual([])
   expect(calls).toEqual(['automatic'])
-}))
+}, options))
+
+test('Windows private Desktop composer must confirm physical input even with autonomy on', () => fixture(true, async ({ client, dir }, calls) => {
+  await client.init(session_key, { project_dir: dir, session_owned_turns: true, personalization_proof: 'owner' })
+  await client.call('connection.lease')
+  await client.call('turn.submit', submit)
+  const first = await client.next(frame => frame.params?.type === 'approval_request' || frame.params?.type === 'turn_end')
+  expect(first.params?.type).toBe('approval_request')
+  expect(first.params?.payload).toMatchObject({ tool_name: 'computer_use', allow_permanent: false, inputs: { action: 'key', key: 'Tab' } })
+  expect(calls).toEqual([])
+  expect(await client.call('permission_response', { request_id: first.params?.payload?.request_id, response: 'approve' })).toEqual({ ok: true })
+  await client.nextEvent('turn_end')
+  expect(calls).toEqual(['confirmed'])
+}, { platform: 'win32' }))
+
+test.skipIf(process.platform !== 'win32').each(['bound', 'wrong-id', 'missing'])('Windows focus handoff requires a one-shot proof for this approval (%s)', async kind => {
+  const selection = new WindowsWindowSelection()
+  const windows = [{ pid: 42, hwnd: 1001, started: '123', title: 'Private title', app: 'TestWindow' }]
+  const choices = await selection.list({ isAvailable: () => true, run: async () => ({ ok: true, windows }) }, 1, () => 1)
+  selection.select(choices[0]!.id)
+  try {
+    await fixture(false, async ({ client, dir }) => {
+      await client.init(session_key, { project_dir: dir, session_owned_turns: true, personalization_proof: 'owner' })
+      await client.call('connection.lease')
+      await client.call('turn.submit', submit)
+      const pending = await client.nextEvent('approval_request')
+      const request_id = pending.request_id
+      const proof = 'signed:\0computer_use.foreground\0' + (kind === 'bound' ? String(request_id) : 'other')
+      const args = { request_id, response: 'approve', ...(kind === 'missing' ? {} : { foreground_proof: proof }) }
+      const result = await client.call('permission_response', args)
+      if (kind === 'bound') {
+        expect(result).toMatchObject({ ok: true, windows_focus: { pid: 42, hwnd: 1001, app: 'TestWindow' } })
+        expect(JSON.stringify(result)).not.toContain('Private title')
+      } else expect(result).toEqual({ ok: true })
+      await client.nextEvent('turn_end')
+      expect(await client.call('permission_response', args)).toEqual({ ok: false })
+      expect(JSON.stringify(client.eventsOf('approval_response'))).not.toContain('windows_focus')
+    }, { platform: 'win32', selection })
+  } finally { selection.clear() }
+})

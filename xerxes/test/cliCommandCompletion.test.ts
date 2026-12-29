@@ -13,8 +13,10 @@ function bounded<T>(p: Promise<T>, ms = 10000): Promise<T> {
   return Promise.race([p, new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('fixture timeout')), ms) })]).finally(() => clearTimeout(timer))
 }
 
-test('normal daemon wakes the owner after exec_command completion without a separate watch call', () => withTempDir(async root => {
-  const home = join(root, 'home'), socketPath = join(root, 'd.sock')
+test('normal daemon wakes the owner after exec_command completion without a separate watch call', () => withTempDir(async dir => {
+  const root = join(dir, 'workspace'), home = join(dir, 'home'), socketPath = join(dir, 'd.sock')
+  await mkdir(root)
+  await writeFile(join(root, 'README.md'), 'completion fixture\n')
   let spawned = false, reactions = 0, evidence = ''
   const provider = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req) {
     const body = await req.json() as { messages?: Array<{ role?: string; content?: unknown }> }

@@ -6,6 +6,8 @@ import { GOOGLE_MODELS } from '@earendil-works/pi-ai/providers/google.models'
 import { OPENAI_MODELS } from '@earendil-works/pi-ai/providers/openai.models'
 import { OPENAI_CODEX_MODELS } from '@earendil-works/pi-ai/providers/openai-codex.models'
 import { OPENROUTER_MODELS } from '@earendil-works/pi-ai/providers/openrouter.models'
+import { isAbsolute, relative, sep } from 'node:path'
+
 import type { ProviderProfile } from '../bridge/profiles.js'
 import { checkMediaPath, mediaPath, readLocalMedia, type MediaFrame, type MediaInput, type MediaTurn } from '../hub/supervisor/abilities/localMedia.js'
 import { MEDIA_FRAMES, MEDIA_TURN_BYTES, validateMediaImage } from '../hub/supervisor/abilities/mediaImage.js'
@@ -100,7 +102,11 @@ export function createLocalMediaTurn(options: MediaOptions): LocalMediaTurn {
     const path = native ? input.path : await mediaPath(root, input.path, options.ownerText)
     if (native) checkMediaPath(path)
     // Absolute paths may belong to another registered project with a stricter policy.
-    const roots = () => [...new Set([root, ...options.workspaces().map(w => w.projectDir).filter(dir => path.startsWith(dir + '/'))])].sort()
+    const contained = (dir: string) => {
+      const child = relative(dir, path)
+      return child === '' || (!isAbsolute(child) && child !== '..' && !child.startsWith('..' + sep))
+    }
+    const roots = () => [...new Set([root, ...options.workspaces().map(w => w.projectDir).filter(contained)])].sort()
     const policies = () => roots().map(dir => ({ dir, config: parseDataBoundaryConfig(options.runtime(), process.env, { root: dir }) }))
     const pinned = policies(), policyRevision = sha256Hex(JSON.stringify(pinned))
     const current = () => Boolean(live() && !signal?.aborted && options.workspaces().some(w => w.id === input.workspace && w.projectDir === root)

@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto'
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { afterEach, expect, test } from 'bun:test'
 
@@ -38,8 +38,10 @@ test('records digest and size, never the text; private permissions', () => {
   const raw = readFileSync(path, 'utf8')
   expect(raw).not.toContain('secret text body')
   expect(raw.trim().split('\n')).toHaveLength(2)
-  expect(statSync(path).mode & 0o777).toBe(0o600)
-  expect(statSync(join(root, 'boundary')).mode & 0o777).toBe(0o700)
+  if (process.platform !== 'win32') {
+    expect(statSync(path).mode & 0o777).toBe(0o600)
+    expect(statSync(join(root, 'boundary')).mode & 0o777).toBe(0o700)
+  }
   const newest = log.read()
   expect(newest.map(entry => entry.decision)).toEqual(['denied', 'sent'])
   expect(log.read({ sessionId: 's1' }).map(entry => entry.sessionId)).toEqual(['s1'])
@@ -70,5 +72,6 @@ test('renderDisclosures prints a compact table', () => {
 })
 
 test('default path lives under XERXES_HOME/boundary', () => {
-  expect(defaultDisclosureLogPath({ XERXES_HOME: '/tmp/xh' })).toBe('/tmp/xh/boundary/disclosures.jsonl')
+  const home = resolve('/tmp/xh')
+  expect(defaultDisclosureLogPath({ XERXES_HOME: home })).toBe(join(home, 'boundary', 'disclosures.jsonl'))
 })

@@ -53,9 +53,11 @@ test('a Claude Code Xerxes installed is updated at most daily; one from another 
 }))
 
 test("Claude Code installed by Xerxes (in Bun's global bin) is found", () => withTempDir(async root => {
-  const bin = join(root, '.bun', 'bin', 'claude')
-  await Bun.write(bin, '#!/bin/sh\n')
-  await Bun.$`chmod +x ${bin}`
-  expect(claudeExecutable({ HOME: root, PATH: '/nonexistent' })).toBe(bin)
-  expect(claudeExecutable({ HOME: root, PATH: '/nonexistent', BUN_INSTALL: join(root, 'elsewhere') })).toBeUndefined()
+  const windows = process.platform === 'win32'
+  const bin = join(root, '.bun', 'bin', windows ? 'claude.exe' : 'claude')
+  await Bun.write(bin, windows ? '@echo off\r\n' : '#!/bin/sh\n')
+  if (!windows) await Bun.$`chmod +x ${bin}`
+  const environment = windows ? { USERPROFILE: root, Path: 'C:\\nonexistent' } : { HOME: root, PATH: '/nonexistent' }
+  expect(claudeExecutable(environment)).toBe(bin)
+  expect(claudeExecutable({ ...environment, BUN_INSTALL: join(root, 'elsewhere') })).toBeUndefined()
 }))

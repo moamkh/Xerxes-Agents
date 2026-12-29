@@ -5,7 +5,8 @@ import { moveMenuFocus } from '../../client/menuNavigation.js'
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { store, isBlankTask, showsImmortalsForSession, type Snapshot } from './store.js'
 import { desktopCall } from './desktopRpc.js'
-import { localMachineLabel } from './runModeView.js'
+import { isWindowsPlatform } from './platform.js'
+import { isMacPlatform, localMachineLabel } from './runModeView.js'
 import { T3Icon, type T3IconName } from './T3Icons.js'
 import { activityFleetRows } from './AgentRoster.js'
 import { parseGoal } from './goalText.js'
@@ -22,11 +23,7 @@ interface GitRepoSummary { readonly branch: string | null; readonly added: numbe
 
 const folderBase = (cwd: string): string => cwd.replaceAll('\\', '/').split('/').filter(Boolean).at(-1) || 'workspace'
 
-function revealInFolderLabel(): string {
-  if (typeof navigator === 'undefined') return 'Reveal in Finder'
-  const ua = `${navigator.platform ?? ''} ${navigator.userAgent ?? ''}`
-  return /Win/i.test(ua) ? 'Show in Explorer' : /Mac/i.test(ua) ? 'Reveal in Finder' : 'Show in Files'
-}
+const revealInFolderLabel = (): string => isMacPlatform() ? 'Reveal in Finder' : isWindowsPlatform() ? 'Show in File Explorer' : 'Show in Files'
 
 function SubMenu({
   open, onToggle, onDismiss, icon, iconClass = 't3-drow__ico', label, menuLabel, children,

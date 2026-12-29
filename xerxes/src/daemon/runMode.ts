@@ -1,7 +1,9 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { atomicWriteTextSync } from '../core/atomicFs.js'
+import { protectNewWindowsPath } from '../security/windowsPrivate.js'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { AgentIntelligenceConfig } from '../agents/intelligence.js'
 import { ValidationError } from '../core/errors.js'
@@ -87,9 +89,7 @@ export function runtimeSettingsFile(path: string): RuntimeSettingsFile {
     write: runtime => {
       const next = { ...load(), runtime }
       mkdirSync(dirname(path), { recursive: true })
-      const tmp = `${path}.${process.pid}.tmp`
-      writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 })
-      renameSync(tmp, path)
+      atomicWriteTextSync(path, JSON.stringify(next, null, 2) + '\n', { mode: 0o600, beforeRename: protectNewWindowsPath })
     },
   }
 }

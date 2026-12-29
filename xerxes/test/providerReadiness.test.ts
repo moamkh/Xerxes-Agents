@@ -82,7 +82,7 @@ test('Codex discovers a CLI on the host PATH and reads auth.json without invokin
   try {
     const bin = join(dir, 'bin'), cliHome = join(dir, 'codex')
     await mkdir(bin); await mkdir(cliHome)
-    const executable = join(bin, 'codex')
+    const executable = join(bin, process.platform === 'win32' ? 'codex.exe' : 'codex')
     // Finding the executable must not run it (or any sign-in command).
     await Bun.write(executable, '#!/bin/sh\nexit 99\n'); await chmod(executable, 0o700)
     const environment = { HOME: dir, PATH: bin, CODEX_HOME: cliHome }

@@ -25,8 +25,8 @@ export async function mkdtempSafe(prefix: string): Promise<string> {
   const primary = process.env.TMPDIR?.trim() || tmpdir()
   try { return await mkdtemp(join(primary, prefix)) }
   catch (error) {
-    if ((error as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT' || process.platform === 'win32' || primary === '/tmp') throw error
+    if ((error as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT' || primary === '/tmp') throw error
     sanitizeTmpdirEnv()
-    return await mkdtemp(join('/tmp', prefix))
+    return await mkdtemp(join(process.platform === 'win32' ? tmpdir() : '/tmp', prefix))
   }
 }

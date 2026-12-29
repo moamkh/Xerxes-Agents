@@ -75,7 +75,7 @@ export async function browseSshFolders(target: string, path: string, options: { 
     const config = await writeSshConnectionConfig(dir)
     return await new Promise<RemoteFolders>((accept, reject) => {
       if (options.signal?.aborted) { reject(new Error('Folder browse cancelled')); return }
-      const child = (options.spawnProcess ?? spawn)('ssh', ['-F', config, ...SSH_FLAGS, '--', sshDestination(target), command], { stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = (options.spawnProcess ?? spawn)('ssh', ['-F', config, ...SSH_FLAGS, '--', sshDestination(target), command], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
       const output: Buffer[] = [], errors: Buffer[] = []
       let bytes = 0, settled = false
       const finish = (error?: Error, value?: RemoteFolders) => {

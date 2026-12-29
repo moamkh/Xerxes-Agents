@@ -344,7 +344,7 @@ export async function gitBranch(dir: string): Promise<string | null> { const par
       const ptr = (await readFile(dotGit, 'utf8')).trim();
       if (ptr.startsWith('gitdir:')) { const p = parseHead(await readFile(join(resolve(dir, ptr.slice(7).trim()), 'HEAD'), 'utf8')); if (p !== undefined) return p; } }
   } catch { /* fall through */ }
-  try { const proc = Bun.spawn(['git', '-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], { stdout: 'pipe', stderr: 'pipe', stdin: 'ignore' });
+  try { const proc = Bun.spawn(['git', '-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], { stdout: 'pipe', stderr: 'pipe', stdin: 'ignore', windowsHide: true });
     const timer = setTimeout(() => proc.kill(), 2000); timer.unref?.();
     try { const out = (await new Response(proc.stdout).text()).trim(); await proc.exited; return proc.exitCode === 0 && out && out !== 'HEAD' ? out : null; }
     finally { clearTimeout(timer); } } catch { return null; } }

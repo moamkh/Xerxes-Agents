@@ -164,8 +164,9 @@ describe('executeWorkspaceRun', () => {
     await mkdir(subDir, { recursive: true }); await mkdir(join(ws, '.git'), { recursive: true }); await writeFile(join(subDir, 'file.txt'), 'not a dir', 'utf8')
     await symlink(outside, join(ws, 'packages', 'link-out')); const canonicalSub = await realpath(subDir)
     expect(await resolveSafeWorkspaceCwd(ws, 'packages/core')).toBe(canonicalSub); expect(await resolveSafeWorkspaceCwd(ws, '.')).toBe(await realpath(ws))
-    const res = await executeWorkspaceRun(ws, { script: 'echo hello | tr a-z A-Z && pwd', cwd: 'packages/core', timeout_seconds: 300 })
-    expect(res.ok).toBe(true); expect(res.exit_code).toBe(0); expect(res.command).toBe('echo hello | tr a-z A-Z && pwd'); expect(res.args).toEqual([])
+    const script = process.platform === 'win32' ? 'echo HELLO | findstr HELLO && cd' : 'echo hello | tr a-z A-Z && pwd'
+    const res = await executeWorkspaceRun(ws, { script, cwd: 'packages/core', timeout_seconds: 300 })
+    expect(res.ok).toBe(true); expect(res.exit_code).toBe(0); expect(res.command).toBe(script); expect(res.args).toEqual([])
     expect(res.stdout).toContain('HELLO'); expect(res.stdout).toContain(canonicalSub); expect(res.untrusted).toBe(true)
 
     for (const badCwd of ['../outside', '/tmp', 'packages/link-out', '.git', '.ssh', 'packages/missing', 'packages/core/file.txt']) {

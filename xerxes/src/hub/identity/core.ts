@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { protectNewWindowsPath, windowsPrivate } from '../../security/windowsPrivate.js'
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { chmod, link, lstat, readFile, rm, writeFile } from 'node:fs/promises'
 
@@ -105,7 +106,9 @@ export async function loadOrCreateSecretFile(path: string, generate: () => strin
     try {
       const info = await lstat(path)
       if (!info.isFile()) throw new Error(`${path} must be a regular file`)
-      if ((info.mode & 0o077) !== 0) await chmod(path, 0o600)
+      if (process.platform === 'win32') {
+        if (!windowsPrivate(path)) throw new Error('The saved Hub secret must be private to the current Windows user.')
+      } else if ((info.mode & 0o077) !== 0) await chmod(path, 0o600)
       return await readFile(path, 'utf8')
     } catch (error) { if (isErrCode(error, 'ENOENT')) return undefined; throw error }
   }
@@ -113,7 +116,9 @@ export async function loadOrCreateSecretFile(path: string, generate: () => strin
   if (existing !== undefined) return existing
   const tmp = `${path}.${crypto.randomUUID()}.tmp`
   try {
-    await writeFile(tmp, generate(), { mode: 0o600, flag: 'wx' })
+    await writeFile(tmp, '', { mode: 0o600, flag: 'wx' })
+    protectNewWindowsPath(tmp)
+    await writeFile(tmp, generate(), { flag: 'r+' })
     try { await link(tmp, path) } catch (error) { if (!isErrCode(error, 'EEXIST')) throw error }
   } finally { await rm(tmp, { force: true }) }
   const created = await read()

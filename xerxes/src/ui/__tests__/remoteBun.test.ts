@@ -13,14 +13,32 @@ const BASE_TOOLS = ['sh', 'grep', 'cut', 'sed', 'mktemp', 'rm', 'mkdir', 'mv', '
 const RELEASES = 'https://github.com/oven-sh/bun/releases/latest/download'
 const DEFAULT_OVERRIDES = 'xerxes_has_avx2() { return 0; }\nxerxes_is_musl() { return 1; }\nxerxes_is_rosetta() { return 1; }'
 const BUN_SCRIPT = remoteBunInstallScript()
+const SH = process.platform === 'win32' ? join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'sh.exe') : '/bin/sh'
+const shellPath = (path: string): string => process.platform === 'win32'
+  ? path.replaceAll('\\', '/').replace(/^([A-Za-z]):\//, (_match, drive: string) => `/${drive.toLowerCase()}/`)
+  : path
+const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`
+const exposeTool = async (directory: string, name: string): Promise<void> => {
+  if (process.platform === 'win32' && name === 'shasum') name = 'sha256sum'
+  const source = process.platform === 'win32'
+    ? join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'usr', 'bin', name + '.exe')
+    : cachedWhich(name)
+  if (process.platform === 'win32' && !await Bun.file(source).exists()) return
+  if (!source) return
+  if (process.platform !== 'win32') { await symlink(source, join(directory, name)); return }
+  const path = join(directory, name)
+  await Bun.write(path, `#!/bin/sh\nexec ${shellQuote(shellPath(source))} "$@"\n`)
+  await chmod(path, 0o755)
+}
+const expectExecutable = async (path: string): Promise<void> => {
+  if (process.platform !== 'win32') { expect((await stat(path)).mode & 0o777).toBe(0o755); return }
+  expect(Bun.spawnSync([SH, '-c', 'test -x "$1"', 'fixture', shellPath(path)]).exitCode).toBe(0)
+}
 
 let sharedBaseBin: Promise<string> | undefined
 const getBaseBin = () => (sharedBaseBin ??= (async () => {
   const dir = await mkdtemp(join(tmpdir(), 'xerxes-remote-bun-base-'))
-  await Promise.all(BASE_TOOLS.map(async name => {
-    const path = cachedWhich(name)
-    if (path) await symlink(path, join(dir, name))
-  }))
+  await Promise.all(BASE_TOOLS.map(name => exposeTool(dir, name)))
   return dir
 })())
 afterAll(async () => { if (sharedBaseBin) await rm(await sharedBaseBin, { recursive: true, force: true }) })
@@ -48,10 +66,7 @@ async function withBunEnv(body: (env: BunEnv) => Promise<void>): Promise<void> {
     await chmod(file, 0o755)
   }
   const tools = async (names: readonly string[]) => {
-    await Promise.all(names.map(async name => {
-      const path = cachedWhich(name)
-      if (path) await symlink(path, join(bin, name))
-    }))
+    await Promise.all(names.map(name => exposeTool(bin, name)))
   }
   const downloader = (name: 'curl' | 'wget') => executable(name, `out=''; url=''
 while [ $# -gt 0 ]; do case "$1" in -o|-O) out=$2; shift 2 ;; https://*) url=$1; shift ;; *) shift ;; esac; done
@@ -67,8 +82,8 @@ cp "$FIXTURES/$(basename "$url")" "$out"
     await Bun.write(join(fixtures, 'SHASUMS256.txt'), `${'0'.repeat(64)}  bun-other.zip\n${digest}  ${asset}.zip\n`)
   }
   const install = async (overrides = DEFAULT_OVERRIDES) => {
-    const child = Bun.spawn([join(baseBin, 'sh'), '-c', `${BUN_SCRIPT}\n${overrides}\nxerxes_install_bun`], {
-      env: { HOME: home, PATH: `${bin}:${baseBin}`, TMPDIR: root, FIXTURES: fixtures }, stdout: 'pipe', stderr: 'pipe',
+    const child = Bun.spawn([process.platform === 'win32' ? SH : join(baseBin, 'sh'), '-c', `${process.platform === 'win32' ? 'export PATH=$XR_TEST_PATH\n' : ''}${BUN_SCRIPT}\n${overrides}\nxerxes_install_bun`], {
+      env: { ...process.env, HOME: shellPath(home), PATH: `${shellPath(bin)}:${shellPath(baseBin)}`, XR_TEST_PATH: `${shellPath(bin)}:${shellPath(baseBin)}`, TMPDIR: shellPath(root), FIXTURES: shellPath(fixtures) }, stdout: 'pipe', stderr: 'pipe',
     })
     const [code, output] = await Promise.all([child.exited, new Response(child.stdout).text()])
     return { code, output: output.trim() }
@@ -88,7 +103,7 @@ describe('remoteBunInstallScript', () => {
     expect(await env.install()).toEqual({ code: 0, output: '' })
     const installed = join(env.home, '.bun/bin/bun')
     expect(await Bun.file(installed).text()).toBe('#!/bin/sh\necho 1.3.99\n')
-    expect((await stat(installed)).mode & 0o777).toBe(0o755)
+    await expectExecutable(installed)
     expect(await env.calls()).toEqual([`wget ${RELEASES}/bun-linux-x64.zip`, `wget ${RELEASES}/SHASUMS256.txt`])
     expect(await Bun.file(join(env.home, '.bun/bin/bun.partial')).exists()).toBe(false)
   }))
@@ -116,9 +131,9 @@ describe('remoteBunInstallScript', () => {
   it.concurrent('unpacks with bsdtar when unzip is missing', () => withBunEnv(async env => {
     const installBsdtar = async () => {
       if (cachedWhich('bsdtar')) return env.tools(['bsdtar'])
-      const unzip = cachedWhich('unzip')
+      const unzip = process.platform === 'win32' ? '/usr/bin/unzip' : cachedWhich('unzip')
       if (!unzip) throw new Error('this test needs bsdtar or unzip on the host')
-      await env.executable('bsdtar', `archive=''; dir=''\nwhile [ $# -gt 0 ]; do case "$1" in -xf) archive=$2; shift 2 ;; -C) dir=$2; shift 2 ;; *) shift ;; esac; done\nexec '${unzip}' -oq "$archive" -d "$dir"\n`)
+      await env.executable('bsdtar', `archive=''; dir=''\nwhile [ $# -gt 0 ]; do case "$1" in -xf) archive=$2; shift 2 ;; -C) dir=$2; shift 2 ;; *) shift ;; esac; done\nexec ${shellQuote(shellPath(unzip))} -oq "$archive" -d "$dir"\n`)
     }
     await Promise.all([installBsdtar(), env.tools(['shasum']), env.downloader('wget'), env.release('bun-linux-x64')])
     expect((await env.install()).code).toBe(0)

@@ -38,7 +38,24 @@ export async function prepareRemoteTask(
     providerRelay: (id, frame, abort) => routes.has(id) ? requestLocalProviderBroker(routes.get(id)!.path, frame, abort) : Promise.resolve({ error: 'grant_unavailable' }),
   })
   const close = (): Promise<void> => (closing ??= Promise.resolve().then(async () => {
-    lifetime.abort(); gateway.close(); await Promise.all(brokers.map(b => b.close())); routes.clear()
+    lifetime.abort()
+    // A named pipe can stay half-open while Bun flushes an outstanding write.
+    // Revoke the local grants first and release the binding on its owning connection.
+    const release = process.platform === 'win32' && routes.size > 0
+    routes.clear()
+    const revoke = Promise.all(brokers.map(b => b.close()))
+    if (release) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([
+          gateway.request('provider.remote.release', {}),
+          new Promise<void>(resolve => { timer = setTimeout(resolve, 2_000); timer.unref?.() }),
+        ])
+      } catch { /* A disconnected gateway revokes the same bindings on close. */ }
+      finally { clearTimeout(timer) }
+    }
+    gateway.close()
+    await revoke
   }))
   const abort = () => { void close().catch(() => {}) }
   signal.addEventListener('abort', abort, { once: true })

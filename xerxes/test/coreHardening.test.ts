@@ -3,7 +3,7 @@
 
 import { expect, test } from 'bun:test'
 import { readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { LLMConfig, SecurityConfig, XerxesConfig } from '../src/core/config.js'
 import { ClientError, ConfigurationError, FunctionExecutionError, XerxesError } from '../src/core/errors.js'
@@ -56,12 +56,13 @@ test('LLMConfig treats blank environment API keys as absent', () => {
 })
 
 test('home subdir helpers reject traversal and absolute segments', () => {
-  const env = { XERXES_HOME: '/tmp/xerxes-core-traversal' }
-  expect(xerxesSubdirFor(env, 'daemon', 'logs')).toBe('/tmp/xerxes-core-traversal/daemon/logs')
-  expect(xerxesSubdirFor(env, 'a/b')).toBe('/tmp/xerxes-core-traversal/a/b')
+  const home = resolve('/tmp/xerxes-core-traversal'), agentsHome = resolve('/tmp/xerxes-core-home')
+  const env = { XERXES_HOME: home }
+  expect(xerxesSubdirFor(env, 'daemon', 'logs')).toBe(join(home, 'daemon', 'logs'))
+  expect(xerxesSubdirFor(env, 'a/b')).toBe(join(home, 'a', 'b'))
   for (const segs of [['..'], ['a', '..'], ['a/../../b'], ['/etc/passwd']]) expect(() => xerxesSubdirFor(env, ...segs)).toThrow(/unsafe path segment/)
-  expect(agentsSubdirFor('/tmp/xerxes-core-home', 'skills')).toBe('/tmp/xerxes-core-home/.agents/skills')
-  for (const seg of ['..', '/absolute']) expect(() => agentsSubdirFor('/tmp/xerxes-core-home', seg)).toThrow(/unsafe path segment/)
+  expect(agentsSubdirFor(agentsHome, 'skills')).toBe(join(agentsHome, '.agents', 'skills'))
+  for (const seg of ['..', '/absolute']) expect(() => agentsSubdirFor(agentsHome, seg)).toThrow(/unsafe path segment/)
 })
 
 test('readConfigFile wraps read failures and parse failures with the original cause', () => withTempDir(async root => {

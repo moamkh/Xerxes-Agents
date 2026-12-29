@@ -23,7 +23,9 @@ class ServerStartingClient implements LlmClient {
     const result = request.messages.findLast(message => message.role === 'tool')
     if (result === undefined) {
       yield { toolCalls: [{ id: crypto.randomUUID(), type: 'function', function: {
-        name: 'exec_command', arguments: { cmd: 'sleep', args: ['30'], run_in_background: true },
+        name: 'exec_command', arguments: process.platform === 'win32'
+          ? { cmd: 'bun.exe', args: ['-e', 'await Bun.sleep(30000)'], run_in_background: true }
+          : { cmd: 'sleep', args: ['30'], run_in_background: true },
       } }] }
       return
     }

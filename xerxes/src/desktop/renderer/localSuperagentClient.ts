@@ -9,6 +9,7 @@ import { parseSuperagentControl, type SuperagentControlClient, type SuperagentCo
 import { upsertById } from '../../client/superagentCore.js'
 import { compactObj, isPlainObject, mapFiltered, num as numOpt, trimStr } from '../../client/wireSchema.js'
 import { EMPTY_SUPERAGENT_TODOS, type SuperagentTodoList } from './SuperagentTodos.js'
+import { localMachineLabel } from './runModeView.js'
 import { todoItemsOf } from './todoState.js'
 
 export interface LocalDaemonBridge {
@@ -253,6 +254,7 @@ function changedSince<T>(previous: readonly T[], current: readonly T[]): readonl
 }
 
 export function createLocalSuperagentSession(bridge: LocalDaemonBridge): LocalSuperagentSession {
+  const localLabel = localMachineLabel(true)
   let disposed = false
   const voiceListeners = new Set<(event: VoiceEvent) => void>()
   const listeners = new Set<() => void>(), controlListeners = new Set<() => void>()
@@ -262,13 +264,13 @@ export function createLocalSuperagentSession(bridge: LocalDaemonBridge): LocalSu
   let snapshot: LocalSuperagentSnapshot = {
     hub: {
       ...initialHubState(), connection: { state: 'live' }, selfUserId: 'local-owner',
-      machines: { phase: 'ready', list: [localMachine('This Mac')] },
+      machines: { phase: 'ready', list: [localMachine(localLabel)] },
       supervisor: { phase: 'loading', busy: false, messages: [], confirmations: [] },
       supervisorConfig: { ...initialSupervisorConfig(), phase: 'loading', canEdit: true },
       autopilot: { phase: 'ready', canEdit: true, rows: [], unsupported: false },
       watch: { phase: 'ready', canEdit: true, rows: [], unsupported: true },
     },
-    hostname: 'This Mac', panelErrors: {}, dots: [], dotsLoading: false, activeDotId: null, activeDot: null,
+    hostname: localLabel, panelErrors: {}, dots: [], dotsLoading: false, activeDotId: null, activeDot: null,
     inbox: [], inboxLoading: false, inboxUnread: 0, watches: [], watchesLoading: false,
     memory: [], schedules: [], jobs: [], jobsLoading: false,
     todos: EMPTY_SUPERAGENT_TODOS,
@@ -393,7 +395,8 @@ export function createLocalSuperagentSession(bridge: LocalDaemonBridge): LocalSu
         patchSup(s => ({ ...s, phase: 'error', error: isPlainObject(raw) && typeof raw.error === 'string' ? raw.error : 'Local Superagent is unavailable.' }))
         return
       }
-      const hostname = trimStr(raw.hostname) ?? 'This Mac'
+      const reportedHostname = trimStr(raw.hostname)
+      const hostname = reportedHostname === 'This Mac' ? localLabel : reportedHostname ?? localLabel
       const live = snapshot.hub.supervisor
       let messages: readonly SupervisorMessage[] = mapFiltered(raw.messages, localMessage)
       let confirmations: readonly SupervisorConfirmation[] = mapFiltered(raw.confirmations, parseConfirmation)

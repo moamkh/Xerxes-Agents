@@ -18,6 +18,7 @@ import {
 import { store, type Snapshot } from './store.js'
 import type { ModelChoice } from './types.js'
 import { QuestionProgress, SideQuestionActivity } from './SideQuestionActivity.js'
+import { shortcutKeys } from './platform.js'
 
 export {
   applyBtwEventPayload, formatSideQuestionToolLabel, parseSideQuestionSlashCommand,
@@ -61,8 +62,7 @@ export interface SideQuestionViewProps {
   readonly onCopyAll: () => void
 }
 
-const sideQuestionShortcutLabel = (): string =>
-  typeof navigator === 'undefined' ? '⌘;' : /Mac|iPhone|iPad|iPod/i.test(`${navigator.platform ?? ''} ${navigator.userAgent ?? ''}`) ? '⌘;' : 'Ctrl+;'
+const sideQuestionShortcutLabel = (): string => shortcutKeys('⌘;')
 
 export function buildSideQuestionModelChoices(models: readonly ModelChoice[] | undefined, selectedModel: string): readonly SideQuestionModelOption[] {
   const seen = new Set<string>(), rows: SideQuestionModelOption[] = []
@@ -203,7 +203,7 @@ export function SideQuestionModelPicker({
           </div>
           <div className="btw-model-pop__custom">
             <input type="text" className="btw-model-pop__custom-input" aria-label="Custom side question model ID" placeholder="Custom model ID…" spellCheck={false} value={customDraft} onChange={e => setCustomDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); applyCustom() } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }} />
-            <button type="button" className="btw-model-pop__custom-submit" aria-label="Apply custom side question model" title="Use custom model ID (↵)" disabled={!customDraft.trim()} onClick={applyCustom}><Icon name="enter" size={12} /></button>
+            <button type="button" className="btw-model-pop__custom-submit" aria-label="Apply custom side question model" title={`Use custom model ID (${shortcutKeys('↵')})`} disabled={!customDraft.trim()} onClick={applyCustom}><Icon name="enter" size={12} /></button>
           </div>
         </div>
       </PickerLayer>
@@ -314,7 +314,7 @@ export function SideQuestionView({
           <div className="side-question__toolbar">
             <SideQuestionModelPicker models={models} modelsLoading={modelsLoading} modelsError={modelsError} sessionModel={sessionModel} selectedModel={selectedModel} online={online} defaultOpen={defaultModelPickerOpen} onSelectModel={onSelectModel} onRequestModels={onRequestModels} />
             {streaming && draft.trim() && <span role="status" className="question-held">Send after reply</span>}
-            <button type="submit" className="side-question__send" aria-label="Send side question" title={streaming ? 'Wait for the reply before sending' : 'Send side question (⏎)'} disabled={!online || streaming || !draft.trim()}><Icon name="arrowUp" size={14} /></button>
+            <button type="submit" className="side-question__send" aria-label="Send side question" title={streaming ? 'Wait for the reply before sending' : `Send side question (${shortcutKeys('⏎')})`} disabled={!online || streaming || !draft.trim()}><Icon name="arrowUp" size={14} /></button>
           </div>
         </div>
         <div className="question-footer">

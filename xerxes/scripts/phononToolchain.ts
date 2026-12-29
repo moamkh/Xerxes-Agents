@@ -59,14 +59,15 @@ export function cargoCandidates(env: Env, home: string | undefined): CargoCandid
   return list
 }
 
-/** A trusted executable is a regular, executable file (after symlinks) owned
- * by this user or root, writable by nobody else, in a directory nobody else
- * can write to. Returns the reason it is refused, or undefined. */
+/** A trusted executable is a regular file (after symlinks). POSIX hosts also
+ * require an executable file owned by this user or root, writable by nobody
+ * else, in a directory nobody else can write to. */
 export async function untrustedReason(path: string, uid = process.getuid?.() ?? -1): Promise<string | undefined> {
   let resolved: string
   try { resolved = await realpath(path) } catch { return 'not found' }
   const info = await stat(resolved)
   if (!info.isFile()) return 'not a regular file'
+  if (process.platform === 'win32') return undefined
   if ((info.mode & 0o111) === 0) return 'not executable'
   for (const [label, target] of [['file', info], ['directory', await stat(dirname(resolved))]] as const) {
     if (uid >= 0 && target.uid !== uid && target.uid !== 0) return `${label} ${resolved} is owned by another user`
@@ -120,10 +121,11 @@ export function missingCargoMessage(lookup: Extract<CargoLookup, { ok: false }>)
   ].join('\n')
 }
 
-/** Check the compiled helper: a non-trivial executable Mach-O for this CPU
- * (or a universal binary containing it). Returns problems, empty when valid. */
+/** Check the compiled helper: a non-trivial Mach-O for this CPU (or a
+ * universal binary containing it), plus its executable mode on POSIX hosts. */
 export async function validatePhononHelper(path: string, arch: string = process.arch, platform: string = process.platform): Promise<string[]> {
-  return machOExecutableProblems(path, 'Phonon helper', { arch, platform, minBytes: MIN_HELPER_BYTES })
+  const problems = await machOExecutableProblems(path, 'Phonon helper', { arch, platform, minBytes: MIN_HELPER_BYTES })
+  return process.platform === 'win32' ? problems.filter(problem => problem !== `Phonon helper at ${path} is not executable.`) : problems
 }
 
 /** The notice that must travel with the helper and model downloads. */

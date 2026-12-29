@@ -15,9 +15,24 @@ import { executeCommand, registerProcessTools } from '../src/tools/processTools.
 import { toolCall } from './support/mockProvider.js'
 import { waitUntil, withTempWorkspace } from './support/tempWorkspace.js'
 
-const concurrentPosixTest = process.platform === 'win32' ? test.skip : test.concurrent
+// Serialise timing-sensitive native process tests on Windows. Concurrent process
+// creation blocks Bun's event loop long enough to consume the tested timeouts.
+const processTreeTest = process.platform === 'win32' ? test : test.concurrent
 
-async function writeTreeScript(root: string, logPath: string): Promise<string> {
+async function writeTreeCommand(root: string, logPath: string, launchDelayMs = 0): Promise<{ cmd: string; args: string[] }> {
+  if (process.platform === 'win32') {
+    const scriptPath = join(root, 'tree.ts')
+    const grandchild = `import { appendFileSync } from 'node:fs'; const log = ${JSON.stringify(logPath)}; appendFileSync(log, 'tick\\n'); setInterval(() => appendFileSync(log, 'tick\\n'), 30); setTimeout(() => process.exit(), 12000)`
+    await Bun.write(
+      scriptPath,
+      `await Bun.sleep(${launchDelayMs});\n`
+        + `const child = Bun.spawn([process.execPath, '-e', ${JSON.stringify(grandchild)}], { windowsHide: true, stdin: 'ignore', stdout: 'inherit', stderr: 'inherit' });\n`
+        + `while (Bun.file(${JSON.stringify(logPath)}).size === 0 && child.exitCode === null) await Bun.sleep(10);\n`
+        + 'console.log(`ready:${child.pid}`);\n'
+        + 'await Bun.sleep(30000);\n',
+    )
+    return { cmd: process.execPath, args: [scriptPath] }
+  }
   const scriptPath = join(root, 'tree.sh')
   await Bun.write(
     scriptPath,
@@ -26,22 +41,27 @@ async function writeTreeScript(root: string, logPath: string): Promise<string> {
       + 'exec sleep 30\n',
   )
   await chmod(scriptPath, 0o755)
-  return scriptPath
+  return { cmd: '/bin/sh', args: [scriptPath] }
 }
 
-async function logIsStill(logPath: string, windowMs: number): Promise<boolean> {
+async function logIsStill(logPath: string, windowMs: number, mayStopBeforeFirstTick = false): Promise<boolean> {
   const file = Bun.file(logPath)
   const before = (await file.exists()) ? (await file.text()).length : -1
   await Bun.sleep(windowMs)
   const after = (await file.exists()) ? (await file.text()).length : -1
+  if (process.platform === 'win32' && !mayStopBeforeFirstTick) expect(before).toBeGreaterThan(0)
   return after === before
 }
 
-test.concurrent('a command that backgrounds a child still returns, instead of waiting for a pipe nobody will close', async () => {
+processTreeTest('a command that backgrounds a child still returns, instead of waiting for a pipe nobody will close', async () => {
   await withTempWorkspace(async ({ paths }) => {
     const started = Date.now()
     const result = await executeCommand(
-      { cmd: '/bin/sh', args: ['-c', 'sleep 30 & echo started'], timeout_ms: 2_000 },
+      {
+        cmd: process.execPath,
+        args: ['-e', 'const child = Bun.spawn([process.execPath, "-e", "await Bun.sleep(30000)"], { windowsHide: true, stdin: "ignore", stdout: "inherit", stderr: "inherit" }); child.unref(); console.log("started")'],
+        timeout_ms: 2_000,
+      },
       paths,
     )
     expect(Date.now() - started).toBeLessThan(2_000)
@@ -52,7 +72,7 @@ test.concurrent('a command that backgrounds a child still returns, instead of wa
 
 test.concurrent('a foreground command that overflows its cap keeps the true start and end and counts the gap', async () => {
   await withTempWorkspace(async ({ paths }) => {
-    const overflowing = await executeCommand({ cmd: 'seq', args: ['1', '200000'], max_output_chars: 1_000 }, paths)
+    const overflowing = await executeCommand({ cmd: process.execPath, args: ['-e', 'for (let i = 1; i <= 200000; i++) console.log(i)'], max_output_chars: 1_000 }, paths)
     const stdout = 'stdout' in overflowing ? overflowing.stdout : ''
     expect(stdout.startsWith('1\n2\n3\n')).toBe(true)
     expect(stdout.endsWith('199999\n200000\n')).toBe(true)
@@ -62,12 +82,12 @@ test.concurrent('a foreground command that overflows its cap keeps the true star
     expect(stdout.length - (omitted?.[0].length ?? 0) - 2 + Number(omitted?.[1])).toBe(total)
     expect(overflowing).toMatchObject({ truncated: true })
 
-    const moderate = await executeCommand({ cmd: 'seq', args: ['1', '1000'], max_output_chars: 1_000 }, paths)
+    const moderate = await executeCommand({ cmd: process.execPath, args: ['-e', 'for (let i = 1; i <= 1000; i++) console.log(i)'], max_output_chars: 1_000 }, paths)
     const moderateOut = 'stdout' in moderate ? moderate.stdout : ''
     expect(moderateOut.startsWith('1\n2\n')).toBe(true)
     expect(moderateOut.endsWith('999\n1000\n')).toBe(true)
 
-    const fits = await executeCommand({ cmd: 'seq', args: ['1', '3'], max_output_chars: 1_000 }, paths)
+    const fits = await executeCommand({ cmd: process.execPath, args: ['-e', 'for (let i = 1; i <= 3; i++) console.log(i)'], max_output_chars: 1_000 }, paths)
     expect(fits).toMatchObject({ stdout: '1\n2\n3\n', truncated: false })
   }, 'xerxes-bg-')
 })
@@ -75,19 +95,19 @@ test.concurrent('a foreground command that overflows its cap keeps the true star
 test.concurrent('a slow foreground command is still bounded by its own timeout', async () => {
   await withTempWorkspace(async ({ paths }) => {
     const started = Date.now()
-    const result = await executeCommand({ cmd: 'sleep', args: ['30'], timeout_ms: 150 }, paths)
+    const result = await executeCommand({ cmd: process.execPath, args: ['-e', 'await Bun.sleep(30000)'], timeout_ms: 150 }, paths)
     expect(Date.now() - started).toBeLessThan(5_000)
     expect(result).toMatchObject({ timedOut: true })
   }, 'xerxes-bg-')
 })
 
-test.concurrent('run_in_background returns a handle at once rather than waiting out the command', async () => {
+processTreeTest('run_in_background returns a handle at once rather than waiting out the command', async () => {
   await withTempWorkspace(async ({ paths }) => {
     const background = new BackgroundCommandManager()
     try {
       const started = Date.now()
       const handle = await executeCommand(
-        { cmd: '/bin/sh', args: ['-c', 'echo first; sleep 5; echo never-waited-for'], run_in_background: true },
+        { cmd: process.execPath, args: ['-e', 'console.log("first"); await Bun.sleep(5000); console.log("never-waited-for")'], run_in_background: true },
         paths,
         undefined,
         background,
@@ -126,7 +146,7 @@ test.concurrent('a foreground command that hits its timeout is adopted into the 
     try {
       const started = Date.now()
       const result = await executeCommand(
-        { cmd: '/bin/sh', args: ['-c', 'echo before-ceiling; sleep 30'], timeout_ms: 150 },
+        { cmd: process.execPath, args: ['-e', 'console.log("before-ceiling"); await Bun.sleep(30000)'], timeout_ms: 150 },
         paths,
         undefined,
         background,
@@ -138,8 +158,14 @@ test.concurrent('a foreground command that hits its timeout is adopted into the 
       const procId = 'procId' in result ? result.procId : ''
       expect(procId).not.toBe('')
 
-      const check = await background.checkForOwner('owner-session', procId, 1_000, 0)
-      expect(check.stdout).toContain('before-ceiling')
+      let check = await background.checkForOwner('owner-session', procId, 1_000, 0)
+      let beforeCeiling = check.stdout
+      await waitUntil(async () => {
+        if (beforeCeiling.includes('before-ceiling')) return true
+        check = await background.checkForOwner('owner-session', procId, 1_000, 0)
+        beforeCeiling += check.stdout
+        return beforeCeiling.includes('before-ceiling')
+      }, 2_000, 10, 'before-ceiling output')
       expect(check.running).toBe(true)
 
       const killed = await background.killForOwner('owner-session', procId, 'SIGKILL')
@@ -159,7 +185,7 @@ test.concurrent('timeout adoption hands the foreground terminal over instead of 
     const background = new BackgroundCommandManager(undefined, terminals)
     try {
       const result = await executeCommand(
-        { cmd: '/bin/sh', args: ['-c', 'echo before-ceiling; sleep 0.3; echo after-the-handoff-output; sleep 30'], timeout_ms: 120, max_output_chars: 1 },
+        { cmd: process.execPath, args: ['-e', 'console.log("before-ceiling"); await Bun.sleep(300); console.log("after-the-handoff-output"); await Bun.sleep(30000)'], timeout_ms: 120, max_output_chars: 1 },
         paths,
         undefined,
         background,
@@ -168,7 +194,7 @@ test.concurrent('timeout adoption hands the foreground terminal over instead of 
       )
       expect(result).toMatchObject({ backgrounded: true, running: true })
       const procId = 'procId' in result ? result.procId : ''
-      await Bun.sleep(40)
+      await waitUntil(() => terminals.inspect('owner-session', procId)?.output.includes('before-ceiling') ?? false, 2_000, 10, 'mirrored before-ceiling output')
 
       expect(notified).toEqual([])
       expect(history.list('owner-session').filter(run => run.state !== 'running')).toEqual([])
@@ -195,7 +221,7 @@ test.concurrent('timeout adoption hands the foreground terminal over instead of 
 
 test.concurrent('without a background host the timeout still kills, exactly as before', async () => {
   await withTempWorkspace(async ({ paths }) => {
-    const result = await executeCommand({ cmd: 'sleep', args: ['30'], timeout_ms: 150 }, paths)
+    const result = await executeCommand({ cmd: process.execPath, args: ['-e', 'await Bun.sleep(30000)'], timeout_ms: 150 }, paths)
     expect(result).toMatchObject({ timedOut: true })
     expect('backgrounded' in result).toBe(false)
   }, 'xerxes-bg-')
@@ -206,7 +232,7 @@ test.concurrent('a background command that finishes reports its exit code and fi
     const background = new BackgroundCommandManager()
     try {
       const handle = await executeCommand(
-        { cmd: '/bin/sh', args: ['-c', 'echo done; exit 3'], run_in_background: true },
+        { cmd: process.execPath, args: ['-e', 'console.log("done"); process.exitCode = 3'], run_in_background: true },
         paths,
         undefined,
         background,
@@ -233,7 +259,7 @@ test.concurrent('killing reports honestly when the process had already exited', 
     const background = new BackgroundCommandManager()
     try {
       const handle = await executeCommand(
-        { cmd: '/bin/sh', args: ['-c', 'exit 0'], run_in_background: true },
+        { cmd: process.execPath, args: ['-e', ''], run_in_background: true },
         paths,
         undefined,
         background,
@@ -249,7 +275,7 @@ test.concurrent('killing reports honestly when the process had already exited', 
 
 test.concurrent('run_in_background is refused when the host did not enable it', async () => {
   await withTempWorkspace(async ({ paths }) => {
-    await expect(executeCommand({ cmd: 'echo', args: ['hi'], run_in_background: true }, paths))
+    await expect(executeCommand({ cmd: process.execPath, args: ['-e', 'console.log("hi")'], run_in_background: true }, paths))
       .rejects.toThrow(/not enabled by this host/)
   }, 'xerxes-bg-')
 })
@@ -264,8 +290,8 @@ test.concurrent('process tools isolate background commands by trusted session co
 
     try {
       const started = JSON.parse(await registry.execute(toolCall('exec_command', {
-        cmd: '/bin/sh',
-        args: ['-c', 'echo OWNER_A_SECRET; sleep 30'],
+        cmd: process.execPath,
+        args: ['-e', 'console.log("OWNER_A_SECRET"); await Bun.sleep(30000)'],
         run_in_background: true,
       }), ownerA)) as { procId: string }
 
@@ -314,8 +340,8 @@ test.concurrent('background process tools fail closed without trusted session co
 
     try {
       await expect(registry.execute(toolCall('exec_command', {
-        cmd: 'sleep',
-        args: ['30'],
+        cmd: process.execPath,
+        args: ['-e', 'await Bun.sleep(30000)'],
         run_in_background: true,
       }), missingContext)).rejects.toThrow(/sessionId/)
       await expect(registry.execute(toolCall('list_commands', {}), missingContext)).rejects.toThrow(/sessionId/)
@@ -334,8 +360,8 @@ test.concurrent('owner disposal leaves other owners running', async () => {
   await withTempWorkspace(async ({ dir }) => {
     const background = new BackgroundCommandManager()
     try {
-      const a = background.startForOwner('owner-a', { command: 'sleep', args: ['30'], cwd: dir })
-      const b = background.startForOwner('owner-b', { command: 'sleep', args: ['30'], cwd: dir })
+      const a = background.startForOwner('owner-a', { command: process.execPath, args: ['-e', 'await Bun.sleep(30000)'], cwd: dir })
+      const b = background.startForOwner('owner-b', { command: process.execPath, args: ['-e', 'await Bun.sleep(30000)'], cwd: dir })
 
       await background.disposeOwner('owner-b')
       expect(background.listForOwner('owner-b')).toEqual([])
@@ -366,34 +392,34 @@ test.concurrent('a capped read keeps the remainder for the next poll instead of 
   expect(buffer.take(100)).toEqual({ text: 'efghij', truncated: false })
 })
 
-concurrentPosixTest('a timed out command takes its whole process group down', async () => {
+processTreeTest('a timed out command takes its whole process group down', async () => {
   await withTempWorkspace(async ({ dir, paths }) => {
     const logPath = join(dir, 'ticks.log')
-    const script = await writeTreeScript(dir, logPath)
+    const tree = await writeTreeCommand(dir, logPath)
 
     const started = Date.now()
-    const result = await executeCommand({ cmd: '/bin/sh', args: [script], timeout_ms: 150 }, paths)
+    const result = await executeCommand({ ...tree, timeout_ms: process.platform === 'win32' ? 2_500 : 150 }, paths)
     expect(result).toMatchObject({ timedOut: true })
     expect(Date.now() - started).toBeLessThan(15_000)
 
     await Bun.sleep(80)
     expect(await logIsStill(logPath, 200)).toBe(true)
   }, 'xerxes-bg-')
-})
+}, 15_000)
 
-concurrentPosixTest('a caller cancel takes the whole process group down', async () => {
+processTreeTest('a caller cancel takes the whole process group down', async () => {
   await withTempWorkspace(async ({ dir, paths }) => {
     const logPath = join(dir, 'ticks.log')
-    const script = await writeTreeScript(dir, logPath)
+    const tree = await writeTreeCommand(dir, logPath)
     const controller = new AbortController()
-    setTimeout(() => controller.abort(new Error('cancelled by test')), 150)
+    const cancel = () => controller.abort(new Error('cancelled by test'))
+    const pending = executeCommand({ ...tree, timeout_ms: 30_000 }, paths, controller.signal).catch((error: unknown) => error)
+    if (process.platform === 'win32') {
+      try { await waitUntil(() => Bun.file(logPath).size > 0, 5_000, 20, 'helper ticks') }
+      finally { cancel(); await pending }
+    } else setTimeout(cancel, 150)
 
-    let observedError: unknown
-    try {
-      await executeCommand({ cmd: '/bin/sh', args: [script], timeout_ms: 30_000 }, paths, controller.signal)
-    } catch (error) {
-      observedError = error
-    }
+    const observedError = await pending
     expect(observedError).toBeInstanceOf(DOMException)
     expect((observedError as Error).name).toBe('AbortError')
     expect((observedError as Error).message).toContain('Command interrupted before completion')
@@ -401,7 +427,7 @@ concurrentPosixTest('a caller cancel takes the whole process group down', async 
     await Bun.sleep(80)
     expect(await logIsStill(logPath, 200)).toBe(true)
   }, 'xerxes-bg-')
-})
+}, 15_000)
 
 test.concurrent('interrupted exec retains partial output through the tool registry without claiming invalid arguments', async () => {
   await withTempWorkspace(async ({ paths }) => {
@@ -431,14 +457,14 @@ test.concurrent('interrupted exec retains partial output through the tool regist
   }, 'xerxes-bg-')
 })
 
-concurrentPosixTest('kill_command stops background commands including their grandchildren', async () => {
+processTreeTest('kill_command stops background commands including their grandchildren', async () => {
   await withTempWorkspace(async ({ dir }) => {
     const logPath = join(dir, 'ticks.log')
-    const script = await writeTreeScript(dir, logPath)
+    const tree = await writeTreeCommand(dir, logPath)
     const background = new BackgroundCommandManager()
     try {
-      const handle = background.startForOwner('owner-kill', { command: '/bin/sh', args: [script], cwd: dir })
-      await waitUntil(async () => (await Bun.file(logPath).exists()) && (await Bun.file(logPath).text()).length > 0, 2_000, 15, 'ticks.log')
+      const handle = background.startForOwner('owner-kill', { command: tree.cmd, args: tree.args, cwd: dir })
+      await waitUntil(async () => (await Bun.file(logPath).exists()) && (await Bun.file(logPath).text()).length > 0, process.platform === 'win32' ? 5_000 : 2_000, 15, 'ticks.log')
       const killed = await background.killForOwner('owner-kill', handle.procId, 'SIGTERM')
       expect(killed.signalled).toBeTrue()
 
@@ -448,9 +474,9 @@ concurrentPosixTest('kill_command stops background commands including their gran
       await background.disposeAll()
     }
   }, 'xerxes-bg-')
-})
+}, 15_000)
 
-concurrentPosixTest('a command that forks a helper while dying leaves no survivors', async () => {
+processTreeTest(process.platform === 'win32' ? 'a delayed Windows helper is reaped on timeout' : 'a command that forks a helper while dying leaves no survivors', async () => {
   await withTempWorkspace(async ({ dir, paths }) => {
     const logPath = join(dir, 'ticks.log')
     const scriptPath = join(dir, 'late-fork.sh')
@@ -462,16 +488,19 @@ concurrentPosixTest('a command that forks a helper while dying leaves no survivo
         + 'while :; do :; done\n',
     )
     await chmod(scriptPath, 0o755)
+    const command = process.platform === 'win32'
+      ? await writeTreeCommand(dir, logPath, 300)
+      : { cmd: '/bin/sh', args: [scriptPath] }
 
-    const result = await executeCommand({ cmd: '/bin/sh', args: [scriptPath], timeout_ms: 150 }, paths)
+    const result = await executeCommand({ ...command, timeout_ms: process.platform === 'win32' ? 3_000 : 150 }, paths)
     expect(result).toMatchObject({ timedOut: true })
 
     await Bun.sleep(100)
     expect(await logIsStill(logPath, 200)).toBe(true)
   }, 'xerxes-bg-')
-})
+}, 15_000)
 
-test.concurrent('startForOwner kills the child when the terminal mirror cannot be opened', async () => {
+processTreeTest('startForOwner kills the child when the terminal mirror cannot be opened', async () => {
   const failingTerminals = {
     open: () => {
       throw new Error('mirror boom')
@@ -479,18 +508,19 @@ test.concurrent('startForOwner kills the child when the terminal mirror cannot b
   } as unknown as TerminalRegistry
   await withTempWorkspace(async ({ dir }) => {
     const logPath = join(dir, 'ticks.log')
-    const script = await writeTreeScript(dir, logPath)
+    const tree = await writeTreeCommand(dir, logPath)
     const background = new BackgroundCommandManager(new ProcessRegistry(), failingTerminals)
 
     await expect(() =>
-      background.startForOwner('owner-leak', { command: '/bin/sh', args: [script], cwd: dir }),
+      background.startForOwner('owner-leak', { command: tree.cmd, args: tree.args, cwd: dir }),
     ).toThrow('mirror boom')
     expect(background.list()).toEqual([])
 
     await Bun.sleep(80)
-    expect(await logIsStill(logPath, 200)).toBeTrue()
+    // The failed synchronous mirror can kill the child before it runs a single instruction.
+    expect(await logIsStill(logPath, 200, true)).toBeTrue()
   }, 'xerxes-bg-')
-})
+}, 15_000)
 
 test.concurrent.each([false, true])('completion waits for adopted output drains (pipe remains open: %s)', async heldOpen => {
   await withTempWorkspace(async ({ dir }) => {
@@ -498,7 +528,7 @@ test.concurrent.each([false, true])('completion waits for adopted output drains 
     const completed: RunRecord[] = []
     const terminals = new TerminalRegistry({ runHistory: history, onRunComplete: run => completed.push(run) })
     const manager = new BackgroundCommandManager(undefined, terminals)
-    const child = Bun.spawn([process.execPath, '-e', ''], { cwd: dir, stdout: 'ignore', stderr: 'ignore' })
+    const child = Bun.spawn([process.execPath, '-e', ''], { cwd: dir, stdout: 'ignore', stderr: 'ignore', windowsHide: true })
     let finishDrain!: () => void
     let cancelled = false
     let mirror: TerminalHandle | undefined
@@ -551,7 +581,7 @@ test.concurrent('incremental output tool preserves independent readers and requi
   }, 'xerxes-bg-')
 })
 
-concurrentPosixTest('background stop reaps helpers forked by a TERM handler before the leader exits', async () => {
+processTreeTest(process.platform === 'win32' ? 'background stop reaps a recently launched Windows helper' : 'background stop reaps helpers forked by a TERM handler before the leader exits', async () => {
   await withTempWorkspace(async ({ dir }) => {
     const logPath = join(dir, 'late-ticks.log')
     const scriptPath = join(dir, 'late-stop.sh')
@@ -561,20 +591,23 @@ concurrentPosixTest('background stop reaps helpers forked by a TERM handler befo
         + 'echo ready\nwhile :; do :; done\n',
     )
     const background = new BackgroundCommandManager()
-    const started = background.startForOwner('owner', { command: '/bin/sh', args: [scriptPath], cwd: dir })
+    const command = process.platform === 'win32'
+      ? await writeTreeCommand(dir, logPath, 300)
+      : { cmd: '/bin/sh', args: [scriptPath] }
+    const started = background.startForOwner('owner', { command: command.cmd, args: command.args, cwd: dir })
     try {
       let ready = false
       await waitUntil(async () => {
         ready = (await background.checkForOwner('owner', started.procId, 1000, 10)).stdout.includes('ready')
         return ready
-      }, 2_000, 10, 'late-stop ready')
+      }, process.platform === 'win32' ? 5_000 : 2_000, 10, 'late-stop ready')
       expect(ready).toBe(true)
       expect((await background.killForOwner('owner', started.procId)).signalled).toBe(true)
       await Bun.sleep(80)
       expect(await logIsStill(logPath, 200)).toBe(true)
     } finally { await background.disposeAll() }
   }, 'xerxes-bg-')
-})
+}, 15_000)
 
 test.concurrent('an unconfirmed stop retains the process and terminal for a later retry', async () => {
   class DeniedSignalRegistry extends ProcessRegistry {
@@ -604,7 +637,7 @@ test.concurrent('a stopped turn ends a waiting check instead of sitting out the 
   await withTempWorkspace(async ({ dir }) => {
     const background = new BackgroundCommandManager()
     try {
-      const { procId } = background.startForOwner('owner-session', { command: 'sleep', args: ['30'], cwd: dir, name: 'sleep 30' })
+      const { procId } = background.startForOwner('owner-session', { command: process.execPath, args: ['-e', 'await Bun.sleep(30000)'], cwd: dir, name: 'sleep 30' })
       const controller = new AbortController()
       setTimeout(() => controller.abort(), 80)
       const started = Date.now()

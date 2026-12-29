@@ -40,7 +40,7 @@ test('concurrent native allocations keep the shared Git worktree registry consis
       for (const tree of trees) expect(await Bun.file(join(tree.path, 'parent.txt')).text()).toBe('parent content')
     }
   } finally { await rm(root, { recursive: true, force: true }) }
-}, 15_000)
+}, process.platform === 'win32' ? 45_000 : 15_000)
 
 test('concurrent native children bind real file tools to their own worktrees', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'xerxes-native-isolation-')))

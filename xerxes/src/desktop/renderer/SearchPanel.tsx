@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { T3Icon } from './T3Icons.js'
 import { useDialogFocus } from './dialogFocus.js'
 import { store, type Snapshot } from './store.js'
+import { shortcutKeys } from './platform.js'
 
 function ageLabel(updatedAt: string): string {
   const epoch = updatedAt ? Date.parse(updatedAt) : Number.NaN
@@ -61,7 +62,7 @@ function SessionSearchDialog({ snap }: { snap: Snapshot }): ReactElement {
           </button>
         })}
       </div>
-      <div className="palette__foot"><span><kbd>↑↓</kbd> select</span><span><kbd>⏎</kbd> open</span><span className="palette__hint" role="status">{statsLine}</span><button type="button" className="palette__close" onClick={() => store.closeSessionSearch()} aria-label="Close search" title="Close (Esc)"><kbd>Esc</kbd><T3Icon name="close" size={14} /></button></div>
+      <div className="palette__foot"><span><kbd>↑↓</kbd> select</span><span><kbd>{shortcutKeys('⏎')}</kbd> open</span><span className="palette__hint" role="status">{statsLine}</span><button type="button" className="palette__close" onClick={() => store.closeSessionSearch()} aria-label="Close search" title="Close (Esc)"><kbd>Esc</kbd><T3Icon name="close" size={14} /></button></div>
     </div>
   </>
 }

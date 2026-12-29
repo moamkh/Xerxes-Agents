@@ -10,7 +10,7 @@ import {
   PROCESS_TREE_GRACE_MS, ProcessRegistry, getDefaultProcessRegistry, getDefaultRegistry,
   terminateProcessSubtree, type BunSubprocessLike, type ProcessSignal,
 } from '../src/runtime/processRegistry.js'
-import { withTempDir } from './support/tempWorkspace.js'
+import { waitUntil, withTempDir } from './support/tempWorkspace.js'
 
 class FakeProcess implements BunSubprocessLike {
   readonly exited: Promise<number>
@@ -78,7 +78,7 @@ test('process registry signals, removes, clears, and safely owns its singleton',
 
 test('a real Bun subprocess is accepted and yields its real exit code', async () => {
   const reg = new ProcessRegistry({ idFactory: () => 'bun-child' })
-  const child = Bun.spawn([process.execPath, '-e', 'process.exit(7)'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  const child = Bun.spawn([process.execPath, '-e', 'process.exit(7)'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', windowsHide: true })
   const procId = reg.register(child, { command: 'bun -e process.exit(7)' })
   expect(await reg.wait(procId, 5)).toBe(7)
   expect(reg.poll(procId)).toBe(7)
@@ -91,37 +91,79 @@ test('group-leader registration still signals the direct child when no group exi
   expect(proc.signals).toEqual(['SIGTERM'])
 })
 
-test.skipIf(process.platform === 'win32')('terminateProcessSubtree escalates to SIGKILL past a trapped SIGTERM', async () => {
-  const child = Bun.spawn(['/bin/sh', '-c', "trap '' TERM\nwhile :; do :; done"], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', detached: true })
-  await Bun.sleep(120)
-  const started = Date.now()
-  await terminateProcessSubtree(child, { processGroupLeader: true })
-  expect(await child.exited).toBe(137)
-  const elapsed = Date.now() - started
-  expect(elapsed).toBeGreaterThan(PROCESS_TREE_GRACE_MS - 500)
-  expect(elapsed).toBeLessThan(15_000)
-})
+if (process.platform === 'win32') {
+  // Windows stops a process directly instead of delivering a catchable POSIX TERM.
+  test('terminateProcessSubtree stops a running Windows child with a TERM listener', () =>
+    withTempDir(async cwd => {
+      const child = Bun.spawn([process.execPath, '-e', `
+        process.on('SIGTERM', () => {})
+        await Bun.write('ready', 'ready')
+        await Bun.sleep(15000)
+      `], { cwd, windowsHide: true, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+      try {
+        await waitUntil(() => Bun.file(join(cwd, 'ready')).exists(), 3_000, 20, 'child ready')
+        await terminateProcessSubtree(child)
+        expect(await child.exited).not.toBe(0)
+      } finally { if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL') }
+    }, 'xerxes-terminate-'))
 
-test.skipIf(process.platform === 'win32')('termination sweeps up a helper forked during the kill window', () =>
-  withTempDir(async root => {
-    const logPath = join(root, 'ticks.log'), scriptPath = join(root, 'late-fork.sh')
-    await Bun.write(scriptPath, `#!/bin/sh\ntrap 'sh -c "(while :; do echo tick >> ${logPath}; sleep 0.05; done) &"; exit 0' TERM\nwhile :; do :; done\n`)
-    chmodSync(scriptPath, 0o755)
-    const child = Bun.spawn(['/bin/sh', scriptPath], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', detached: true })
+  test('terminateProcessSubtree stops a Windows helper launched by a running child', () =>
+    withTempDir(async cwd => {
+      const log = join(cwd, 'ticks.log')
+      const helper = `
+        import { appendFileSync } from 'node:fs'
+        setInterval(() => appendFileSync('ticks.log', 'x'), 25)
+        setTimeout(() => process.exit(), 12000)
+      `
+      const child = Bun.spawn([process.execPath, '-e', `
+        const helper = Bun.spawn([process.execPath, '-e', ${JSON.stringify(helper)}], { windowsHide: true })
+        await helper.exited
+      `], { cwd, windowsHide: true, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+      try {
+        await waitUntil(() => Bun.file(log).size >= 2, 3_000, 20, 'helper ticks')
+        await terminateProcessSubtree(child)
+        expect(await child.exited).not.toBe(0)
+        await Bun.sleep(100)
+        const before = Bun.file(log).size
+        expect(before).toBeGreaterThan(0)
+        await Bun.sleep(300)
+        expect(Bun.file(log).size).toBe(before)
+      } finally { if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL') }
+    }, 'xerxes-stop-tree-'))
+} else {
+  test('terminateProcessSubtree escalates to SIGKILL past a trapped SIGTERM', async () => {
+    const child = Bun.spawn(['/bin/sh', '-c', "trap '' TERM\nwhile :; do :; done"], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', detached: true })
     await Bun.sleep(120)
     const started = Date.now()
     await terminateProcessSubtree(child, { processGroupLeader: true })
-    expect(Date.now() - started).toBeLessThan(PROCESS_TREE_GRACE_MS + 5_000)
-    await Bun.sleep(150)
-    const size = async () => ((await Bun.file(logPath).exists()) ? (await Bun.file(logPath).text()).length : -1)
-    const before = await size()
-    await Bun.sleep(300)
-    expect(await size()).toBe(before)
-  }, 'xerxes-late-fork-'))
+    expect(await child.exited).toBe(137)
+    const elapsed = Date.now() - started
+    expect(elapsed).toBeGreaterThan(PROCESS_TREE_GRACE_MS - 500)
+    expect(elapsed).toBeLessThan(15_000)
+  })
 
-test.skipIf(process.platform === 'win32')('a signal-killed child polls as terminated instead of running forever', async () => {
+  test('termination sweeps up a helper forked during the kill window', () =>
+    withTempDir(async root => {
+      const logPath = join(root, 'ticks.log'), scriptPath = join(root, 'late-fork.sh')
+      await Bun.write(scriptPath, `#!/bin/sh\ntrap 'sh -c "(while :; do echo tick >> ${logPath}; sleep 0.05; done) &"; exit 0' TERM\nwhile :; do :; done\n`)
+      chmodSync(scriptPath, 0o755)
+      const child = Bun.spawn(['/bin/sh', scriptPath], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', detached: true })
+      await Bun.sleep(120)
+      const started = Date.now()
+      await terminateProcessSubtree(child, { processGroupLeader: true })
+      expect(Date.now() - started).toBeLessThan(PROCESS_TREE_GRACE_MS + 5_000)
+      await Bun.sleep(150)
+      const size = async () => ((await Bun.file(logPath).exists()) ? (await Bun.file(logPath).text()).length : -1)
+      const before = await size()
+      await Bun.sleep(300)
+      expect(await size()).toBe(before)
+    }, 'xerxes-late-fork-'))
+}
+
+test('a signal-killed child polls as terminated instead of running forever', async () => {
   const reg = new ProcessRegistry({ idFactory: () => 'signalled' })
-  const child = Bun.spawn(['/bin/sh', '-c', 'sleep 30'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  const argv = process.platform === 'win32' ? [process.execPath, '-e', 'await Bun.sleep(30000)'] : ['/bin/sh', '-c', 'sleep 30']
+  const child = Bun.spawn(argv, { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', windowsHide: true })
   const procId = reg.register(child)
   child.kill('SIGKILL')
   const code = await child.exited

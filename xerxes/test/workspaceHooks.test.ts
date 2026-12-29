@@ -3,20 +3,21 @@
 
 import { expect, test } from 'bun:test'
 import { mkdir, realpath, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { InMemoryDaemonRuntime } from '../src/daemon/runtime.js'
 import { HookRunner } from '../src/extensions/hooks.js'
 import { inspectWorkspaceHooks, previewWorkspaceHooks, workspaceHookFailures, workspaceShellHooks } from '../src/extensions/workspaceHooks.js'
 import { withTempDir } from './support/tempWorkspace.js'
 
-test.skipIf(process.platform === 'win32')('workspace shell hooks select separate configs and working directories during concurrent turns', () => withTempDir(async root => {
+test('workspace shell hooks select separate configs and working directories during concurrent turns', () => withTempDir(async root => {
   const home = join(root, 'home'), a = join(root, 'a'), b = join(root, 'b')
+  const windows = process.platform === 'win32'
   await Promise.all([home, a, b].map(p => mkdir(p)))
   await Promise.all([
-    Bun.write(join(home, 'config.json'), JSON.stringify({ hooks: { on_turn_start: [{ command: 'pwd > user-hook.txt' }] } })),
-    Bun.write(join(a, 'xerxes.json'), JSON.stringify({ hooks: { on_turn_start: [{ command: 'printf A > workspace-hook.txt' }] } })),
-    Bun.write(join(b, 'xerxes.json'), JSON.stringify({ hooks: { on_turn_start: [{ command: 'printf B > workspace-hook.txt' }] } })),
+    Bun.write(join(home, 'config.json'), JSON.stringify({ hooks: { on_turn_start: [{ command: windows ? 'cd > user-hook.txt' : 'pwd > user-hook.txt' }] } })),
+    Bun.write(join(a, 'xerxes.json'), JSON.stringify({ hooks: { on_turn_start: [{ command: windows ? '<nul set /p=A> workspace-hook.txt& exit /b 0' : 'printf A > workspace-hook.txt' }] } })),
+    Bun.write(join(b, 'xerxes.json'), JSON.stringify({ hooks: { on_turn_start: [{ command: windows ? '<nul set /p=B> workspace-hook.txt& exit /b 0' : 'printf B > workspace-hook.txt' }] } })),
   ])
   const errors: string[] = []
   const forWs = workspaceShellHooks({ home, allowWorkspace: true, reportError: e => errors.push(e) })
@@ -61,22 +62,24 @@ test('inspection reports cached configuration and trust without executing hooks'
   ])
   const factory = workspaceShellHooks({ home, allowWorkspace: false, reportError: () => {} })
   const inspection = inspectWorkspaceHooks(factory(root))!
-  expect(inspection).toMatchObject({ sources: [config], workspaceTrusted: false, errors: [], hooks: [{ event: 'tool_permission_check', blocking: true, matcher: 'ReadFile', timeoutMs: 500 }] })
+  expect(inspection.sources.map(source => resolve(source))).toEqual([config])
+  expect(inspection).toMatchObject({ workspaceTrusted: false, errors: [], hooks: [{ event: 'tool_permission_check', blocking: true, matcher: 'ReadFile', timeoutMs: 500 }] })
   expect(await Bun.file(join(root, 'must-not-exist')).exists()).toBe(false)
   await Bun.write(config, '{}')
   expect(inspectWorkspaceHooks(factory(root))).toBe(inspection)
-  expect(inspectWorkspaceHooks(workspaceShellHooks({ home, allowWorkspace: true, reportError: () => {} })(root))?.errors[0]).toContain(join(root, 'xerxes.json'))
+  expect(inspectWorkspaceHooks(workspaceShellHooks({ home, allowWorkspace: true, reportError: () => {} })(root))?.errors[0]?.replaceAll('\\', '/')).toContain(join(root, 'xerxes.json').replaceAll('\\', '/'))
 }, 'xerxes-hook-inspect-'))
 
-test.skipIf(process.platform === 'win32')('hook inspection records bounded outcomes without inputs or output and excludes unmatched hooks', () => withTempDir(async root => {
+test('hook inspection records bounded outcomes without inputs or output and excludes unmatched hooks', () => withTempDir(async root => {
   const home = join(root, 'home')
+  const windows = process.platform === 'win32'
   await mkdir(home)
   await Bun.write(join(home, 'config.json'), JSON.stringify({
     hooks: {
-      on_turn_start: [{ command: 'printf private-output' }],
+      on_turn_start: [{ command: windows ? 'echo private-output' : 'printf private-output' }],
       tool_permission_check: [{ command: 'exit 2', matcher: '^ReadFile$' }],
       on_turn_end: [{ command: 'exit 1' }],
-      on_session_start: [{ command: 'sleep 1', timeout_ms: 20 }],
+      on_session_start: [{ command: windows ? 'powershell.exe -NoLogo -NoProfile -Command "Start-Sleep -Seconds 1"' : 'sleep 1', timeout_ms: 20 }],
     },
   }))
   const runner = workspaceShellHooks({ home, allowWorkspace: false, reportError: () => {} })(root)

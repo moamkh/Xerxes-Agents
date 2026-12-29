@@ -15,7 +15,7 @@ import type { AdapterRunContext, HarnessAdapter, ProviderApi } from './adapters.
 import { gradePrivateTask, gradeVerifiedTask, verifiedWorkspaceCommands, writeTaskFiles, type ContainerOptions, type GradeResult } from './grader.js'
 import { renderTaskPrompt, type BenchTask } from './manifest.js'
 import type { MeteringProxyCore } from './proxy.js'
-import { ZERO_USAGE, capText, errorMessage, type CommandRunner, type TokenUsage } from './types.js'
+import { ZERO_USAGE, benchHomeEnv, capText, errorMessage, type CommandRunner, type TokenUsage } from './types.js'
 
 export interface ProxyPort {
   readonly core: MeteringProxyCore
@@ -85,8 +85,7 @@ const runIdFor = (taskId: string, arm: string, seed: number): string =>
 export function toolEnv(homeDir: string): Record<string, string> {
   return {
     PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin',
-    HOME: homeDir,
-    TMPDIR: process.env.TMPDIR ?? '/tmp',
+    ...benchHomeEnv(homeDir),
     LANG: process.env.LANG ?? 'C.UTF-8',
     CI: '1',
     NO_COLOR: '1',

@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react'
 import { useDialogFocus } from './dialogFocus.js'
 import { Icon } from './Icon.js'
-import { isMacPlatform } from './runModeView.js'
+import { isMacPlatform, shortcutKeys } from './platform.js'
 
 const GROUPS: readonly { readonly title: string; readonly items: readonly { readonly keys: string; readonly label: string }[] }[] = ([
   ['Tasks', [['⌘N', 'New task'], ['⌥⌘N', 'New task, choosing preset, worktree and model'], ['⇧⌘N', 'New window'], ['⇧⌘O', 'Open another workspace in a new window'], ['⌘W', 'Close the shown workspace view, or the window'], ['⌘E', 'Export this transcript as Markdown']]],
@@ -11,8 +11,6 @@ const GROUPS: readonly { readonly title: string; readonly items: readonly { read
   ['While a task runs', [['⏎', 'Send, or queue as steering while the agent acts'], ['⇧⏎', 'Newline'], ['⌘⇧D', 'Dictate into the draft (Esc to discard)'], ['Esc', 'Close what is open'], ['Esc Esc', 'Stop the running task and its agents']]],
   ['When the agent asks', [['1–9', 'Choose the numbered action shown on the request']]],
 ] as const).map(([title, items]) => ({ title, items: items.map(([keys, label]) => ({ keys, label })) }))
-
-const shortcutKeys = (keys: string, mac: boolean): string => mac ? keys : keys.replaceAll('⇧', 'Shift+').replaceAll('⌥', 'Alt+').replaceAll('⌘', 'Ctrl+').replaceAll('⏎', 'Enter')
 
 export function matchingShortcuts(query: string, mac: boolean) {
   const needle = query.trim().toLowerCase(), words = needle.split(/\s+/)

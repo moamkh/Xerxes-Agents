@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from 'bun:test'
 import { bundleOfExecutable, compareVersions, planUpdate, plistString } from '../src/update/appUpdate.js'
-import { CANDIDATE, INSTALLED, STAGING, fakeProbe, locations, pair } from './support/appUpdateFakes.js'
+import { CANDIDATE, INSTALLED, STAGING, fakeProbe, locations, pair } from './appUpdateFixtures.js'
 
 const codes = (p: { blockers: readonly { code: string }[] }) => p.blockers.map(b => b.code).sort()
 

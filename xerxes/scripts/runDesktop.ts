@@ -1,7 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
-/** Launches the branded bundle on macOS and the Electron host elsewhere. */
+/** Launches the packaged desktop where available. */
 
 import { execFileSync } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
@@ -52,7 +52,9 @@ if (process.platform === 'darwin') {
 
 const command = process.platform === 'darwin'
   ? [bundleBinary]
-  : ['bunx', '--bun', '--no-install', 'electron', join(packageDirectory, 'dist', 'desktop')]
+  : process.platform === 'win32'
+    ? [join((await import('./packageDesktopWindows.js')).windowsBundle, 'Xerxes Agents.exe')]
+    : ['bunx', '--bun', '--no-install', 'electron', join(packageDirectory, 'dist', 'desktop')]
 
 const desktop = Bun.spawn(command, {
   cwd: packageDirectory,

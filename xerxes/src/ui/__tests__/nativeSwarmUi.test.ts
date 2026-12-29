@@ -394,6 +394,7 @@ describe('Native Swarm TUI', () => {
 
   it('shortens home cwd to ~/ in TopIdentityBar, closes on Alt+S, and rehydrates resumed sessions cleanly without stale 0 posts', async () => {
     const repoUnderHome = join(homedir(), 'Documents', 'Projects', 'Xerxes-Agents')
+    const displayedCwd = `~${repoUnderHome.slice(homedir().length)}`
     patchUiState({ sid: 's-resumed', info: { cwd: repoUnderHome } as never })
     patchOverlayState({ swarm: true })
     applySwarmStatus(makeSwarmStatus({ session_id: 's-resumed', title: 'Stale', head: 0, members: [], overview: null }), 's-resumed')
@@ -403,7 +404,7 @@ describe('Native Swarm TUI', () => {
       async ({ screen }) => {
         await settle(screen, 5)
         expectFrame(screen, [
-          '✦ Xerxes ~/Documents/Projects/Xerxes-Agents',
+          `✦ Xerxes ${displayedCwd}`,
           'Immortals board "Resumed Immortals Run" · 4 posts · [follow: on]',
           'Posts · 4 total · rows 1-4 of 4', 'Message · #4 helper-1 · 07:04:45',
         ], [homedir()])

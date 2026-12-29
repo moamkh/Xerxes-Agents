@@ -9,7 +9,7 @@ import type { JsonObject } from '../../types/toolCalls.js'
 import { optionalBoolean, optionalInteger } from '../inputs.js'
 import { ComputerUseSession, ComputerUseUnavailableError, type ActionResult, type CaptureResult } from './backend.js'
 import { protectedField, type InputBinding } from './inputSafety.js'
-import { COMPUTER_USE_DEFINITION } from './schema.js'
+import { COMPUTER_USE_DEFINITION, WINDOWS_COMPUTER_USE_DEFINITION } from './schema.js'
 
 const DEFAULT_CAPTURE_MODE = 'som', DEFAULT_MAX_ELEMENTS = 100, DEFAULT_WAIT_MS = 1_000
 const MAX_COORDINATE = 100_000, MAX_ELEMENTS = 1_000, MAX_SCROLL_DELTA = 100_000, MAX_WAIT_MS = 300_000
@@ -63,6 +63,7 @@ const ACTION_FIELD_SETS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
 export interface ComputerUseToolsOptions {
   /** Production hosts require an owner broker even when the backend is explicitly enabled. */
   readonly requireOwner?: true
+  readonly backend?: 'win32-uia'
   readonly gate?: ComputerUseGate
   readonly session?: ComputerUseSession
   readonly resolveSession?: (context: ToolExecutionContext) => ComputerUseSession | undefined | Promise<ComputerUseSession | undefined>
@@ -74,7 +75,7 @@ export type ComputerUseResult = JsonObject | MultimodalComputerUseResult | TextC
 
 /** Register computer_use only against a deliberately injected session or resolver. */
 export function registerComputerUseTool(registry: ToolRegistry, options: ComputerUseToolsOptions = {}, agentId = 'default'): void {
-  registry.register(COMPUTER_USE_DEFINITION, (inputs, context, signal) => computerUse(inputs, context, options, signal), agentId)
+  registry.register(options.backend === 'win32-uia' ? WINDOWS_COMPUTER_USE_DEFINITION : COMPUTER_USE_DEFINITION, (inputs, context, signal) => computerUse(inputs, context, options, signal), agentId)
 }
 
 /** Execute one strictly validated desktop action through the configured session. */
@@ -88,7 +89,13 @@ export async function computerUse(
   const allowed = typeof rawAction === 'string' ? ACTION_FIELD_SETS.get(rawAction) : undefined
   if (allowed === undefined) throw new ValidationError('action', `must be one of: ${ACTIONS.join(', ')}`, rawAction)
   const action = rawAction as ComputerUseAction
+  const assertApp = process.platform === 'win32' && inputs.app !== undefined && (
+    ['click', 'scroll', 'type', 'set_value'].includes(action) || (options.backend === 'win32-uia' &&
+      ['double_click', 'triple_click', 'right_click', 'middle_click', 'key', 'drag', 'mouse_move', 'cursor_position'].includes(action))
+  )
   for (const field of Object.keys(inputs)) {
+    if (field === 'app' && assertApp) continue
+    if (field === 'element' && action === 'key' && options.backend === 'win32-uia') continue
     if (!allowed.has(field)) throw new ValidationError(`computer_use.${field}`, `is not valid for action=${action}`, inputs[field])
   }
   if (options.requireOwner && !options.gate) throw new ComputerUseUnavailableError('Screen control requires a local owner broker')
@@ -97,12 +104,15 @@ export async function computerUse(
   if (session === undefined) throw new ComputerUseUnavailableError('computer_use is unavailable because no ComputerUseSession is configured for this session')
   signal?.throwIfAborted()
   if (grant && !grant.current()) throw new ComputerUseUnavailableError('Screen control consent changed before dispatch')
+  if (assertApp) session.assertWindowsApp(reqNonBlank(inputs, 'app'))
   if (!grant) return dispatch(action, session, inputs, context, signal)
   return withActiveScreenConsent(session, grant.current, async () => {
     let binding: InputBinding | undefined
     // Focusing an app needs no observation, but it ends the current one.
     if (action === 'capture' || action === 'focus_app') capturedEpoch.delete(session)
-    else if (action !== 'list_apps' && action !== 'cursor_position' && action !== 'wait') {
+    else if (action === 'cursor_position' && options.backend === 'win32-uia') {
+      if (capturedEpoch.get(session) !== grant.epoch) throw new ComputerUseUnavailableError('Capture the shared window again')
+    } else if (action !== 'list_apps' && action !== 'cursor_position' && action !== 'wait') {
       const epoch = capturedEpoch.get(session)
       capturedEpoch.delete(session)
       if (epoch !== grant.epoch) throw new ComputerUseUnavailableError('Screen control requires a current observation; capture again')
@@ -159,7 +169,7 @@ async function dispatch(action: ComputerUseAction, session: ComputerUseSession, 
       ...targetReq(inputs, '', false),
     }, signal, binding), after)
     case 'type': return formatActionResult(await session.type({ text: reqStr(inputs, 'text'), captureAfter: after, ...optEl(inputs, 'element') }, signal, binding), after)
-    case 'key': return formatActionResult(await session.key({ key: reqNonBlank(inputs, 'key'), captureAfter: after }, signal, binding), after)
+    case 'key': return formatActionResult(await session.key({ key: reqNonBlank(inputs, 'key'), captureAfter: after, ...optEl(inputs, 'element') }, signal, binding), after)
     case 'set_value': return formatActionResult(await session.setValue({ value: reqStr(inputs, 'value'), captureAfter: after, ...optEl(inputs, 'element') }, signal, binding), after)
     case 'wait': return formatActionResult(await wakeableWait(session, boundedInt(inputs, 'ms', DEFAULT_WAIT_MS, 0, MAX_WAIT_MS), signal, context.wakeSignal))
     case 'list_apps': return formatActionResult(await session.listApps(signal))
@@ -194,8 +204,18 @@ export function formatCaptureResult(capture: CaptureResult, maxElements = DEFAUL
   if (shown.length) {
     lines.push('', `Elements (${shown.length} shown${truncated ? '+' : ''}):`)
     for (const el of shown) {
-      const hidden = el.role === 'AXStaticText' && protectedField(el)
+      const windows = capture.backend === 'win32-uia'
+      const hidden = (windows || el.role === 'AXStaticText') && protectedField(el)
       lines.push(`  [${el.index}] ${el.role}${!hidden && el.label ? ` "${el.label}"` : ''}`)
+      if (windows && !hidden) {
+        if (el.attributes?.keyboardFocus === true) lines.push('    Keyboard focus')
+        const value = el.attributes?.value, id = el.attributes?.identifier
+        if (!el.label && typeof id === 'string' && id) lines.push('    Control ' + JSON.stringify(id.slice(0, 100)))
+        if (el.role === 'AXCheckBox' && typeof value === 'number') lines.push('    ' + (value === 1 ? 'Checked' : value === 0 ? 'Unchecked' : 'Indeterminate'))
+        if (['AXTextField', 'AXTextArea', 'AXComboBox'].includes(el.role) && typeof value === 'string') {
+          lines.push('    Value ' + JSON.stringify(value.slice(0, 160)) + (value.length > 160 ? '…' : ''))
+        }
+      }
       // Expand at most one shown label, without changing the observation used by input preflight.
       if (!page || selected || hidden || el.role !== 'AXStaticText') continue
       const text = el.attributes?.axLabel

@@ -1,7 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 /** @jsxImportSource @opentui/react */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { clearSpawnHistory, pushSnapshot } from '../app/spawnHistoryStore.js'
 import { resetToolStepVisibility, toggleToolStep } from '../app/toolStepStore.js'
@@ -21,7 +21,7 @@ const researcher: SubagentProgress = { ...base, goal: 'survey token-parse patter
 const tester: SubagentProgress = { ...base, goal: 'flaky-test triage', id: 'tester-3', inputTokens: 21000, name: 'tester#3', outputTokens: 700, status: 'completed', summary: 'retry budget exhausted by clock skew; fix queued', toolCount: 9 }
 
 describe('spawn fleet roster', () => {
-  afterEach(() => { clearSpawnHistory(); resetToolStepVisibility(); resetTurnState(); resetUiState() })
+  afterEach(() => { vi.unstubAllEnvs(); clearSpawnHistory(); resetToolStepVisibility(); resetTurnState(); resetUiState() })
 
   it('shows actual verdicts for comma-rich titles when explicitly expanded', () => {
     const titles = ['SFT, embedding, reward, PRM trainers', 'On-policy/seq KD, GOLD, SSD']
@@ -42,6 +42,8 @@ describe('spawn fleet roster', () => {
   })
 
   it('animates working rows in SpawnFleetRoster using the unified lockstep Braille spinner', () => withFakeTimers(async () => {
+    vi.stubEnv('NO_COLOR', undefined)
+    vi.stubEnv('XERXES_REDUCE_MOTION', '0')
     resetShimmerClockForTests()
     const structure: SubagentProgress = { ...base, goal: '', id: 'structure', name: 'structure-analyzer', status: 'completed', title: 'Analyze structure' }
     const security: SubagentProgress = { ...base, goal: '', id: 'security', name: 'security-analyzer', status: 'failed', title: 'Audit security' }
@@ -52,7 +54,7 @@ describe('spawn fleet roster', () => {
       expectFrame(frame, ['● structure-analyzer · completed', '● security-analyzer · failed', 'test-analyzer · running [20s]'])
       const activeGlyph = frame.match(/([⣿⣷⣯⣟⡿⢿⣻⣽]) test-analyzer/u)?.[1]
       expect(activeGlyph).toBeTruthy()
-      await advanceTimers(screen, 150)
+      await advanceTimers(screen, 320)
       const nextGlyph = frameText(screen).match(/([⣿⣷⣯⣟⡿⢿⣻⣽]) test-analyzer/u)?.[1]
       expect(nextGlyph).toBeTruthy(); expect(nextGlyph).not.toBe(activeGlyph)
     }, { height: 12, width: 100 })

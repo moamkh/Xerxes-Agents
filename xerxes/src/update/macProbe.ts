@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { access, lstat, open, readdir, realpath, statfs } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join } from 'node:path/posix'
 import type { BundleProbe, CodeSignature, GatekeeperVerdict, PathKind } from './appUpdate.js'
 
 /**

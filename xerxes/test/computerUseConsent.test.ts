@@ -53,9 +53,9 @@ test.each(['confirm', 'extra-click', 'key', 'autonomous'] as const)('native boun
   expect(sent).toBe(variant === 'confirm' ? 1 : 0)
 })
 
-function fixture(autonomous = false) {
+function fixture(autonomous = false, platform = process.platform) {
   const state = { enabled: true, autonomous, epoch: 1 }
-  const gate = new ComputerUseGate(() => ({ ...state }))
+  const gate = new ComputerUseGate(() => ({ ...state }), undefined, platform)
   const board = new DaemonInteractionBoard()
   board.bind('s', () => {})
   const broker = gate.broker(board.permissionBroker('s'), 's', () => 'allow')
@@ -163,7 +163,7 @@ test('ACP approval cannot authorize the headless production host even under acce
 })
 
 test.each(['consent', 'ownership', 'last-sample'] as const)('production host rechecks authority during preflight: %s', async variant => {
-  const { gate, state, board, context } = fixture(true)
+  const { gate, state, board, context } = fixture(true, 'darwin')
   let owner = true, checked = false
   const broker = gate.broker(board.permissionBroker('s'), 's', () => owner ? 'allow' : 'deny')
   let dispatches = 0
@@ -297,7 +297,7 @@ test.each(['approve', 'manual', 'revoked', 'cancelled'] as const)('one native ap
 
 test.each(['Tab', 'type', 'extra click', 'keystroke', 'late click', 'changed field', 'shared shortcut', 'autonomous', 'multiple windows'] as const)(
   'keyboard recovery distinguishes the native Confirm click from takeover: %s', async variant => {
-    const { gate, broker, context, board } = fixture(variant === 'autonomous')
+    const { gate, broker, context, board } = fixture(variant === 'autonomous', 'darwin')
     const counts = Array<number>(14).fill(1), sent: JsonObject[] = []
     const ok = (structuredContent: JsonObject): MCPToolCallResult => ({ content: [], structuredContent })
     const target = { pid: 7, window_id: 8 }
@@ -344,7 +344,7 @@ test.each(['Tab', 'type', 'extra click', 'keystroke', 'late click', 'changed fie
 )
 
 test.each(['during', 'after'] as const)('revocation %s focus_app cannot carry a foreground request into a new consent epoch', async when => {
-  const { gate, state, broker, context } = fixture(true)
+  const { gate, state, broker, context } = fixture(true, 'darwin')
   const modes: unknown[] = []
   const ok = (structuredContent: JsonObject): MCPToolCallResult => ({ content: [], structuredContent })
   const host = new MacOSComputerUseHost({ platform: 'darwin', inputActivity: () => 'stable', createDriver: () => ({
@@ -375,9 +375,52 @@ test.each(['during', 'after'] as const)('revocation %s focus_app cannot carry a 
 })
 
 test('screen approval distinguishes foreground-capable input, explicit focus and observation', () => {
-  expect(request({ action: 'type', text: 'exact' }).description).toMatch(/foreground/i)
+  expect(request({ action: 'type', text: 'exact' }).description).toMatch(process.platform === 'win32' ? /Windows accessibility control/ : /foreground/i)
   expect(request({ action: 'focus_app', app: 'Notes' }).description).toMatch(/foreground/i)
   expect(request({ action: 'capture', app: 'Notes' }).description).not.toMatch(/foreground/i)
+  if (process.platform === 'win32') {
+    expect(request({ action: 'key', key: 'ctrl+a' }).description).toContain('foreground and uses your keyboard')
+    expect(request({ action: 'mouse_move', x: 0, y: 1 }).description).toContain('foreground and uses your mouse')
+    expect(request({ action: 'scroll', element: 1, dy: 2 }).description).toContain('Windows accessibility control')
+    expect(request({ action: 'cursor_position' }).description).toContain('without moving it')
+  }
+})
+
+test('Windows physical input requires fresh owner confirmation even with autonomy on', async () => {
+  const { gate, broker, board } = fixture(true, 'win32')
+  const gestures: JsonObject[] = [
+    { action: 'key', key: 'ctrl+a' }, { action: 'mouse_move', x: 1, y: 2 },
+    { action: 'click', x: 0, y: 0 }, { action: 'scroll', x: 0, y: 0, dy: 1 },
+    { action: 'drag', start_element: 2, end_element: 3 },
+    ...['double_click', 'triple_click', 'right_click', 'middle_click'].map(action => ({ action, element: 1 })),
+  ]
+  for (const inputs of gestures) {
+    const pending = broker.request(request(inputs))
+    expect(board.respondPermission('req', 'approve')).toBe(true)
+    expect(await pending).toBe('approve')
+    expect(gate.consume(inputs, 's').localConfirmAt).toBeNumber()
+    const again = broker.request(request(inputs))
+    expect(board.respondPermission('req', 'reject')).toBe(true)
+    expect(await again).toBe('reject')
+    expect(() => gate.consume(inputs, 's')).toThrow(/fresh approval/)
+  }
+})
+
+test('Windows observation and accessible controls retain autonomy, as do macOS shortcuts', async () => {
+  const windows = fixture(true, 'win32')
+  const requests: JsonObject[] = [
+    { action: 'capture', app: 'Notepad' }, { action: 'cursor_position' },
+    { action: 'click', element: 1 }, { action: 'scroll', element: 1, dy: 2 },
+    { action: 'type', element: 2, text: 'a' }, { action: 'set_value', element: 2, value: 'b' },
+  ]
+  for (const inputs of requests) {
+    expect(await windows.broker.request(request(inputs))).toBe('approve')
+    expect(windows.gate.consume(inputs, 's').localConfirmAt).toBeUndefined()
+  }
+  const mac = fixture(true, 'darwin')
+  const key = request({ action: 'key', key: 'command+a' })
+  expect(await mac.broker.request(key)).toBe('approve')
+  expect(mac.gate.consume(key.inputs, 's').localConfirmAt).toBeUndefined()
 })
 
 test.each(['install', 'status', 'handoff'] as const)('revoking consent during %s stops on-demand permission setup', async phase => {
@@ -479,13 +522,15 @@ test('screen off refuses even autonomous, without prompting or touching the sess
   expect(calls()).toBe(0)
 })
 test('revocation during capture withholds the result and invalidates earlier observations', async () => {
-  const { broker, state, gate, context, session, calls } = fixture(true)
+  const { broker, state, board, gate, context, session, calls } = fixture(true)
   const capture = request({ action: 'capture', mode: 'ax' })
   expect(await broker.request(capture)).toBe('approve')
   await computerUse(capture.inputs, context, { session, gate })
   state.epoch++
   const key = request({ action: 'key', key: 'a' })
-  expect(await broker.request(key)).toBe('approve')
+  const pending = broker.request(key)
+  if (process.platform === 'win32') expect(board.respondPermission('req', 'approve')).toBe(true)
+  expect(await pending).toBe('approve')
   await expect(computerUse(key.inputs, context, { session, gate })).rejects.toThrow(/capture again/)
   expect(calls()).toBe(0)
   expect(await broker.request(capture)).toBe('approve')

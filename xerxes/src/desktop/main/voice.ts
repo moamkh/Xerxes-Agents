@@ -4,6 +4,7 @@
 import { execFile } from 'node:child_process'
 import { OpenAiCompatibleTranscriptionPort, type TranscriptionPort } from '../../tools/transcription.js'
 import type { LocalSpeech } from './localSpeech.js'
+import type { WindowsSpeech } from './windowsSpeech.js'
 
 type Environment = Readonly<Record<string, string | undefined>>
 export const MAX_DICTATION_BYTES = 8 * 1024 * 1024
@@ -107,6 +108,7 @@ export async function desktopDictation(
   action: 'check' | 'transcribe', value: unknown, signal: AbortSignal,
   env: Environment, helper: string | null, local = runAppleSpeech,
   parakeet: Pick<LocalSpeech, 'warm' | 'transcribe'> | null = null,
+  windows: Pick<WindowsSpeech, 'check' | 'transcribe'> | null = null,
 ): Promise<string | boolean> {
   if (!value || typeof value !== 'object') throw new Error('Invalid dictation request')
   const row = value as Record<string, unknown>, language = dictationLanguage(row.language)
@@ -114,6 +116,11 @@ export async function desktopDictation(
     if (!parakeet) throw new Error('This build does not include the Parakeet speech engine.')
     if (action === 'check') { await untilAborted(parakeet.warm(), signal); return true }
     return untilAborted(parakeet.transcribe(microphonePcm(row)), signal)
+  }
+  if (row.engine === 'windows') {
+    if (!windows) throw new Error('Windows Speech requires Windows and an installed speech recognition language. Install one in Settings → Time & language → Speech, then relaunch Xerxes.')
+    if (action === 'check') return windows.check(language, signal)
+    return windows.transcribe(microphonePcm(row), language, signal)
   }
   if (row.engine === 'apple') {
     if (!helper) throw new Error('On-device speech requires macOS 26 or later and a build with Apple Speech.')

@@ -3,7 +3,7 @@
 
 import { realpathSync } from 'node:fs'
 import { symlink } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { expect, test } from 'bun:test'
 
@@ -44,9 +44,11 @@ test('credential registry rejects symlink escapes from an allowed root', () => w
 
 test('push sync reports byte caps, missing, failed, and escaped files without aborting the batch', async () => {
   const copyReqs: FileSyncCopyRequest[] = []; const statReqs: FileSyncStatRequest[] = []
-  const sizes = new Map<string, number>([['/host/workspace/small.txt', 4], ['/host/workspace/big.bin', 32], ['/host/workspace/broken.txt', 5]])
+  const localRoot = resolve('/host/workspace')
+  const local = (path: string): string => join(localRoot, path)
+  const sizes = new Map<string, number>([[local('small.txt'), 4], [local('big.bin'), 32], [local('broken.txt'), 5]])
   const ports: FileSyncPorts = {
-    copy: async r => { copyReqs.push(r); if (r.source.endsWith('/broken.txt')) throw new Error('transfer unavailable') },
+    copy: async r => { copyReqs.push(r); if (r.source === local('broken.txt')) throw new Error('transfer unavailable') },
     resolveRemotePath: p => p,
     stat: async r => { statReqs.push(r); const size = sizes.get(r.path); return size === undefined ? undefined : { size } },
   }
@@ -57,20 +59,20 @@ test('push sync reports byte caps, missing, failed, and escaped files without ab
     { localPath: 'broken.txt', remotePath: 'input/broken.txt' },
     { localPath: '../secret.txt', remotePath: 'input/secret.txt' },
     { localPath: 'small.txt', remotePath: '/outside/secret.txt' },
-  ], ports, { localRoot: '/host/workspace', maxBytes: 10, remoteRoot: '/sandbox/workspace' })
+  ], ports, { localRoot, maxBytes: 10, remoteRoot: '/sandbox/workspace' })
 
   expect(results).toEqual([
-    { bytes: 4, direction: 'push', localPath: '/host/workspace/small.txt', metadata: { request: 'small' }, remotePath: '/sandbox/workspace/input/small.txt', status: 'copied' },
-    { bytes: 32, direction: 'push', localPath: '/host/workspace/big.bin', metadata: {}, reason: 'max_bytes_exceeded', remotePath: '/sandbox/workspace/input/big.bin', status: 'skipped' },
-    { bytes: 0, direction: 'push', localPath: '/host/workspace/missing.txt', metadata: {}, reason: 'missing', remotePath: '/sandbox/workspace/input/missing.txt', status: 'skipped' },
-    { direction: 'push', error: expect.stringContaining('copy failed: transfer unavailable'), localPath: '/host/workspace/broken.txt', metadata: {}, remotePath: '/sandbox/workspace/input/broken.txt', status: 'failed' },
+    { bytes: 4, direction: 'push', localPath: local('small.txt'), metadata: { request: 'small' }, remotePath: '/sandbox/workspace/input/small.txt', status: 'copied' },
+    { bytes: 32, direction: 'push', localPath: local('big.bin'), metadata: {}, reason: 'max_bytes_exceeded', remotePath: '/sandbox/workspace/input/big.bin', status: 'skipped' },
+    { bytes: 0, direction: 'push', localPath: local('missing.txt'), metadata: {}, reason: 'missing', remotePath: '/sandbox/workspace/input/missing.txt', status: 'skipped' },
+    { direction: 'push', error: expect.stringContaining('copy failed: transfer unavailable'), localPath: local('broken.txt'), metadata: {}, remotePath: '/sandbox/workspace/input/broken.txt', status: 'failed' },
     { direction: 'push', error: expect.stringContaining('path validation failed'), localPath: '../secret.txt', metadata: {}, remotePath: 'input/secret.txt', status: 'failed' },
     { direction: 'push', error: expect.stringContaining('path validation failed'), localPath: 'small.txt', metadata: {}, remotePath: '/outside/secret.txt', status: 'failed' },
   ])
-  expect(statReqs.map(r => r.path)).toEqual(['/host/workspace/small.txt', '/host/workspace/big.bin', '/host/workspace/missing.txt', '/host/workspace/broken.txt'])
+  expect(statReqs.map(r => r.path)).toEqual(['/host/workspace/small.txt', '/host/workspace/big.bin', '/host/workspace/missing.txt', '/host/workspace/broken.txt'].map(p => resolve(p)))
   expect(copyReqs).toEqual([
-    { destination: '/sandbox/workspace/input/small.txt', destinationLocation: 'remote', direction: 'push', source: '/host/workspace/small.txt', sourceLocation: 'local' },
-    { destination: '/sandbox/workspace/input/broken.txt', destinationLocation: 'remote', direction: 'push', source: '/host/workspace/broken.txt', sourceLocation: 'local' },
+    { destination: '/sandbox/workspace/input/small.txt', destinationLocation: 'remote', direction: 'push', source: resolve('/host/workspace/small.txt'), sourceLocation: 'local' },
+    { destination: '/sandbox/workspace/input/broken.txt', destinationLocation: 'remote', direction: 'push', source: resolve('/host/workspace/broken.txt'), sourceLocation: 'local' },
   ])
 })
 
@@ -116,7 +118,7 @@ test('pull sync uses remote source paths and continues after a transfer failure'
   expect(results[1]).toMatchObject({ error: expect.stringContaining('copy failed: remote read denied') })
   expect(results[2]).toMatchObject({ bytes: 20, reason: 'max_bytes_exceeded' })
   expect(copyReqs).toEqual([
-    { destination: '/host/output/downloads/good.json', destinationLocation: 'local', direction: 'pull', source: '/sandbox/workspace/exports/good.json', sourceLocation: 'remote' },
-    { destination: '/host/output/downloads/bad.json', destinationLocation: 'local', direction: 'pull', source: '/sandbox/workspace/exports/bad.json', sourceLocation: 'remote' },
+    { destination: resolve('/host/output/downloads/good.json'), destinationLocation: 'local', direction: 'pull', source: '/sandbox/workspace/exports/good.json', sourceLocation: 'remote' },
+    { destination: resolve('/host/output/downloads/bad.json'), destinationLocation: 'local', direction: 'pull', source: '/sandbox/workspace/exports/bad.json', sourceLocation: 'remote' },
   ])
 })

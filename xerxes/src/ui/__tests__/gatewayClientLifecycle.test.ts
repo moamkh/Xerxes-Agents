@@ -589,8 +589,8 @@ describe('stale daemon rejection message', () => {
   }
 
   it.each([
-    ['names the exact command when the daemon is idle but not ours', { busy: false, pid: 4242 }, ['build mismatch (running running-build, expected expected-build)', 'not started by this Xerxes install', 'kill 4242'], ['idle']],
-    ['says to wait when something is genuinely still working', { busy: true, pid: 4242 }, ['still working', 'goes idle', 'kill 4242'], []],
+    ['names the exact command when the daemon is idle but not ours', { busy: false, pid: 4242 }, ['build mismatch (running running-build, expected expected-build)', 'not started by this Xerxes install', process.platform === 'win32' ? 'Stop-Process -Id 4242' : 'kill 4242'], ['idle']],
+    ['says to wait when something is genuinely still working', { busy: true, pid: 4242 }, ['still working', 'goes idle', process.platform === 'win32' ? 'Stop-Process -Id 4242' : 'kill 4242'], []],
     ['points at the pid file when it has no pid to name', { busy: false }, ['/tmp/x.pid'], ['kill undefined']],
   ])('%s', async (_name, opts, has, not) => {
     const message = await reject(opts)

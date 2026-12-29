@@ -45,9 +45,17 @@ test('a ledger from before tasks gains task and role columns and keeps its rows'
 }, 'xerxes-task-usage-'))
 
 const bonsai = { name: 'bonsai-local', provider: 'custom', base_url: 'http://127.0.0.1:11581/v1', api_key: '', model: 'ternary-bonsai-2-27b', data_trust: 'local', model_capabilities: {}, sampling: {} }
-const openrouter = { name: 'openrouter', provider: 'openrouter', base_url: 'https://openrouter.ai/api/v1', api_key: 'or-key', model: 'deepseek/deepseek-v4.1-flash', model_capabilities: {}, sampling: {} }
+const openrouter = { name: 'openrouter', provider: 'openrouter', base_url: 'https://openrouter.ai/api/v1', api_key: '', model: 'deepseek/deepseek-v4.1-flash', model_capabilities: {}, sampling: {} }
+
+class FixtureProfileStore extends ProfileStore {
+  // Keep usage reporting limited to this fixture's profiles, excluding machine subscriptions.
+  override list(): ReturnType<ProfileStore['list']> {
+    return super.list().filter(profile => profile.name === 'bonsai-local' || profile.name === 'openrouter')
+  }
+}
 
 test('session.usage reports the task model by model, where each ran, and the advisor limits', () => withTempDir(async root => {
+  using ledgerCleanup = { [Symbol.dispose]: () => closeModelUsageLedger() }
   openModelUsageLedger(join(root, 'usage', 'model-usage.sqlite'))
   const profilesFile = join(root, 'profiles.json')
   await writeFile(profilesFile, JSON.stringify({ profiles: { 'bonsai-local': bonsai, openrouter } }))
@@ -78,7 +86,7 @@ test('session.usage reports the task model by model, where each ran, and the adv
   }, {
     prefix: 'xerxes-task-usage-d-',
     serverOptions: {
-      profileStore: new ProfileStore(profilesFile),
+      profileStore: new FixtureProfileStore(profilesFile),
       modeSettings: { file: runtimeSettingsFile(join(root, 'daemon', 'config.json')), loaded: { advisor: { profile: 'openrouter', max_calls: 4, max_usd: 2 } }, env: {} },
     },
   })
@@ -141,6 +149,7 @@ test('an advisor call through the configured provider is charged to its task as 
     expect(row).toMatchObject({ model: 'stub-advisor', profile: 'stub-cloud', role: 'advisor', rounds: 1, inputTokens: 300, outputTokens: 50 })
     expect(row!.bytesSent).toBeGreaterThan(100)
   } finally {
+    closeModelUsageLedger()
     globalThis.fetch = origFetch
   }
 }, 'xerxes-task-usage-advisor-'))

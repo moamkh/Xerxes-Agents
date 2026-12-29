@@ -297,7 +297,7 @@ function spawnBunLoginProcess(options: {
 }): AcpSpawnedLoginProcess {
   const cleanEnv: Record<string, string> = {}
   for (const [k, v] of Object.entries(options.env)) if (typeof v === 'string') cleanEnv[k] = v
-  const proc = Bun.spawn([options.command, ...options.args], { cwd: options.cwd, env: cleanEnv, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' })
+  const proc = Bun.spawn([options.command, ...options.args], { cwd: options.cwd, env: cleanEnv, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', windowsHide: true })
   return {
     pid: proc.pid, stdout: proc.stdout, stderr: proc.stderr, exited: proc.exited,
     writeLine: line => { try { proc.stdin.write(`${line}\n`); void proc.stdin.flush() } catch { /* exited */ } },

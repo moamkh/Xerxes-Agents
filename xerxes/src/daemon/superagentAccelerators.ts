@@ -53,7 +53,7 @@ const isPlainRecord = (value: unknown): value is Record<string, unknown> => type
 async function defaultRunCommand(argv: readonly string[], options: { readonly env: Readonly<Record<string, string>>; readonly signal: AbortSignal }): Promise<AcceleratorCommandOutput> {
   options.signal.throwIfAborted()
   let child: ReturnType<typeof Bun.spawn>
-  try { child = Bun.spawn([...argv], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', env: { ...options.env } }) }
+  try { child = Bun.spawn([...argv], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', env: { ...options.env }, windowsHide: true }) }
   catch { return { stdout: '', exitCode: -1 } }
   const abort = () => { try { child.kill('SIGKILL') } catch { /* already exited */ } }
   options.signal.addEventListener('abort', abort, { once: true })

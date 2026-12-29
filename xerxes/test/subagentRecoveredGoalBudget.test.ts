@@ -81,7 +81,7 @@ test('recovered resume then sendInput reset keeps goal ownership and workspace',
   }))
   const snapshot: SpawnedAgentSnapshot = {
     id: 'recovered-reset-child', name: 'recovered-reset-child', title: 'recovered-reset-child', agentId: 'default', promptProfile: 'default',
-    sourceAgentId: sourceId, workspace: '/tmp/recovered-reset-workspace', status: 'interrupted', closed: false, createdAt: new Date().toISOString(),
+    sourceAgentId: sourceId, workspace: join(tmpdir(), 'recovered-reset-workspace'), status: 'interrupted', closed: false, createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(), queueSize: 0, lastInput: 'old work', modelCallBindings: [{ kind: 'goal', sessionId: sourceId, goalId: goal.id }]
   }
   try {

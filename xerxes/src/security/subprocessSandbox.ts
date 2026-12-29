@@ -183,7 +183,7 @@ export class SubprocessSandboxBackend implements SandboxBackend {
     try {
       const child = Bun.spawn([inv.command, ...inv.arguments_], {
         cwd, env: { ...this.environment }, stdin: inv.stdin === undefined ? 'ignore' : ENCODER.encode(inv.stdin),
-        stdout: 'pipe', stderr: 'pipe', signal: controller.signal, killSignal: 'SIGKILL', maxBuffer: inv.maxOutputChars * 8,
+        stdout: 'pipe', stderr: 'pipe', signal: controller.signal, killSignal: 'SIGKILL', maxBuffer: inv.maxOutputChars * 8, windowsHide: true,
       })
       const [exitCode, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
       if (timedOut) throw new SubprocessSandboxTimeoutError(request.toolName, inv.timeoutMs)

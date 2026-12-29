@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { protectNewWindowsPath } from '../security/windowsPrivate.js'
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { chmod, mkdir, open, readFile, rename, stat, unlink } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
@@ -123,7 +124,8 @@ export async function writePrivateFile(path: string, data: string): Promise<void
   let handle: Awaited<ReturnType<typeof open>> | undefined
   try {
     handle = await open(temp, 'wx', 0o600)
+    protectNewWindowsPath(temp)
     await handle.writeFile(data, 'utf8'); await handle.sync(); await handle.close(); handle = undefined
-    await rename(temp, path); await chmod(path, 0o600)
+    await rename(temp, path); if (process.platform !== 'win32') await chmod(path, 0o600)
   } catch (error) { await handle?.close().catch(() => undefined); await unlink(temp).catch(() => undefined); throw error }
 }

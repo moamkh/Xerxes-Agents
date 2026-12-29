@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { expect, test } from 'bun:test'
+import { join } from 'node:path'
 
 import { claudeCodeLogin } from '../src/auth/claudeCodeLogin.js'
 import { discoverUsageWindows, fetchKimiUsage, fetchZaiUsage, windowNameForSeconds, type ProviderUsageReport } from '../src/auth/usage.js'
@@ -194,7 +195,7 @@ test('Claude Code sign-in: keychain first, then ~/.claude/.credentials.json; exp
     platform: 'linux', now, environment: { CLAUDE_CONFIG_DIR: '/cfg' },
     readFileText: async p => { paths.push(p); return ccJson('from-file', 2_000, { refreshToken: 'r', subscriptionType: 'max' }) },
   })).accessToken).toBe('from-file')
-  expect(paths).toEqual(['/cfg/.credentials.json'])
+  expect(paths).toEqual([join('/cfg', '.credentials.json')])
 
   expect(await claudeCodeLogin({ platform: 'darwin', now, readKeychain: async () => undefined, readFileText: enoent }).catch(e => e)).toBeInstanceOf(ConfigurationError)
   const expired = await claudeCodeLogin({ platform: 'darwin', now, readKeychain: async () => ccJson('old', 500, { refreshToken: 'r', subscriptionType: 'max' }), readFileText: enoent }).catch(e => e)

@@ -16,6 +16,7 @@ import { SESSION_DENSITIES, UI_SCALES, applySessionDensity, applyTerminalFont, a
 import { isVscodeHost } from './host.js'
 import { BUILT_IN_PALETTE_NAME, DEFAULT_PALETTE_NAME, PALETTES, loadPalette, paletteVariant, savePalette, type Palette } from './palettes.js'
 import { SettingsActionRow, SettingsRow, SettingsSection, SettingsSwitchRow, readStorage, writeStorage } from './panelPrimitives.js'
+import { isWindowsPlatform, shortcutKeys } from './platform.js'
 import { isMacPlatform } from './runModeView.js'
 import { canRemoveProviderProfile, providerRowState, store, type Snapshot } from './store.js'
 import { setSidebarViewMode, useThreadInbox, type SidebarViewMode } from './threadInbox.js'
@@ -39,6 +40,7 @@ import { T3Icon, type T3IconName } from './T3Icons.js'
 import { TerminalsCard } from './TerminalsPanel.js'
 import { USAGE_GROUP_LABEL, usageGroupOf, type UsageGroupKind } from './UsagePanel.js'
 import { VoiceSettings } from './VoiceSettings.js'
+import { WindowsPermissionsCard } from './WindowsPermissionsPanel.js'
 import { ChipChoice, moveCardRadio } from './XChoice.js'
 import type { CachedModel, ModelChoice, PermissionMode, ProviderRow, SettingsTab } from './types.js'
 import { VSCODE_APPEARANCE_DEFAULTS, normalizeVscodeFontSize, normalizeVscodePalette, normalizeVscodeSessionDensity, normalizeVscodeUiScale, type VscodeUiScale } from '../vscodeAppearanceShared.js'
@@ -84,7 +86,7 @@ const AboutRows = (): ReactElement => (
     <SettingsRow title="Third-party trademarks" subtitle={THIRD_PARTY_TRADEMARK_NOTICE} />
   </div>
 )
-const PickerKeyHints = (): ReactElement => <span className="keyhints"><span><kbd>↑↓</kbd> select</span><span><kbd>⏎</kbd> use</span><span><kbd>Esc</kbd> close</span></span>
+const PickerKeyHints = (): ReactElement => <span className="keyhints"><span><kbd>↑↓</kbd> select</span><span><kbd>{shortcutKeys('⏎', isMacPlatform())}</kbd> use</span><span><kbd>Esc</kbd> close</span></span>
 const ChoiceRowBody = ({ name, desc, current }: { name: string; desc?: string; current: boolean }): ReactElement => (
   <><span className={`dot ${current ? 'dot--live' : 'dot--idle'}`} /><span className="mrow__name">{name}</span><span className="mrow__tags">{desc ? <span className="mrow__desc">{desc}</span> : null}{current ? <span className="tag tag--fast"><Icon name="check" size={11} /> current</span> : null}</span></>
 )
@@ -130,10 +132,20 @@ const SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsGroup> = ['App', 'Models & agen
 const VSCODE_SECTIONS: ReadonlyArray<{ id: SettingsTab; label: string }> = [
   { id: 'general', label: 'Appearance' }, { id: 'models', label: 'Models' }, { id: 'intelligence', label: 'Intelligence' }, { id: 'permissions', label: 'Permissions' },
 ]
+const settingsTabsForPlatform = (): typeof SETTINGS_TABS => SETTINGS_TABS.flatMap(tab => {
+  if (tab.id !== 'macos' || isMacPlatform()) return [tab]
+  return isWindowsPlatform() ? [{ ...tab, label: 'Windows permissions' }] : []
+})
 
+const WINDOWS_PERMISSIONS_TERMS = 'microphone privacy notifications windows settings system dictation voice banners sounds'
+const NON_MAC_VOICE_TERMS = SETTINGS_TERMS.voice.replace(' apple', '').replace(' background wake artemis xerxes hey hands-free', '')
 export function matchingSettingsTabs(query: string): typeof SETTINGS_TABS {
   const words = query.toLowerCase().trim().split(/\s+/)
-  return SETTINGS_TABS.filter(tab => words.every(w => `${tab.label} ${tab.group} ${SETTINGS_TERMS[tab.id]}`.toLowerCase().includes(w)))
+  return settingsTabsForPlatform().filter(tab => {
+    const terms = tab.id === 'macos' && isWindowsPlatform() ? WINDOWS_PERMISSIONS_TERMS
+      : tab.id === 'voice' && !isMacPlatform() ? NON_MAC_VOICE_TERMS : SETTINGS_TERMS[tab.id]
+    return words.every(w => `${tab.label} ${tab.group} ${terms}`.toLowerCase().includes(w))
+  })
 }
 
 /** Key handler for SettingsModal: closes on Escape or ⌘,/Ctrl+, when Settings is the top modal. */
@@ -156,7 +168,7 @@ export function SettingsModal({ snap }: { snap: Snapshot }): ReactElement | null
   useDialogFocus(ref, snap.settingsOpen)
   const [tabFilter, setTabFilter] = useState('')
   const [scrolledSection, setScrolledSection] = useState<SettingsTab | null>(null)
-  const vscode = isVscodeHost()
+  const vscode = isVscodeHost(), settingsTabs = settingsTabsForPlatform()
 
   useEffect(() => { if (!snap.settingsOpen) setTabFilter(''); if (!snap.settingsOpen) setScrolledSection(null) }, [snap.settingsOpen])
   useEffect(() => { setScrolledSection(null) }, [snap.settingsTab])
@@ -191,7 +203,7 @@ export function SettingsModal({ snap }: { snap: Snapshot }): ReactElement | null
   const closeOnBackdrop = (event: ReactMouseEvent<HTMLDivElement>): void => { if (event.target === event.currentTarget) store.closeSettings() }
   const activeTab: SettingsTab = vscode
     ? (scrolledSection ?? (VSCODE_SECTIONS.some(s => s.id === snap.settingsTab) ? snap.settingsTab : 'general'))
-    : (SETTINGS_TABS.some(t => t.id === snap.settingsTab) ? snap.settingsTab : 'general')
+    : (settingsTabs.some(t => t.id === snap.settingsTab) ? snap.settingsTab : 'general')
 
   const jumpTo = (id: SettingsTab): void => {
     setScrolledSection(id); store.setSettingsTab(id)
@@ -206,7 +218,7 @@ export function SettingsModal({ snap }: { snap: Snapshot }): ReactElement | null
     setScrolledSection(prev => (prev === current ? prev : current))
   }
 
-  const activeTabMeta = SETTINGS_TABS.find(t => t.id === activeTab) ?? SETTINGS_TABS[0]!
+  const activeTabMeta = settingsTabs.find(t => t.id === activeTab) ?? settingsTabs[0]!
   const filteredTabs = matchingSettingsTabs(tabFilter)
   const clearFilter = (): void => { setTabFilter(''); searchInputRef.current?.focus() }
   const tabPages: Record<SettingsTab, () => ReactElement> = {
@@ -214,7 +226,7 @@ export function SettingsModal({ snap }: { snap: Snapshot }): ReactElement | null
     general: () => <GeneralCard snap={snap} />, models: () => <ModelsCard snap={snap} />, intelligence: () => <AgentIntelligenceCard snap={snap} />,
     agents: () => <AgentPresetsCard snap={snap} />, permissions: () => <PermissionsCard snap={snap} />, channels: () => <ChannelsCard snap={snap} />,
     mcp: () => <McpCard key={JSON.stringify([snap.connection, snap.storageScope, snap.sessionKey, snap.currentId, snap.cwd, snap.sessionOpenRevision, snap.acpBinding?.agent_id])} snap={snap} />, terminals: () => <TerminalsCard snap={snap} settings />, lsp: () => <LspCard snap={snap} />,
-    hub: () => <HubPhoneCard />, voice: () => <VoiceSettings />, macos: () => <MacPermissionsCard />,
+    hub: () => <HubPhoneCard />, voice: () => <VoiceSettings />, macos: () => isWindowsPlatform() ? <WindowsPermissionsCard /> : <MacPermissionsCard />,
   }
 
   return (
@@ -365,7 +377,7 @@ function useNativeSwitches() {
     void Promise.all([window.xerxes?.testNotification?.(), window.xerxes?.getNotificationStatus?.()]).then(([sent, status]) => {
       const os = status?.os; if (os) setNotifyOsStatus(pickOsStatus(os))
       setNotifyTestNote(os?.permission === 'disabled' || os?.permission === 'none_style'
-        ? (os.message ?? 'Blocked by macOS System Settings — click System Settings to enable Banners for Xerxes Agents.')
+        ? (os.message ?? (isMacPlatform() ? 'Blocked by macOS System Settings — click System Settings to enable Banners for Xerxes Agents.' : isWindowsPlatform() ? 'Blocked in Windows Settings — enable notifications for Xerxes Agents.' : 'Blocked in system settings — enable notifications for Xerxes Agents.'))
         : isMacPlatform()
           ? sent ? 'Confirmed in Notification Center. If you missed the banner, check Focus and the Desktop alert setting.' : 'Could not confirm the test alert in Notification Center. Check Xerxes Agents in System Settings.'
           : sent ? 'System notification sent.' : 'Could not confirm delivery. Check notification settings for Xerxes Agents.')
@@ -530,7 +542,7 @@ function StyleField(): ReactElement {
   return (
     <ControlRow id="style-label" label="Style" className="settings-row-control style-field" note={vscode
       ? `${STYLE_NOTES[style]}. Saved as Xerxes: Style in VS Code settings; high-contrast themes keep VS Code's colours.`
-      : `${STYLE_NOTES[style]}. Colour themes and backgrounds work in both styles (${isMacPlatform() ? '⌘K' : 'Ctrl+K'}).`}>
+      : `${STYLE_NOTES[style]}. Colour themes and backgrounds work in both styles (${shortcutKeys('⌘K', isMacPlatform())}).`}>
       <ChipChoice variant="segments" ariaLabelledBy="style-label" label="Style" value={style} onChange={next => { chooseStyle(next); setStyle(next) }}
         options={STYLES.map(value => ({ value, label: STYLE_LABELS[value], hint: STYLE_NOTES[value] }))} />
     </ControlRow>
@@ -686,10 +698,10 @@ function GeneralCard({ snap }: { snap: Snapshot }): ReactElement {
           <SettingsSwitchRow title="Launch at login" description="Open Xerxes when you sign in" checked={loginItem === true} disabled={loginItem === null} onChange={toggleLoginItem} />
           <SettingsSwitchRow title="Notifications" checked={notifications} onChange={toggleNotifications}
             description="Get system alerts for replies, approvals, artifacts and completed or interrupted tasks. Missed alerts appear in the app."
-            status={notifyBlocked ? (notifyOsStatus?.message ?? 'Blocked in macOS System Settings — enable Allow Notifications and Banners for Xerxes Agents.') : notifyTestNote}
+            status={notifyBlocked ? (notifyOsStatus?.message ?? (isMacPlatform() ? 'Blocked in macOS System Settings — enable Allow Notifications and Banners for Xerxes Agents.' : isWindowsPlatform() ? 'Blocked in Windows Settings — enable notifications for Xerxes Agents.' : 'Blocked in system settings — enable notifications for Xerxes Agents.')) : notifyTestNote}
             actions={<>
               {typeof window !== 'undefined' && typeof window.xerxes?.openNotificationSettings === 'function' && (
-                <button type="button" className={notifyBlocked ? 'btn btn--primary' : 'btn btn--ghost'} onClick={() => { void window.xerxes?.openNotificationSettings?.() }}>Open System Settings</button>
+                <button type="button" className={notifyBlocked ? 'btn btn--primary' : 'btn btn--ghost'} onClick={() => { void window.xerxes?.openNotificationSettings?.() }}>{isWindowsPlatform() ? 'Open Windows Settings' : 'Open System Settings'}</button>
               )}
               {typeof window !== 'undefined' && typeof window.xerxes?.testNotification === 'function' && (
                 <button type="button" className="btn btn--ghost" disabled={!notifications} onClick={runNotificationTest}>Send test notification</button>
@@ -862,7 +874,8 @@ function ModelsCard({ snap }: { snap: Snapshot }): ReactElement {
             {sortedProviders.map((provider, index) => {
               const row = providerRowState(snap, provider), slot = slots.get(provider.name), kind = providerGroup(provider)
               const name = provider.label || provider.name, removeLabel = slot?.remove ? 'Remove account' : 'Remove profile'
-              const tone = row.chip === 'Mac not connected' ? 'needs' : row.chip === 'host default' ? 'quiet' : 'accent'
+              const chip = row.chip === 'Mac not connected' && !isMacPlatform() ? 'Computer not connected' : row.chip
+              const tone = row.chip === 'Mac not connected' || row.chip === 'Computer not connected' ? 'needs' : row.chip === 'host default' ? 'quiet' : 'accent'
               return (
                 <Fragment key={provider.name}>
                   {(index === 0 || providerGroup(sortedProviders[index - 1]!) !== kind) && <div className="provgroup">{USAGE_GROUP_LABEL[kind]}</div>}
@@ -872,7 +885,7 @@ function ModelsCard({ snap }: { snap: Snapshot }): ReactElement {
                         <span className="provcard__title">
                           <span className="provcard__name">{slot && slot.account.kind !== 'api_key' ? slot.account.label : name}</span>
                           <span className="provcard__badge provcard__badge--quiet">{accountKindLabel(slot ? slot.account.kind : provider.signsIn ? 'sign-in' : 'api_key')}</span>
-                          {row.chip ? <span className={`provcard__badge provcard__badge--${tone}`}>{row.chip}</span> : null}
+                          {chip ? <span className={`provcard__badge provcard__badge--${tone}`}>{chip}</span> : null}
                           {provider.local === true && <span className="provcard__badge provcard__badge--quiet">on this machine</span>}
                           {snap.runMode?.mode === 'hybrid' && snap.runMode.worker?.profile === provider.name && <span className="provcard__badge provcard__badge--quiet">Hybrid lead</span>}
                         </span>
@@ -1078,7 +1091,7 @@ function PermissionsCard({ snap }: { snap: Snapshot }): ReactElement {
         {snap.permissionError && <p role="alert" className="studio-error">{snap.permissionError}</p>}
       </SettingsSection>
       <SettingsSection title="Approval shortcuts" description="Use these keys while a request is showing.">
-        <div className="rowlist settings-group"><div className="row"><div className="row__s keyhints"><span><kbd>1</kbd> or <kbd>{isMacPlatform() ? '⌘' : 'Ctrl'}</kbd><kbd>↵</kbd> Allow once</span><span><kbd>2</kbd> Allow for this session</span><span><kbd>3</kbd> Deny</span></div></div></div>
+        <div className="rowlist settings-group"><div className="row"><div className="row__s keyhints"><span><kbd>1</kbd> or <kbd>{isMacPlatform() ? '⌘' : 'Ctrl'}</kbd><kbd>{shortcutKeys('⏎', isMacPlatform())}</kbd> Allow once</span><span><kbd>2</kbd> Allow for this session</span><span><kbd>3</kbd> Deny</span></div></div></div>
       </SettingsSection>
     </>
   )
@@ -1283,7 +1296,7 @@ function CommandPaletteOpen({ snap }: { snap: Snapshot }): ReactElement {
       { id: 'compact', label: '/compact · Compact this task now', run: () => void store.submit('/compact') },
       ...STYLES.filter(s => s !== currentStyle).map(next => ({ id: `style:${next}`, icon: 'half' as const, label: `Switch to ${STYLE_LABELS[next]} style`, run: () => chooseStyle(next) })),
       ...([['light', 'Use the light theme'], ['dark', 'Use the dark theme'], ['system', 'Follow the system theme']] as const).filter(([c]) => c !== themeChoice).map(([c, label]) => ({ id: `theme:${c}`, icon: 'half' as const, label, run: () => setThemeChoice(c) })),
-      { id: 'settings', icon: 'settings', label: 'Settings…', hint: mac ? '⌘,' : 'Ctrl+,', run: () => store.openSettings() },
+      { id: 'settings', icon: 'settings', label: 'Settings…', hint: shortcutKeys('⌘,', isMacPlatform()), run: () => store.openSettings() },
       { id: 'models-settings', icon: 'spark', label: 'Models & Providers settings…', run: () => store.openSettings('models') },
       { id: 'intelligence-settings', icon: 'spark', label: 'Agent intelligence settings…', run: () => store.openSettings('intelligence') },
       { id: 'permissions', icon: 'shield', label: 'Permissions settings…', run: () => store.openSettings('permissions') },
@@ -1335,10 +1348,10 @@ function CommandPaletteOpen({ snap }: { snap: Snapshot }): ReactElement {
               <span className="prow__ico">{action.icon && <Icon name={action.icon} size={14} />}</span><span className="command-palette__label">{action.label}</span>{action.hint ? <span className="prow__kbd">{action.hint}</span> : null}
             </button>
           ))}
-          {filtered.length === 0 && <div className="modelpop__status" role="status">{needle.startsWith('/') ? <>No match. Press ⏎ to send “{needle}” to the runtime.</> : 'No matching command.'}</div>}
+          {filtered.length === 0 && <div className="modelpop__status" role="status">{needle.startsWith('/') ? <>No match. Press {shortcutKeys('⏎', isMacPlatform())} to send “{needle}” to the runtime.</> : 'No matching command.'}</div>}
         </div>
         <div className="palette__foot">
-          <span><kbd>↑↓</kbd> select</span><span><kbd>⏎</kbd> run</span>
+          <span><kbd>↑↓</kbd> select</span><span><kbd>{shortcutKeys('⏎', isMacPlatform())}</kbd> run</span>
           <span className="palette__hint">{needle.startsWith('/') ? 'Enter sends this command' : 'Type / for runtime commands'}</span>
           <button type="button" className="palette__close" aria-label="Close command palette" title="Close (Esc)" onClick={() => store.closePalette()}><kbd>Esc</kbd><T3Icon name="close" size={14} /></button>
         </div>

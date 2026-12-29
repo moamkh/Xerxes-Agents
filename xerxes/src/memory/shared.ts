@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { protectNewWindowsPath } from '../security/windowsPrivate.js'
 import { Database, type SQLQueryBindings, type Statement } from 'bun:sqlite'
 import { mkdirSync } from 'node:fs'
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises'
@@ -94,6 +95,7 @@ export async function atomicWriteFile(path: string, data: string | Uint8Array, o
     const handle = await open(tmp, 'wx', options.mode ?? 0o600)
     try {
       try {
+        if (options.mode === 0o600) protectNewWindowsPath(tmp)
         if (typeof data === 'string') await handle.writeFile(data, 'utf8')
         else await handle.writeFile(data)
         if (options.sync) await handle.sync()

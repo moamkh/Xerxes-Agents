@@ -170,7 +170,7 @@ test.each(['edit', 'create', 'delete'] as const)('reviewed restore refuses a con
   if (change === 'delete') expect(existsSync(p)).toBe(false); else expect(read(p)).toBe(change === 'edit' ? 'concurrent\n' : 'reviewed\n')
   if (change === 'create') expect(read(join(ws, 'new.txt'))).toBe('concurrent\n')
   await snaps.rollback(target.id, (await snaps.preview(target.id)).revision)
-  expect(read(p)).toBe('target\n')
+  expect(read(p).replaceAll('\r\n', '\n')).toBe('target\n')
 }))
 
 test('restore revisions cannot be reused for another snapshot target', () => withWs(async ({ ws, snaps }) => {
@@ -195,7 +195,7 @@ test.each(['directory', 'file-parent', 'symlink-parent'] as const)('restore pref
 }))
 
 test('file-scoped preview restores a literal filename while preserving later unrelated edits', () => withWs(async ({ ws, snaps }) => {
-  const filename = ' a[1].txt '; wr(join(ws, filename), 'target'); wr(join(ws, 'other.txt'), 'original other')
+  const filename = process.platform === 'win32' ? ' a[1] .txt' : ' a[1].txt '; wr(join(ws, filename), 'target'); wr(join(ws, 'other.txt'), 'original other')
   const target = await snaps.snapshot('target'); wr(join(ws, filename), 'reviewed')
   const preview = await snaps.preview(target.id, true, filename)
   expect(preview.files).toContain(filename); expect(preview.action).toBe('restore')

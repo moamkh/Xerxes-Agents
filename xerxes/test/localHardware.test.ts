@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { describe, expect, test } from 'bun:test'
+import { resolve } from 'node:path'
 
 import { BUILTIN_MODELS, GIB, catalogWithConfig, launchCtxSize, parseLocalConfig, selectModel } from '../src/local/catalog.js'
 import { parseNvidiaSmi, probeHardware, type HardwarePorts, type HardwareProfile } from '../src/local/hardware.js'
@@ -100,7 +101,7 @@ describe('catalog', () => {
 describe('parseLocalConfig', () => {
   test('defaults', () => {
     const cfg = parseLocalConfig({}, { XERXES_HOME: '/tmp/xh' })
-    expect(cfg.modelsDir).toBe('/tmp/xh/local/models'); expect(cfg.port).toBe(11581); expect(cfg.llamaServerPath).toBeUndefined(); expect(cfg.models).toEqual({})
+    expect(cfg.modelsDir).toBe(resolve('/tmp/xh', 'local', 'models')); expect(cfg.port).toBe(11581); expect(cfg.llamaServerPath).toBeUndefined(); expect(cfg.models).toEqual({})
   })
 
   test('env wins over the file', () => {

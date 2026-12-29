@@ -4,7 +4,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 
 import {
   buildPhononHelper, cargoCandidates, cargoEnv, FALLBACK_VOICE_OPT_OUT, findCargo, missingCargoMessage,
@@ -51,12 +51,12 @@ function fakeCargo(opts: { version?: string; build?: 'ok' | 'fail' | 'tiny' | 'w
 }
 
 test('candidates include the normal rustup home location even when PATH is sparse', () => {
-  const list = cargoCandidates({ PATH: '/usr/bin:/bin' }, '/Users/me')
-  expect(list.map(c => c.path)).toContain('/Users/me/.cargo/bin/cargo')
+  const list = cargoCandidates({ PATH: ['/usr/bin', '/bin'].join(delimiter) }, '/Users/me')
+  expect(list.map(c => c.path)).toContain(join('/Users/me', '.cargo', 'bin', 'cargo'))
   expect(list.map(c => c.path)).toContain('/opt/homebrew/bin/cargo')
-  expect(list[0]!.path).toBe('/usr/bin/cargo')
+  expect(list[0]!.path).toBe(join('/usr/bin', 'cargo'))
   // Explicit CARGO wins, relative PATH entries are ignored.
-  const explicit = cargoCandidates({ CARGO: '/x/cargo', PATH: 'rel:/usr/bin', CARGO_HOME: '/ch' }, undefined)
+  const explicit = cargoCandidates({ CARGO: '/x/cargo', PATH: ['rel', '/usr/bin'].join(delimiter), CARGO_HOME: '/ch' }, undefined)
   expect(explicit.map(c => c.source)).toEqual(['CARGO', 'PATH', 'CARGO_HOME', 'Homebrew', 'Homebrew (Intel)'])
 })
 
@@ -64,13 +64,13 @@ test('sparse PATH still finds ~/.cargo/bin/cargo and puts its directory on the c
   const home = await temp()
   await executable(join(home, '.cargo/bin/cargo'))
   const { run, envs } = fakeCargo()
-  const found = await findCargo({ env: { PATH: '/usr/bin:/bin' }, home, run })
+  const found = await findCargo({ env: { PATH: ['/usr/bin', '/bin'].join(delimiter) }, home, run })
   expect(found.ok).toBe(true)
   if (!found.ok) return
   expect(found.cargo).toBe(join(home, '.cargo/bin/cargo'))
   expect(found.source).toBe('~/.cargo/bin')
   expect(found.version).toMatch(/^cargo 1\.93\.0/)
-  expect(envs[0]!.PATH!.split(':')[0]).toBe(join(home, '.cargo/bin'))
+  expect(envs[0]!.PATH!.split(delimiter)[0]).toBe(join(home, '.cargo/bin'))
   expect(envs[0]!.RUSTUP_AUTO_INSTALL).toBe('0')
 })
 
@@ -95,7 +95,7 @@ test('a rustup proxy without a toolchain is refused with its error, never treate
   expect(found.rejected.join('\n')).toContain('no default toolchain configured')
 })
 
-test('world-writable or non-executable cargo candidates are refused', async () => {
+if (process.platform !== 'win32') test('world-writable or non-executable cargo candidates are refused', async () => {
   const dir = await temp()
   const cargo = join(dir, 'bin/cargo')
   await executable(cargo)
@@ -111,10 +111,21 @@ test('world-writable or non-executable cargo candidates are refused', async () =
   expect(await untrustedReason(join(dir, 'nope'))).toBe('not found')
 })
 
+test.if(process.platform === 'win32')('Windows cargo candidates require a regular file without POSIX mode assumptions', async () => {
+  const dir = await temp(), cargo = join(dir, 'bin/cargo')
+  expect(await untrustedReason(cargo)).toBe('not found')
+  await executable(cargo)
+  expect(await untrustedReason(cargo)).toBeUndefined()
+  await rm(cargo)
+  await mkdir(cargo)
+  expect(await untrustedReason(cargo)).toBe('not a regular file')
+})
+
 test('cargoEnv keeps the inherited PATH after the toolchain directory without duplicates', () => {
-  const env = cargoEnv({ PATH: '/a:/u/.cargo/bin:/b', HOME: '/u' }, '/u/.cargo/bin/cargo')
-  expect(env.PATH).toBe('/u/.cargo/bin:/a:/b')
-  expect(env.HOME).toBe('/u')
+  const a = join('/a'), home = join('/u'), cargoDir = join(home, '.cargo/bin'), b = join('/b')
+  const env = cargoEnv({ PATH: [a, cargoDir, b].join(delimiter), HOME: home }, join(cargoDir, 'cargo'))
+  expect(env.PATH).toBe([cargoDir, a, b].join(delimiter))
+  expect(env.HOME).toBe(home)
 })
 
 test('helper validation rejects missing, truncated, non-executable, wrong-CPU and non-Mach-O helpers', async () => {
@@ -126,7 +137,8 @@ test('helper validation rejects missing, truncated, non-executable, wrong-CPU an
   await executable(path, fakeHelper())
   expect(await validatePhononHelper(path, process.arch, 'darwin')).toEqual([])
   await chmod(path, 0o644)
-  expect((await validatePhononHelper(path, process.arch, 'darwin')).join('\n')).toContain('not executable')
+  if (process.platform === 'win32') expect(await validatePhononHelper(path, process.arch, 'darwin')).toEqual([])
+  else expect((await validatePhononHelper(path, process.arch, 'darwin')).join('\n')).toContain('not executable')
   await executable(path, fakeHelper(process.arch === 'arm64' ? 'x64' : 'arm64'))
   expect((await validatePhononHelper(path, process.arch, 'darwin')).join('\n')).toContain('different CPU')
   await executable(path, new Uint8Array(300 * 1024).fill(0x41))
@@ -189,7 +201,7 @@ test.each([
 ])('compile remaps build paths and preserves $name', async ({ flags, args }) => {
   const root = await temp(), pkg = join(root, 'demo project'), out = join(root, 'out')
   const cargoPath = join(root, 'bin/cargo')
-  const home = '/Users/demo', cargoHome = '/demo cargo/cache', targetDir = join(pkg, 'demo target')
+  const home = join('/Users/demo'), cargoHome = join('/demo cargo/cache'), targetDir = join(pkg, 'demo target')
   await fakePackage(pkg)
   await executable(cargoPath)
   const cargo = fakeCargo()
@@ -200,8 +212,8 @@ test.each([
   const remaps = encoded.slice(0, encoded.length - args.length)
   const workspace = `--remap-path-prefix=${pkg}=/build/workspace`
   const target = `--remap-path-prefix=${targetDir}=/build/target`
-  expect(remaps).toContain(`--remap-path-prefix=${home}=/build/home`)
-  expect(remaps).toContain(`--remap-path-prefix=${cargoHome}=/build/cargo`)
+  expect(remaps).toContain(`--remap-path-prefix=${resolve(home)}=/build/home`)
+  expect(remaps).toContain(`--remap-path-prefix=${resolve(cargoHome)}=/build/cargo`)
   expect(remaps).toContain(workspace)
   expect(remaps).toContain(target)
   expect(remaps.indexOf(workspace)).toBeLessThan(remaps.indexOf(target))

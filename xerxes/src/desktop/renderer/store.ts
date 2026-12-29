@@ -112,7 +112,7 @@ import type {
   WorkspaceTab,
 } from './types.js'
 import { harnessOriginOf } from './types.js'
-import { localSetupJobView, localStatusView, runModeView } from './runModeView.js'
+import { localMachineLabel, localMachineNoun, localSetupJobView, localStatusView, runModeView } from './runModeView.js'
 import { isLegacyHarnessPrompt, withoutTurnContext } from './transcriptContent.js'
 
 export type Connection = 'connecting' | 'online' | 'offline'
@@ -554,11 +554,11 @@ export function canRemoveProviderProfile(row: ProviderRow): boolean {
 export function providerRowState(frame: Pick<Snapshot, 'storageScope' | 'providerRelay'>, row: { readonly name: string; readonly active: boolean; readonly signsIn: boolean }): { inUse: boolean; viaMac: boolean; chip: string | null; status: string } {
   const viaMac = runsOnThisComputer(frame, row), relay = frame.providerRelay
   if (relay?.bound) {
-    if (relay.profile === row.name) return { inUse: true, viaMac: true, chip: relay.live ? 'via this Mac' : relay.reconnecting ? 'reconnecting' : 'Mac not connected', status: relay.live ? 'in use' : relay.reconnecting ? 'reconnecting to this computer' : 'needs this computer' }
-    return { inUse: false, viaMac, chip: row.active ? 'host default' : null, status: viaMac ? 'runs on this Mac' : 'saved' }
+    if (relay.profile === row.name) return { inUse: true, viaMac: true, chip: relay.live ? `via ${localMachineLabel()}` : relay.reconnecting ? 'reconnecting' : `${localMachineNoun(true)} not connected`, status: relay.live ? 'in use' : relay.reconnecting ? `reconnecting to ${localMachineLabel()}` : `needs ${localMachineLabel()}` }
+    return { inUse: false, viaMac, chip: row.active ? 'host default' : null, status: viaMac ? `runs on ${localMachineLabel()}` : 'saved' }
   }
   if (row.active && !viaMac) return { inUse: true, viaMac: false, chip: 'active', status: 'in use' }
-  return { inUse: false, viaMac, chip: row.active ? 'host default' : null, status: viaMac ? 'runs on this Mac' : 'saved' }
+  return { inUse: false, viaMac, chip: row.active ? 'host default' : null, status: viaMac ? `runs on ${localMachineLabel()}` : 'saved' }
 }
 export function providerRelayView(value: unknown): ProviderRelayView | null {
   const row = recOf(value)

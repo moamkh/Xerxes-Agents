@@ -837,18 +837,18 @@ describe('SSH & remote performance regressions — wire history budget & direct 
       provider: 'codex', transport: 'acp', available: true, binaryPath: '/opt/bin/codex-acp', args: ['--stdio']
     })
     const withCodexAcpBin = discoverExternalAcpAgents({
-      env: { HOME: '/home/demo', PATH: '/usr/local/bin' }, homeDir: '/home/demo', binaryExists: p => p === '/usr/local/bin/codex-acp',
+      env: { HOME: '/home/demo', PATH: '/usr/local/bin' }, homeDir: '/home/demo', binaryExists: p => p === join('/usr/local/bin', 'codex-acp'),
       readConfigText: () => undefined
     })
     expect(withCodexAcpBin.find(a => a.id === 'codex')).toMatchObject({
-      provider: 'codex', transport: 'acp', available: true, binaryPath: '/usr/local/bin/codex-acp'
+      provider: 'codex', transport: 'acp', available: true, binaryPath: join('/usr/local/bin', 'codex-acp')
     })
     const withCodexCli = discoverExternalAcpAgents({
-      env: { HOME: '/home/demo', PATH: '/usr/local/bin' }, homeDir: '/home/demo', binaryExists: p => p === '/usr/local/bin/codex',
+      env: { HOME: '/home/demo', PATH: '/usr/local/bin' }, homeDir: '/home/demo', binaryExists: p => p === join('/usr/local/bin', 'codex'),
       readConfigText: () => undefined
     })
     expect(withCodexCli.find(a => a.id === 'codex')).toMatchObject({
-      provider: 'codex', transport: 'codex-exec-json', available: true, binaryPath: '/usr/local/bin/codex'
+      provider: 'codex', transport: 'codex-exec-json', available: true, binaryPath: join('/usr/local/bin', 'codex')
     })
 
     const spawnedCalls: Array<{ bin: string; args: readonly string[] }> = []

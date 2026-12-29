@@ -15,7 +15,8 @@ test('bundled skills name Xerxes tools, not tool names from other harnesses', as
   const root = join(import.meta.dir, '..', 'skills'), offenders: string[] = []
   for (const file of new Bun.Glob('**/*.md').scanSync(root)) {
     (await Bun.file(join(root, file)).text()).split('\n').forEach((line, i) => {
-      if (FOREIGN_TOOL_NAMES.test(line) && !ALLOWED.has(`${file}:${line.trim()}`)) offenders.push(`${file}:${i + 1}: ${line.trim().slice(0, 120)}`)
+      const allowanceKey = `${file.replaceAll('\\', '/')}:${line.trim()}`
+      if (FOREIGN_TOOL_NAMES.test(line) && !ALLOWED.has(allowanceKey)) offenders.push(`${file}:${i + 1}: ${line.trim().slice(0, 120)}`)
     })
   }
   expect(offenders).toEqual([])

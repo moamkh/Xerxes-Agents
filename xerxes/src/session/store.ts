@@ -70,14 +70,22 @@ export class FileSessionStore implements SessionStore {
   }
 
   listSessions(workspaceId?: string): string[] {
+    return this.sessionIds(workspaceId, workspaceId === undefined ? this.workspaceSubdirs() : [])
+  }
+
+  private sessionIds(workspaceId: string | undefined, subdirs: readonly string[]): string[] {
     if (workspaceId !== undefined) return sessionIdsInDirectory(join(this.baseDirectory, safeSegment(workspaceId, 'workspace_id')))
     const ids = new Set(sessionIdsInDirectory(this.baseDirectory))
-    for (const sub of this.workspaceSubdirs()) for (const id of sessionIdsInDirectory(join(this.baseDirectory, sub))) ids.add(id)
+    for (const sub of subdirs) for (const id of sessionIdsInDirectory(join(this.baseDirectory, sub))) ids.add(id)
     return [...ids]
   }
 
   loadSession(sessionId: string): SessionRecord | undefined {
-    const path = this.findSessionPaths(sessionId)[0]
+    return this.readSession(sessionId, this.workspaceSubdirs())
+  }
+
+  private readSession(sessionId: string, subdirs: readonly string[]): SessionRecord | undefined {
+    const path = this.findSessionPaths(sessionId, subdirs)[0]
     if (!path) return undefined
     const info = statSync(path, { throwIfNoEntry: false })
     if (!info) return undefined
@@ -102,23 +110,28 @@ export class FileSessionStore implements SessionStore {
   }
 
   search(query: string, options: SearchOptions = {}): SearchHit[] { return linearSessionSearch(this.listSessionRecords(), query, options) }
-  listSessionRecords(workspaceId?: string): SessionRecord[] { return loadAllSafe(this.listSessions(workspaceId), id => this.loadSession(id)) }
+  listSessionRecords(workspaceId?: string): SessionRecord[] {
+    // Use one directory snapshot throughout a listing, including duplicate resolution.
+    const subdirs = this.workspaceSubdirs()
+    return loadAllSafe(this.sessionIds(workspaceId, subdirs), id => this.readSession(id, subdirs))
+  }
 
   private workspaceSubdirs(): readonly string[] {
     const info = statSync(this.baseDirectory, { throwIfNoEntry: false })
     if (!info) return []
-    if (this.dirListCache && this.dirListCache.mtimeMs === info.mtimeMs) return this.dirListCache.subdirs
+    // On Windows a new directory entry can have the same timestamp as the last scan.
+    if (process.platform !== 'win32' && this.dirListCache && this.dirListCache.mtimeMs === info.mtimeMs) return this.dirListCache.subdirs
     const subdirs = readdirSync(this.baseDirectory, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name)
     this.dirListCache = { mtimeMs: info.mtimeMs, subdirs }
     return subdirs
   }
 
-  private findSessionPaths(sessionId: string): string[] {
+  private findSessionPaths(sessionId: string, subdirs = this.workspaceSubdirs()): string[] {
     const safeId = safeSegment(sessionId, 'session_id')
     const found: Array<{ path: string; mtimeMs: number }> = []
     const check = (p: string): void => { const info = statSync(p, { throwIfNoEntry: false }); if (info) found.push({ path: p, mtimeMs: info.mtimeMs }) }
     check(join(this.baseDirectory, `${safeId}.json`))
-    for (const sub of this.workspaceSubdirs()) check(join(this.baseDirectory, sub, `${safeId}.json`))
+    for (const sub of subdirs) check(join(this.baseDirectory, sub, `${safeId}.json`))
     if (found.length > 1) found.sort((a, b) => (b.mtimeMs - a.mtimeMs) || b.path.localeCompare(a.path))
     return found.map(e => e.path)
   }

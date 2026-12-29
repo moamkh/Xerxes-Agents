@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { emptyProjection, replaceSessionSummaries } from '../src/hub/projections.js'
 import { HubProtocolError, type HubActor } from '../src/hub/protocol.js'
 import { SUPERVISOR_SETUP_HINT, SupervisorGrantOverlay, createHubSupervisor, createUnsupportedSupervisorHandlers } from '../src/hub/supervisor/index.js'
-import { FakeIdentity, disposeAll, standardUsers, startFixture, tempDir, until } from './hubHarness.js'
+import { FakeIdentity, registerCleanup, disposeAll, standardUsers, startFixture, tempDir, until } from './hubHarness.js'
 import { T0, makeWorld, scriptedModel } from './hubSupervisorHarness.js'
 
 afterEach(disposeAll)
@@ -59,6 +59,7 @@ describe('supervisor service', () => {
     supervisor.attachSink({ send: (to, type) => { sent.push({ to, type }) } })
     const ctx = (who: string, grants = identity.grantsFor(who)) => ({ context: identity.context(who), grants })
     const invoke = (method: keyof typeof supervisor.handlers, who: ReturnType<typeof ctx>, params: Record<string, unknown>) => Promise.resolve().then(() => supervisor.handlers[method]!(who, params))
+    registerCleanup(() => supervisor.close())
     return { supervisor, identity, scripted, sent, ctx, invoke }
   }
   test('open returns the shared thread; submit stores an attributed message, runs one turn and delivers the reply', async () => {

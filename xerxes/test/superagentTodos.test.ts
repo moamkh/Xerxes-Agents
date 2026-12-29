@@ -25,7 +25,8 @@ test('to-do lists are isolated per owner and thread, persist across reopen, and 
     now = 2000
     expect(todos.write(a, [{ id: 'todo-1', content: 'Collect logs', status: 'completed' }, { id: 'todo-2', content: 'Write report', status: 'in_progress' }], 1).revision).toBe(2)
     db.close()
-    const reopened = new SupervisorTodos(new Database(path))
+    using connection = new Database(path)
+    const reopened = new SupervisorTodos(connection)
     expect(reopened.read(a)).toEqual({ revision: 2, updated_at: 2000, items: [{ id: 'todo-1', content: 'Collect logs', status: 'completed' }, { id: 'todo-2', content: 'Write report', status: 'in_progress' }] })
     // Clearing keeps the revision monotonic so an old revision-0 writer still fails.
     expect(reopened.write(a, [], 2)).toMatchObject({ revision: 3, items: [] })

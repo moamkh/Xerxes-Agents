@@ -98,7 +98,7 @@ test('git_apply_patch rejects patch paths that escape the workspace through an i
   expect(await Bun.file(join(outside, 'secret.txt')).text()).toBe('original\n')
   await expect(gitApplyPatch({ patch_content: '--- a/tracked.txt\n+++ b/../outside.txt\n@@ -1 +1 @@\n-before\n+pwned\n' }, paths)).rejects.toThrow('workspace root')
   expect(await gitApplyPatch({ patch_content: '--- a/tracked.txt\n+++ b/tracked.txt\n@@ -1 +1 @@\n-before\n+after\n' }, paths)).toBe('Patch applied successfully')
-  expect(await Bun.file(join(dir, 'tracked.txt')).text()).toBe('after\n')
+  expect((await Bun.file(join(dir, 'tracked.txt')).text()).replaceAll('\r\n', '\n')).toBe('after\n')
 }, 'xerxes-git-apply-outside-'), { files: { 'tracked.txt': 'before\n' }, commitMessage: 'initial', prefix: 'xerxes-tools-hardening-' }))
 
 test('ToolRegistry warns on duplicate registration while replace() stays the explicit override path', () => {

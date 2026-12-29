@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { openHubDatabase } from '../src/hub/sqlite.js'
 import { cursorScopeKey, decodeCursor } from '../src/hub/cursor.js'
 import { HubEventStore, HubEventStoreError, type UpstreamEventBatch } from '../src/hub/eventStore.js'
 import { HUB_LIMITS, utf8ByteLength } from '../src/hub/protocol.js'
@@ -105,7 +106,8 @@ describe('HubEventStore', () => {
   })
   test('byte retention frees a block below the quota instead of one row per insert', () => {
     const pad = { pad: 'x'.repeat(1000) }, probePath = dbPath(); store(probePath).ingest('r1', 'w1', batch([1], 'upstream-1', pad))
-    const one = new Database(probePath, { readonly: true }).query<{ bytes: number }, []>('SELECT bytes FROM events').get()!.bytes
+    using reader = new Database(probePath, { readonly: true })
+    const one = reader.query<{ bytes: number }, []>('SELECT bytes FROM events').get()!.bytes
     const value = store(':memory:', { retention: { maxBytes: Math.floor(one * 10.5), maxAgeMs: 86_400_000 } })
     for (let seq = 1; seq <= 10; seq++) value.ingest('r1', 'w1', batch([seq], 'upstream-1', pad))
     expect(value.oldestSequence()).toBe(1); value.ingest('r1', 'w1', batch([11], 'upstream-1', pad)); expect(value.oldestSequence()).toBe(3)
@@ -137,4 +139,16 @@ describe('HubEventStore', () => {
   test('closed stores fail with a typed storage error', () => {
     const value = store(); value.close(); expect(() => value.ingest('r1', 'w1', batch([1]))).toThrow(HubEventStoreError); expect(() => value.watermark()).toThrow(HubEventStoreError)
   })
+})
+
+test('Hub database closes even when stores retain more statements than the Bun query cache', () => {
+  const path = dbPath()
+  const db = openHubDatabase(path)
+  const queries = Array.from({ length: 48 }, (_, index) => db.query(`SELECT ${index} AS n`))
+  const prepared = db.prepare('SELECT 1')
+  expect(queries.at(-1)?.get()).toEqual({ n: 47 })
+  db.close()
+  rmSync(path)
+  expect(queries).toHaveLength(48)
+  expect(prepared).toBeDefined()
 })

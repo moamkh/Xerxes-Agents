@@ -142,7 +142,7 @@ export class MCPClient {
     try {
       const plan = planSpawn(expandStdioHomePath(this.config.command), this.config.args?.map(expandStdioHomePath))
       child = Bun.spawn(plan.argv, {
-        env: { ...process.env, ...this.config.env }, stderr: 'pipe', stdin: 'pipe', stdout: 'pipe',
+        env: { ...process.env, ...this.config.env }, stderr: 'pipe', stdin: 'pipe', stdout: 'pipe', windowsHide: true,
         ...(plan.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
       })
     } catch (error) { throw asConnectionError(error) }

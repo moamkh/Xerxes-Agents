@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { protectNewWindowsPath } from '../security/windowsPrivate.js'
 import { chmod, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { xerxesHome } from '../core/paths.js'
@@ -36,7 +37,8 @@ export function hubPaths(environment: Record<string, string | undefined> = proce
 
 export async function ensureHubDirectories(paths: HubPaths = hubPaths()): Promise<void> {
   for (const directory of [paths.stateDir, paths.logsDir]) {
-    await mkdir(directory, { recursive: true, mode: 0o700 })
-    await chmod(directory, 0o700)
+    const created = await mkdir(directory, { recursive: true, mode: 0o700 })
+    if (process.platform !== 'win32') await chmod(directory, 0o700)
+    else if (created) protectNewWindowsPath(directory, true)
   }
 }

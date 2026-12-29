@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { expectPrivate } from './support/privatePaths.js'
 import { expect, test } from 'bun:test'
 import { chmod, mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -74,14 +75,14 @@ test('the setup config holding a provider credential is owner-only', async () =>
     await writeSetupConfig({ provider: 'anthropic', api_key: 'sk-secret' }, target)
     // `xerxes setup --api-key` writes a credential here; the default 0644 made
     // it readable by every local user on a shared host.
-    expect((await stat(target)).mode & 0o777).toBe(0o600)
-    expect((await stat(dirname(target))).mode & 0o777).toBe(0o700)
+    expectPrivate(target, 0o600)
+    expectPrivate(dirname(target), 0o700)
 
     // Overwriting an existing file does not restore a looser mode — writeFile
     // only applies `mode` when it creates the file.
     await chmod(target, 0o644)
     await writeSetupConfig({ provider: 'anthropic', api_key: 'sk-rotated' }, target)
-    expect((await stat(target)).mode & 0o777).toBe(0o600)
+    expectPrivate(target, 0o600)
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

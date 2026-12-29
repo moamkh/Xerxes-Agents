@@ -7,6 +7,14 @@ import type { CompletionRequest, LlmClient, LlmDelta } from '../llms/client.js'
 import { OUTPUT_TOKEN_LIMIT, OutputTokenLimitError } from '../llms/outputTokenLimit.js'
 import { classifyError, ErrorKind } from '../runtime/errorClassifier.js'
 
+function absoluteWorkspace(path: string): boolean {
+  if (/[\x00-\x1f\x7f]/.test(path)) return false
+  if (path.startsWith('/') && !path.startsWith('//')) return true
+  if (/^[A-Za-z]:[\\/]/.test(path)) return true
+  // UNC requires both server and share. Exclude device namespaces.
+  return /^(?:\\\\|\/\/)(?![.?][\\/])[^\\/:]+[\\/][^\\/:]+(?:[\\/]|$)/.test(path)
+}
+
 export interface RelayPeer { readonly destination: string; readonly workspace: string }
 export type LocalProviderDefaults = Readonly<Pick<CompletionRequest, 'maxTokens' | 'temperature' | 'topK' | 'topP' | 'serviceTier' | 'thinking'>>
 interface LocalProviderRoute { readonly client: LlmClient; readonly routeIdentity: string; readonly defaults?: LocalProviderDefaults }
@@ -68,7 +76,7 @@ export class LocalProviderRelay {
 
   authorize(peer: RelayPeer, policy: LocalProviderGrant, resolveClient: () => LocalProviderRoute, routeIdentity: string): { token: string; view: LocalProviderGrantView } {
     const lifetime = policy.expiresAt - this.now()
-    if (!routeIdentity || !peer.destination || !peer.workspace.startsWith('/') || !policy.profile || !policy.model
+    if (!routeIdentity || !peer.destination || !absoluteWorkspace(peer.workspace) || !policy.profile || !policy.model
       || !Number.isFinite(lifetime) || lifetime <= 0 || lifetime > 8 * 60 * 60 * 1000
       || !inRangeInt(policy.maxRequests, 1, 10_000) || !inRangeInt(policy.maxConcurrent, 1, 16)
       || (policy.maxOutputTokens !== null && !inRangeInt(policy.maxOutputTokens, 1, 1_000_000)) || this.grants.size >= 128) {

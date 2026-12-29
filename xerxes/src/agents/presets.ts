@@ -218,7 +218,7 @@ export class AgentPresetRoster {
     return result
   }
 
-  private writeDefinitionTree(root: string, name: string, def: AgentDefinition, defs: ReadonlyMap<string, AgentDefinition>, emitted: Set<string>, includeChildren: boolean): void {
+  private writeDefinitionTree(root: string, name: string, def: AgentDefinition, defs: ReadonlyMap<string, AgentDefinition>, emitted: Set<string>, includeChildren: boolean, filename = COMPOSITION_FILE): void {
     if (emitted.has(name)) return
     emitted.add(name)
     const childRows: Array<{ alias: string; description: string; file: string }> = []
@@ -226,12 +226,14 @@ export class AgentPresetRoster {
       for (const [alias, childSpec] of Object.entries(def.subagents ?? {})) {
         const child = defs.get(childSpec.resolvedProfile ?? alias)
         if (!child) continue
-        const s = alias.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'agent'
-        childRows.push({ alias, description: childSpec.description, file: `./${join('subagents', `${s}.yaml`)}` })
-        this.writeDefinitionTree(join(root, 'subagents'), `${name}-${s}`, child, defs, emitted, false)
+        const base = alias.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'agent'
+        let slug = base, suffix = 2
+        while (emitted.has(`${name}-${slug}`)) slug = `${base}-${suffix++}`
+        childRows.push({ alias, description: childSpec.description, file: `./subagents/${slug}.yaml` })
+        this.writeDefinitionTree(join(root, 'subagents'), `${name}-${slug}`, child, defs, emitted, false, `${slug}.yaml`)
       }
     }
-    const target = root.endsWith('subagents') ? join(root, `${name.slice(name.lastIndexOf('-') + 1)}.yaml`) : join(root, COMPOSITION_FILE)
+    const target = join(root, filename)
     mkdirSync(dirname(target), { recursive: true, mode: 0o700 })
     writeFileSync(target, renderAgentDefinition(name, def, childRows), { encoding: 'utf8', mode: 0o600 })
   }

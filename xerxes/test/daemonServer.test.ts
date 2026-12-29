@@ -9,8 +9,8 @@ import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { connect, type Socket } from "node:net";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { join, normalize, sep } from "node:path";
+import { homedir, tmpdir } from "node:os";
 
 import { nativeSubagentWorktrees } from '../src/runtime/subagentWorktrees.js';
 import { InMemoryDaemonRuntime } from "../src/daemon/runtime.js";
@@ -1280,7 +1280,7 @@ test("daemon snapshots, lists, and rolls back the active session workspace", asy
     await client.next(eventFrame("status_update")); expect((await client.rpc("slash", { command: "/snapshots" })).result).toEqual({ ok: true, snapshots: [] })
     expect((await client.next(eventFrame("notification"))).params?.payload).toMatchObject({ category: "slash", body: "No snapshots yet. Take one with `/snapshot [label]`." });
     const first = await client.rpc("slash", { command: "/snapshot first" }); const firstId = String((first.result?.snapshot as Record<string, unknown>).id)
-    expect(first.result).toMatchObject({ ok: true, snapshot: { id: expect.any(String), label: "first", workspace_dir: expect.stringMatching(/\/workspace$/) } });
+    expect(first.result).toMatchObject({ ok: true, snapshot: { id: expect.any(String), label: "first", workspace_dir: expect.stringMatching(/[\\/]workspace$/) } });
     expect((await client.next(eventFrame("notification"))).params?.payload).toMatchObject({ category: "slash", body: `Snapshot \`${firstId}\` saved.` });
     await writeFile(sourcePath, "second", "utf8");
     expect((await client.rpc("slash", { command: "/snapshot" })).result).toMatchObject({ ok: true, snapshot: { label: "manual" } });
@@ -2920,9 +2920,9 @@ test("an opted-in daemon snapshots the workspace before every turn and links it 
     const initialized = await client.rpc("initialize", { session_key: "snap-turns", project_dir: workspace });
     const sessionId = String((initialized.result?.session as Record<string, unknown>).id); await client.next(eventFrame("init_done"))
     await client.next(eventFrame("status_update"));
-    expect((await client.rpc("slash", { command: "!echo after-shell > state.txt" })).result).toMatchObject({ ok: true });
+    expect((await client.rpc("slash", { command: process.platform === 'win32' ? "!echo after-shell>state.txt" : "!echo after-shell > state.txt" })).result).toMatchObject({ ok: true });
     const shellSnapshot = snapshots.list()[0]; expect(shellSnapshot).toBeDefined()
-    expect(await Bun.file(join(workspace, "state.txt")).text()).toBe("after-shell\n"); await snapshots.restoreFile(shellSnapshot!.id, "state.txt")
+    expect(await Bun.file(join(workspace, "state.txt")).text()).toBe(process.platform === 'win32' ? "after-shell\r\n" : "after-shell\n"); await snapshots.restoreFile(shellSnapshot!.id, "state.txt")
     expect(await Bun.file(join(workspace, "state.txt")).text()).toBe("before turn zero");
     await client.rpc("turn.submit", { session_key: "snap-turns", text: "first" }); await client.next(eventFrame("turn_end"))
     await waitFor(() => snapshots.getForTurn(sessionId, 0) !== undefined); await writeFile(join(workspace, "state.txt"), "before turn one", "utf8")
@@ -4086,7 +4086,9 @@ test('workspaces slash lists and inspects persisted checkouts without applying c
       expect((await client.rpc('workspace.inspect', { workspace_id: id })).result).toMatchObject({ ok: true, review: { id, diff: expect.stringContaining('+agent result') } });
       const reviewed = await nativeSubagentWorktrees(directory).inspect(id);
       const checked = (await client.rpc('workspace.checkApply', { workspace_id: id, review_id: reviewed.reviewId })).result;
-      expect(checked).toMatchObject({ ok: true, check: { reviewId: reviewed.reviewId, canApply: true, destination: directory } });
+      expect(checked).toMatchObject({ ok: true, check: { reviewId: reviewed.reviewId, canApply: true } });
+      const destination = (checked?.check as { destination: string }).destination
+      expect(process.platform === 'win32' ? normalize(destination) : destination).toBe(process.platform === 'win32' ? normalize(directory) : directory)
       expect(await Bun.file(join(directory, 'file.txt')).text()).toBe('parent'); expect(await Bun.file(join(tree.path, 'file.txt')).text()).toBe('agent result')
       const applyParams = { workspace_id: id, review_id: reviewed.reviewId, destination_state: (checked?.check as { destinationState: string }).destinationState };
       client.send({ jsonrpc: '2.0', id: 8, method: 'workspace.apply', params: applyParams });
@@ -4718,7 +4720,7 @@ test('terminal.open gives the desktop a live shell: replayed history, pushed out
     await call('session.open'); const opened = await call('terminal.open', { cols: 100, rows: 30 }); expect(opened.ok).toBe(true)
     const terminalId = opened.terminal_id as string; const attached = await call('terminal.attach', { terminal_id: terminalId })
     expect(attached).toMatchObject({ ok: true, running: true });
-    await call('terminal.control', { terminal_id: terminalId, action: 'write', chars: 'echo xr-$((20+22))\r' }); let seen = attached.data as string
+    await call('terminal.control', { terminal_id: terminalId, action: 'write', chars: process.platform === 'win32' ? 'set /a xr=20+22\recho xr-%xr%\r' : 'echo xr-$((20+22))\r' }); let seen = attached.data as string
     while (!seen.includes('xr-42')) {
       const frame = await client.next(frame => frame.method === 'event' && frame.params?.type === 'terminal_output');
       const payload = frame.params!.payload as Record<string, unknown>; expect(payload.terminal_id).toBe(terminalId); seen += String(payload.data)
@@ -4731,7 +4733,7 @@ test('terminal.open gives the desktop a live shell: replayed history, pushed out
     const closed = await client.next(frame => frame.method === 'event' && frame.params?.type === 'terminal_output' && (frame.params.payload as Record<string, unknown> | undefined)?.closed === true);
     expect((closed.params!.payload as Record<string, unknown>).terminal_id).toBe(terminalId);
     expect(await call('terminal.detach', { terminal_id: terminalId })).toEqual({ ok: true });
-  } finally { client.close(); await ptySessions.disposeAll(); await server.stop(); await rm(directory, { recursive: true, force: true }) }
+  } finally { client.close(); await ptySessions.disposeAll(); await server.stop(); history.close(); await rm(directory, { recursive: true, force: true }) }
 }));
 
 test('terminal.run types a command into an idle user shell, opens one when every shell is busy, and refuses empty input', () => process.platform === 'win32' ? undefined : withEnv({ SHELL: '/bin/sh' }, async () => {
@@ -5227,7 +5229,7 @@ test('disk MCP status is passive; explicit reload reconciles only the named work
     const before = opens;
     await write(a, b);
     const snapshot = await status();
-    expect(snapshot).toMatchObject({ ok: true, config_path: path, reload_blocked: false, warnings: [expect.stringContaining('not trusted')], servers: {
+    expect(snapshot).toMatchObject({ ok: true, config_path: path.startsWith(homedir() + sep) ? '~' + path.slice(homedir().length) : path, reload_blocked: false, warnings: [expect.stringContaining('not trusted')], servers: {
       HNG: { configured: true, live: false, pending: true, connected: false }, 'hinge-mcp': { configured: true, live: false }, injected: { configured: false, live: true },
     } });
     expect(JSON.stringify(snapshot)).not.toContain('secret-arg');

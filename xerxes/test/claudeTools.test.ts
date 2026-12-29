@@ -119,7 +119,8 @@ test('SkillTool runs !`cmd` injections in the session project, not the host proc
   await withTempDir(async rawProject => withTempDir(async rawFallback => {
     const [project, fallback] = await Promise.all([realpath(rawProject), realpath(rawFallback)])
     const skills = new SkillRegistry()
-    skills.register(parseSkillMarkdown('---\nname: where\ndescription: Where am I\n---\nCwd: !`pwd`', '/virtual/where/SKILL.md'))
+    const cwdCommand = process.platform === 'win32' ? `"${process.execPath}" -e "console.log(process.cwd())"` : 'pwd'
+    skills.register(parseSkillMarkdown(`---\nname: where\ndescription: Where am I\n---\nCwd: !\`${cwdCommand}\``, '/virtual/where/SKILL.md'))
     const reg = new ToolRegistry()
     registerClaudeSkillTool(reg, skills, 'default', () => fallback)
     expect(await reg.execute(toolCall('SkillTool', { skill_name: 'where' }), { metadata: { project_root: project } })).toContain(`Cwd: ${project}`)

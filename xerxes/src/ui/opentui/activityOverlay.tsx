@@ -6,7 +6,7 @@ import { useKeyboard, useTerminalDimensions } from '@opentui/react'
 import { useEffect, useRef, useState } from 'react'
 import { patchOverlayState } from '../app/overlayStore.js'
 import { isAcceptKey } from '../lib/keyHints.js'
-import { isPageDownKey, isPageUpKey } from '../lib/pageKeys.js'
+import { isPageDownKey, isPageUpKey, PAGE_KEY_LABEL } from '../lib/pageKeys.js'
 import type { Theme } from '../theme.js'
 import { DialogEmpty, FullScreenCanvasShell, type KeyboardHint } from './dialogChrome.js'
 import { consumeKey, StatusMessage, stepIndex } from './overlayKit.js'
@@ -74,7 +74,7 @@ export function ActivityOverlay({ sessionId, t }: { sessionId: string | null; t:
   const inspectStatus = !gateway?.gw ? 'Daemon disconnected' : !sessionId ? 'No active session' : inspecting?.sessionId !== sessionId ? 'Session changed' : error || (hasSnapshot ? 'Item no longer available' : 'Loading activity…')
   const summaryMeta = `${rows.filter(isActive).length} active · ${rows.filter(r => r.state === 'scheduled').length} scheduled${omitted ? ` · ${omitted} older omitted` : ''}`
   const hints: KeyboardHint[] = [
-    ...(inspecting ? [{ key: '⌃b/⌃f', label: 'page' }, { key: '↑↓', label: 'scroll' }, { key: 'R', label: 'refresh' }, ...(row?.action ? [{ key: 'S', label: actionLabel.toLowerCase() }] : [])]
+    ...(inspecting ? [{ key: PAGE_KEY_LABEL, label: 'page' }, { key: '↑↓', label: 'scroll' }, { key: 'R', label: 'refresh' }, ...(row?.action ? [{ key: 'S', label: actionLabel.toLowerCase() }] : [])]
       : [{ key: 'Tab', label: 'filter' }, { key: '↑↓', label: 'select' }, ...(row ? [{ key: 'Enter', label: 'details' }] : []), ...(row?.action ? [{ key: 'S', label: actionLabel.toLowerCase() }] : []), { key: 'R', label: 'refresh' }]),
     { key: 'Esc', label: inspecting ? 'back' : 'close' }
   ]

@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { createHash } from 'node:crypto'
-import { basename, dirname, isAbsolute, join, normalize } from 'node:path'
+import { basename, dirname, isAbsolute, join, normalize } from 'node:path/posix'
 
 /**
  * Owner-confirmed local macOS update planning. Everything here is read-only:

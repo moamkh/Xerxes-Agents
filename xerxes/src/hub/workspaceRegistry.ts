@@ -60,7 +60,7 @@ function text(value: unknown, max = 4096): string {
   return value
 }
 const absolute = (value: unknown): string => { const p = text(value); return isAbsolute(p) ? p : invalid() }
-const unixSocket = (value: unknown): string => { const p = absolute(value); return p.includes(':') ? invalid() : p }
+const unixSocket = (value: unknown): string => { const p = absolute(value); return !p.startsWith('/') || p.includes(':') ? invalid() : p }
 const timestamp = (value: unknown): string => { const r = text(value, 40); return Number.isFinite(Date.parse(r)) ? r : invalid() }
 const revision = (value: unknown): number => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value < Number.MAX_SAFE_INTEGER ? value : invalid())
 
@@ -78,7 +78,7 @@ export function parseRoute(value: unknown): HubRoute {
   const raw = object(row.endpoint, ['kind', 'socketPath', 'sshAlias', 'remoteSocketPath'])
   if (raw.kind === 'local') {
     object(raw, ['kind', 'socketPath'])
-    return { via: row.via, endpoint: { kind: 'local', socketPath: unixSocket(raw.socketPath) } }
+    return { via: row.via, endpoint: { kind: 'local', socketPath: process.platform === 'win32' && typeof raw.socketPath === 'string' && /^[a-z]:[\\/][^:]*$/i.test(raw.socketPath) ? absolute(raw.socketPath) : unixSocket(raw.socketPath) } }
   }
   if (raw.kind === 'ssh') {
     object(raw, ['kind', 'sshAlias', 'remoteSocketPath'])
@@ -232,7 +232,7 @@ export class WorkspaceRegistry {
   }
 
   async replaceLocalMachineSocket(machineId: string, socketPath: string, label?: string): Promise<HubWorkspaceRegistrySnapshot> {
-    const validatedSocket = unixSocket(socketPath)
+    const validatedSocket = absolute(socketPath)
     return this.retryMutate(snap => {
       const machine = this.findMachine(snap, machineId)
       if (machine.connection.discover !== true || machine.endpoint.kind !== 'local') return invalid()

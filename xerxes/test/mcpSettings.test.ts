@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { expect, test } from 'bun:test'
-import { mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { copyFile, link, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { loadMcpConfig } from '../src/mcp/config.js'
@@ -28,13 +28,15 @@ test('MCP settings save preserves siblings and rejects stale, malformed and link
   expect(saved.revision).not.toBe(first.revision)
   expect(store.read()).toEqual(saved)
   expect(saved.servers[1]?.env).toEqual({ TOKEN: 'secret' })
-  expect((await stat(path)).mode & 0o777).toBe(0o600)
+  if (process.platform !== 'win32') expect((await stat(path)).mode & 0o777).toBe(0o600)
   expect(() => store.replace({ name: 'alpha', command: 'stale' }, first.revision)).toThrow('changed')
   expect(() => store.replace({ name: 'alpha', enabled: 'false' }, saved.revision)).toThrow()
   expect(store.read()).toEqual(saved)
   await writeFile(path, '{"bad":false}')
   expect(() => store.read()).toThrow('invalid entries')
-  await rm(path); await symlink(join(dir, 'target'), path)
+  await rm(path)
+  if (process.platform === 'win32') await mkdir(path)
+  else await symlink(join(dir, 'target'), path)
   expect(() => store.read()).toThrow()
 }))
 
@@ -95,7 +97,7 @@ test.each(['success', 'connection', 'shutdown', 'collision'] as const)('new MCP 
       expect(store.read()).toEqual(result)
       expect(manager.getServer('new')?.config.command).toBe('bun')
       expect((await stat(store.path)).nlink).toBe(1)
-      expect((await stat(store.path)).mode & 0o777).toBe(0o600)
+      if (process.platform !== 'win32') expect((await stat(store.path)).mode & 0o777).toBe(0o600)
       await expect(replaceMcpSettings(manager, store, { name: 'new', command: 'other' }, result.revision, undefined, true)).rejects.toThrow('already exists')
     } else {
       await expect(pending).rejects.toThrow()
@@ -106,17 +108,19 @@ test.each(['success', 'connection', 'shutdown', 'collision'] as const)('new MCP 
   } finally { await manager.disconnectAll() }
 }))
 
-test.skipIf(process.platform === 'win32').each(['absolute', 'home argument', 'home executable'] as const)('MCP settings create discovers stdio tools with %s paths', mode => withTempDir(async dir => {
+test.each(['absolute', 'home argument', 'home executable'] as const)('MCP settings create discovers stdio tools with %s paths', mode => withTempDir(async dir => {
   const store = new McpSettingsStore(join(dir, 'mcp.json'))
-  const bin = join(dir, 'Bun Runtime'), script = join(dir, 'MCP Fixture', 'cli.js')
+  const executableName = process.platform === 'win32' ? 'Bun Runtime.exe' : 'Bun Runtime'
+  const bin = join(dir, executableName), script = join(dir, 'MCP Fixture', 'cli.js')
   const literalArgs = ['~', '~other/file', '~\\other', 'text ~/embedded', '$HOME/example', '*', 'one two']
-  const expectedArgs = [`${dir}/MCP Fixture/../other path`, ...literalArgs]
+  const expectedArgs = [dir + (process.platform === 'win32' ? '\\' : '/') + 'MCP Fixture/../other path', ...literalArgs]
   const env = { HOME: join(dir, 'Child Home'), MCP_FIXTURE_TOKEN: '~/literal fake token $HOME' }
   const config = {
-    name: 'local', command: mode === 'home executable' ? '~/Bun Runtime' : bin, timeoutMs: 2_000, env,
+    name: 'local', command: mode === 'home executable' ? `~/${executableName}` : bin, timeoutMs: 2_000, env,
     args: mode === 'home argument' ? ['~/MCP Fixture/cli.js', '~/MCP Fixture/../other path', ...literalArgs] : [script, ...expectedArgs],
   }
-  await symlink(process.execPath, bin)
+  if (process.platform === 'win32') await copyFile(process.execPath, bin)
+  else await symlink(process.execPath, bin)
   await mkdir(join(dir, 'MCP Fixture'))
   await writeFile(script, String.raw`
     const expectedArgs = ${JSON.stringify(expectedArgs)};
@@ -160,20 +164,20 @@ test.skipIf(process.platform === 'win32').each(['absolute', 'home argument', 'ho
     } finally { await manager.disconnectAll(); }
   `
   const driver = Bun.spawn([process.execPath, '-e', check], {
-    cwd: dir, env: { HOME: dir, XERXES_HOME: dir }, stdin: 'ignore', stdout: 'inherit', stderr: 'inherit',
+    cwd: dir, windowsHide: true, env: { HOME: dir, USERPROFILE: dir, XERXES_HOME: dir, SystemRoot: process.env.SystemRoot }, stdin: 'ignore', stdout: 'inherit', stderr: 'inherit',
   })
   expect(await driver.exited).toBe(0)
   expect(store.read().servers).toEqual([config])
 }))
 
-test.skipIf(process.platform === 'win32').each(['editor', 'startup'] as const)('MCP %s rejects a FIFO without waiting for a writer', mode => withTempDir(async dir => {
+if (process.platform !== 'win32') test.each(['editor', 'startup'] as const)('MCP %s rejects a FIFO without waiting for a writer', mode => withTempDir(async dir => {
   let child: ReturnType<typeof Bun.spawn> | undefined, timer: ReturnType<typeof setTimeout> | undefined
   try {
     const path = join(dir, 'mcp.json')
     expect(await Bun.spawn(['mkfifo', path], { stdout: 'pipe', stderr: 'pipe' }).exited).toBe(0)
     const script = mode === 'startup'
-      ? `import { loadMcpConfig } from ${JSON.stringify(new URL('../src/mcp/config.ts', import.meta.url).pathname)}; const r = loadMcpConfig(process.argv[1]); if (r.servers.length || r.warnings.length !== 1) process.exit(2)`
-      : `import { McpSettingsStore } from ${JSON.stringify(new URL('../src/mcp/settingsStore.ts', import.meta.url).pathname)}; try { new McpSettingsStore(process.argv[1]).read(); process.exit(2) } catch (e) { if (!String(e).includes('regular file')) throw e }`
+      ? `import { loadMcpConfig } from ${JSON.stringify(new URL('../src/mcp/config.ts', import.meta.url).href)}; const r = loadMcpConfig(process.argv[1]); if (r.servers.length || r.warnings.length !== 1) process.exit(2)`
+      : `import { McpSettingsStore } from ${JSON.stringify(new URL('../src/mcp/settingsStore.ts', import.meta.url).href)}; try { new McpSettingsStore(process.argv[1]).read(); process.exit(2) } catch (e) { if (!String(e).includes('regular file')) throw e }`
     child = Bun.spawn([process.execPath, '-e', script, path], { stdout: 'pipe', stderr: 'pipe' })
     let timedOut = false
     timer = setTimeout(() => { timedOut = true; child?.kill('SIGKILL') }, 2000)
@@ -183,6 +187,17 @@ test.skipIf(process.platform === 'win32').each(['editor', 'startup'] as const)('
   } finally {
     if (timer) clearTimeout(timer)
     if (child) { child.kill(); await child.exited }
+  }
+}))
+
+if (process.platform === 'win32') test.each(['editor', 'startup'] as const)('MCP %s rejects a Windows directory before reading', mode => withTempDir(async dir => {
+  const path = join(dir, 'mcp.json')
+  await mkdir(path)
+  if (mode === 'editor') expect(() => new McpSettingsStore(path).read()).toThrow('special file')
+  else {
+    const result = loadMcpConfig(path)
+    expect(result.servers).toEqual([])
+    expect(result.warnings).toHaveLength(1)
   }
 }))
 
@@ -203,7 +218,8 @@ test('MCP settings enforce the byte limit and reject invalid UTF-8', () => withT
 test('MCP startup retains linked-file support while settings editing rejects links', () => withTempDir(async dir => {
   const target = join(dir, 'shared.json'), path = join(dir, 'mcp.json')
   await writeFile(target, JSON.stringify({ alpha: { command: 'bun', enabled: false } }))
-  await symlink(target, path)
+  if (process.platform === 'win32') await link(target, path)
+  else await symlink(target, path)
   expect(loadMcpConfig(path).warnings).toEqual([])
   expect(loadMcpConfig(path).servers[0]?.command).toBe('bun')
   expect(() => new McpSettingsStore(path).read()).toThrow()
@@ -225,5 +241,5 @@ test.each(['array', 'wrapped', 'map'])('atomic edits preserve opaque metadata an
   expect(store.read()).toEqual(changed)
   store.remove('alpha', changed.revision)
   expect(await Bun.file(store.path).json()).toEqual(document())
-  expect((await stat(store.path)).mode & 0o777).toBe(0o600)
+  if (process.platform !== 'win32') expect((await stat(store.path)).mode & 0o777).toBe(0o600)
 }))

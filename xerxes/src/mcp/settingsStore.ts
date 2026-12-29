@@ -105,7 +105,7 @@ export class McpSettingsStore {
       committed = result
       tempExists = revision === MISSING_REVISION
       let dir: number | undefined
-      try { dir = openSync(dirname(this.path), constants.O_RDONLY); fsyncSync(dir) }
+      try { if (process.platform !== 'win32') { dir = openSync(dirname(this.path), constants.O_RDONLY); fsyncSync(dir) } }
       catch { committed.warnings = ['MCP settings saved, but directory synchronization failed; crash durability is uncertain'] }
       finally { if (dir !== undefined) try { closeSync(dir) } catch { (committed.warnings ??= []).push('MCP settings directory handle cleanup failed') } }
       return committed

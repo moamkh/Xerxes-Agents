@@ -12,6 +12,7 @@
  * A test that needs the unset default passes its own environment.
  */
 
+import { afterEach, beforeEach } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -28,3 +29,15 @@ process.env.XERXES_AUTO_INSTALL_CUA_DRIVER = '0'
 // developer's `claude update` at every start.
 process.env.XERXES_CLAUDE_CODE_AUTOUPDATE = '0'
 process.on('exit', () => { rmSync(home, { recursive: true, force: true }) })
+
+// Bun 1.3.14 on Windows can stall when only unref'd timers remain.
+const windowsKeepalives: ReturnType<typeof setInterval>[] = []
+if (process.platform === 'win32') {
+  beforeEach(() => {
+    windowsKeepalives.push(setInterval(() => {}, 10))
+  })
+  afterEach(() => {
+    const keepalive = windowsKeepalives.pop()
+    if (keepalive !== undefined) clearInterval(keepalive)
+  })
+}

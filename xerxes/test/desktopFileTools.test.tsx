@@ -42,6 +42,19 @@ test('a tool path opens in Files as the tree names it', () => {
   expect(workspaceFilePath('/repo/src/a.ts', '/repo')).toBe('./src/a.ts')
   expect(workspaceFilePath('src/a.ts', '/repo/')).toBe('./src/a.ts')
   expect(workspaceFilePath('./x.md', '/repo')).toBe('./x.md')
+  expect(workspaceFilePath('C:\\repo\\src\\a.ts', 'C:\\repo')).toBe('./src/a.ts')
+  expect(workspaceFilePath('c:/repo/src/Case.ts', 'C:/Repo/')).toBe('./src/Case.ts')
+  expect(workspaceFilePath('C:\\repo/src\\a.ts', 'c:/Repo')).toBe('./src/a.ts')
+  expect(workspaceFilePath('src\\a.ts', 'C:\\repo')).toBe('./src/a.ts')
+  expect(workspaceFilePath('\\\\SERVER\\SHARE\\dir\\File.ts', '\\\\server\\share')).toBe('./dir/File.ts')
+  expect(workspaceFilePath('//server/share/dir/File.ts', '\\\\server\\share\\')).toBe('./dir/File.ts')
+})
+
+test('workspace paths preserve unrelated absolutes and do not strip prefix collisions', () => {
+  expect(workspaceFilePath('C:/repo2/x.ts', 'C:/repo')).toBe('C:/repo2/x.ts')
+  expect(workspaceFilePath('D:\\other\\f.ts', 'C:\\repo')).toBe('D:\\other\\f.ts')
+  expect(workspaceFilePath('\\\\server\\share2\\f.ts', '\\\\server\\share')).toBe('\\\\server\\share2\\f.ts')
+  expect(workspaceFilePath('/Repo/src/a.ts', '/repo')).toBe('/Repo/src/a.ts')
 })
 
 test('README HTML becomes Markdown the renderer can draw; code fences are left alone', () => {

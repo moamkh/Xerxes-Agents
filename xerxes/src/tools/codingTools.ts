@@ -346,7 +346,9 @@ export async function moveFile(inputs: JsonObject, paths: WorkspacePathResolver,
   await mkdir(dirname(destinationPath), { recursive: true })
   const checkedSource = await paths.recheck(sourcePath), checkedDest = await paths.recheck(destinationPath)
   let reserved = false
-  if (!overwrite) {
+  // Windows directory renames already refuse an existing destination. Creating
+  // a placeholder there prevents the move, even when the directory is empty.
+  if (!overwrite && !(process.platform === 'win32' && sourceInfo.isDirectory())) {
     try {
       if (sourceInfo.isDirectory()) await mkdir(checkedDest)
       else await writeFileAsync(checkedDest, '', { flag: 'wx' })
@@ -531,7 +533,7 @@ export async function runGit(
   let child: Bun.PipedSubprocess
   try {
     child = Bun.spawn([executable, ...arguments_], {
-      cwd: repository, stdin: 'pipe', stderr: 'pipe', stdout: 'pipe', maxBuffer: MAX_GIT_OUTPUT * 4,
+      cwd: repository, stdin: 'pipe', stderr: 'pipe', stdout: 'pipe', maxBuffer: MAX_GIT_OUTPUT * 4, windowsHide: true,
       ...(process.platform !== 'win32' ? { detached: true } : {}),
     })
   } catch (error) { throw new ValidationError('git', errorMessage(error)) }

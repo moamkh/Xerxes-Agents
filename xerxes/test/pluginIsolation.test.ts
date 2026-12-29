@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { expectPrivate } from './support/privatePaths.js'
 import { expect, test } from 'bun:test'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -48,14 +49,14 @@ test('plugin code runs in its own process: declared env only, fetch refuses unde
   withFixture('plugin-iso-env-', async ({ root, manager, call }) => {
     const p = join(root, 'env.ts')
     await writeFile(p, `export function register(r) { r.registerPlugin({ name: 'iso', permissions: { env: ['DECLARED'], network: ['allowed.example'] } }); ${structured('envs', `() => ({ declared: process.env.DECLARED ?? null, hidden: process.env.HIDDEN ?? null, home: process.env.HOME ?? null, pid: process.pid })`)}; ${structured('blocked', `async () => { await fetch('https://blocked.invalid/x'); return 'reached' }`)} }`)
-    await expect(manager.change('install', p)).resolves.toContain('iso declares: network allowed.example')
+    expect(await manager.change('install', p)).toContain('iso declares: network allowed.example')
     const seen = JSON.parse(await call('plugin_envs'))
     expect(seen).toMatchObject({ declared: 'yes', hidden: null, home: null })
     expect(seen.pid).not.toBe(process.pid)
-    await expect(call('plugin_blocked')).rejects.toThrow('refused')
+    expect(String(await call('plugin_blocked').then(() => '', (error: unknown) => error))).toContain('refused')
     expect(manager.inventory()[0]?.permissions).toEqual({ network: ['allowed.example'], env: ['DECLARED'], filesystem: [], secrets: [] })
     await writeFile(join(root, 'bad.ts'), `export function register(r) { r.registerPlugin({ name: 'bad', permissions: { network: ['https://x.example/'] } }) }`)
-    await expect(manager.change('install', join(root, 'bad.ts'))).rejects.toThrow('not a hostname')
+    expect(String(await manager.change('install', join(root, 'bad.ts')).then(() => '', (error: unknown) => error))).toContain('not a hostname')
   }, { load: { environment: { DECLARED: 'yes', HIDDEN: 'no' } } }))
 
 test('a hung, crashed or cancelled plugin call is stopped; the daemon survives and the next call gets a fresh process', () =>
@@ -64,18 +65,18 @@ test('a hung, crashed or cancelled plugin call is stopped; the daemon survives a
     await writeFile(p, `export function register(r) { r.registerPlugin({ name: 'iso' }); ${structured('spin', `() => { while (true) {} }`, 'timeoutMs: 300,')}; ${structured('crash', `() => process.exit(3)`)}; ${structured('forever', `() => new Promise(() => {})`)}; ${structured('ok', `() => 'fine ' + process.pid`)} }`)
     await manager.change('install', p)
     const started = Date.now()
-    await expect(call('plugin_spin')).rejects.toThrow('timed out after 300 ms')
+    expect(String(await call('plugin_spin').then(() => '', (error: unknown) => error))).toContain('timed out after 300 ms')
     expect(Date.now() - started).toBeLessThan(5_000)
     const first = await call('plugin_ok')
     expect(first).toStartWith('fine ')
-    await expect(call('plugin_crash')).rejects.toThrow('exited with code 3')
+    expect(String(await call('plugin_crash').then(() => '', (error: unknown) => error))).toContain('exited with code 3')
     const second = await call('plugin_ok')
     expect(second).toStartWith('fine ')
     expect(second).not.toBe(first)
     const ac = new AbortController()
     const pending = call('plugin_forever', {}, ac.signal)
     setTimeout(() => ac.abort(), 50)
-    await expect(pending).rejects.toThrow('cancelled')
+    expect(String(await pending.then(() => '', (error: unknown) => error))).toContain('cancelled')
     const usage = manager.inventory()[0]!.usage
     expect(usage.spin).toMatchObject({ calls: 1, failures: 1 })
     expect(usage.spin?.lastError).toContain('timed out')
@@ -92,8 +93,8 @@ test('a restarted process refuses edited code until reload, and reload picks up 
     await manager.change('install', p)
     expect(await call('plugin_word')).toBe('first')
     await writeFile(join(root, 'helper.ts'), `export const word = 'second'`)
-    await expect(call('plugin_crash')).rejects.toThrow('exited')
-    await expect(call('plugin_word')).rejects.toThrow('source changed')
+    expect(String(await call('plugin_crash').then(() => '', (error: unknown) => error))).toContain('exited')
+    expect(String(await call('plugin_word').then(() => '', (error: unknown) => error))).toContain('source changed')
     await manager.change('reload', 'iso')
     expect(await call('plugin_word')).toBe('second')
   }))
@@ -111,7 +112,7 @@ test('plugin secrets are encrypted at 0600, delivered only when declared, and ne
     await expect(manager.setSecret('missing', 'API_KEY', 'x')).rejects.toThrow('No plugin named missing')
     expect(await manager.secretStatus('iso')).toEqual({ plugin: 'iso', declared: ['API_KEY', 'UNSET_KEY'], set: ['API_KEY', 'NOT_DECLARED'] })
     expect(await readFile(secretsPath, 'utf8')).not.toContain('hunter2')
-    expect((await stat(secretsPath)).mode & 0o777).toBe(0o600)
+    expectPrivate(secretsPath)
     expect(await manager.unsetSecret('iso', 'API_KEY')).toBe(true)
     expect(JSON.parse(await call('plugin_secrets'))).toEqual({})
     await manager.setSecret('iso', 'API_KEY', 'hunter2-value')

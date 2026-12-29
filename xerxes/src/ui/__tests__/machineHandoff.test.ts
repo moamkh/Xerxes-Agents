@@ -39,7 +39,7 @@ function makeStandardLaunch(opts: {
   const launch = vi.fn((binary: string, args: string[], options?: { env?: NodeJS.ProcessEnv }) => {
     if (args.includes('-O')) return forwardReply()
     if (args.includes('-M')) {
-      socket = tunnelAddress(args).split(':')[0]!
+      socket = tunnelAddress(args).split(':/remote/rpc.sock')[0]!
       if (opts.onTunnel) return opts.onTunnel(args, socket)
       writeFileSync(socket, '')
       return tunnel
@@ -74,7 +74,7 @@ describe('local TUI over SSH', () => {
       const args = call[1]!
       const effective = execFileSync('ssh', ['-G', ...args.slice(0, args.indexOf('--')),
         '-o', 'StrictHostKeyChecking=no', '-o', 'ForwardAgent=yes', '-o', 'ForwardX11=yes',
-        '-F', '/dev/null', 'example.invalid'], { encoding: 'utf8' })
+        '-F', process.platform === 'win32' ? 'NUL' : '/dev/null', 'example.invalid'], { encoding: 'utf8' })
       expect(effective).toMatch(/^stricthostkeychecking true$/m)
       expect(effective).toMatch(/^forwardagent no$/m)
       expect(effective).toMatch(/^forwardx11 no$/m)
@@ -283,7 +283,7 @@ async function droppedTunnelSession(
     const launch = vi.fn((binary: string, args: string[], options?: { env?: NodeJS.ProcessEnv }) => {
       if (args.includes('-O')) return forwardReply()
       if (args.includes('-M')) {
-        const socket = tunnelAddress(args).split(':')[0]!
+        const socket = tunnelAddress(args).split(':/remote/rpc.sock')[0]!
         if (forwards(tunnels.length)) writeFileSync(socket, '')
         const tunnel = child()
         tunnels.push(tunnel)

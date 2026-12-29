@@ -55,16 +55,26 @@ test('MCP and both Google services use the same source, status and trailing acti
 })
 
 test('Settings search finds live conversation and dictation alongside other controls', () => {
+  const mac = process.platform === 'darwin', windows = process.platform === 'win32'
   const queries = {
-    voice: ['live voice', 'live conversation', 'speaking voice', 'dictation', 'wake word'],
+    voice: ['live voice', 'live conversation', 'speaking voice', 'dictation', ...(mac ? ['wake word'] : [])],
     general: ['terminal font', 'memory guard', 'auto-compact', 'launch at login'], personalization: ['saved notes', 'import ChatGPT', 'export JSON'],
-    permissions: ['approval shortcuts', 'permission mode'], terminals: ['interrupt', 'terminal input'], macos: ['startup reminder', 'screen recording'],
+    permissions: ['approval shortcuts', 'permission mode'], terminals: ['interrupt', 'terminal input'],
+    ...(mac ? { macos: ['startup reminder', 'screen recording'] } : windows ? { macos: ['microphone privacy', 'Windows notifications'] } : {}),
     models: ['access duration', 'Responses API', 'credential source'], intelligence: ['reasoning effort', 'default for new agents'],
     agents: ['copy preset'], channels: ['receive messages', 'Telegram'], mcp: ['Google Calendar', 'Gmail', 'private network', 'streamable HTTP'],
     lsp: ['language id', 'extensions'], hub: ['Cloudflare Worker', 'Tailscale', 'phone label'],
   }
   for (const [page, terms] of Object.entries(queries)) {
     for (const term of terms) expect(matchingSettingsTabs(term).map(tab => tab.id)).toContain(page)
+  }
+  const permissionsTab = matchingSettingsTabs('').find(tab => tab.id === 'macos')
+  if (windows) {
+    expect(permissionsTab?.label).toBe('Windows permissions')
+    for (const term of ['startup reminder', 'screen recording']) expect(matchingSettingsTabs(term).map(tab => tab.id)).not.toContain('macos')
+  } else if (process.platform === 'linux') expect(permissionsTab).toBeUndefined()
+  if (!mac) {
+    for (const term of ['apple', 'wake word']) expect(matchingSettingsTabs(term).map(tab => tab.id)).not.toContain('voice')
   }
 })
 

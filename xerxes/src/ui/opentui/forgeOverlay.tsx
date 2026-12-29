@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useOptionalGateway } from '../app/gatewayContext.js'
 import { forgePackage, type ForgePackage, type ForgeParameter } from '../lib/forge.js'
 import { isAcceptKey } from '../lib/keyHints.js'
-import { isPageDownKey, isPageUpKey } from '../lib/pageKeys.js'
+import { isPageDownKey, isPageUpKey, PAGE_KEY_LABEL } from '../lib/pageKeys.js'
 import type { Theme } from '../theme.js'
 import { DialogEmpty, FullScreenCanvasShell, type KeyboardHint } from './dialogChrome.js'
 import { consumeKey, StatusMessage, stepIndex, useAliveRef, useScrollIntoView } from './overlayKit.js'
@@ -109,7 +109,7 @@ export function ForgeOverlay({ t, sessionId, onClose }: { t: Theme; sessionId: s
   })
   const count = Math.max(1, Math.min(6, Math.floor(fullHeight / 5))), start = Math.max(0, selected - count + 1), isForm = mode === 'define' || mode === 'parameter' || mode === 'run'
   const title = mode === 'browse' ? 'Forge packages' : mode === 'define' ? 'Define package' : mode === 'review' ? 'Review definition' : mode === 'parameter' ? 'Parameter' : mode === 'run' ? `Run · ${detail?.name}` : mode === 'remove' ? 'Remove package?' : 'Package output'
-  const hints: KeyboardHint[] = [...(mode === 'browse' ? [{ key: '↑↓', label: 'select' }, { key: 'Enter', label: 'run' }, { key: 'N', label: 'new/draft' }, { key: 'D', label: 'remove' }, { key: 'R', label: 'refresh' }, { key: '⌃b/⌃f', label: 'page' }] : mode === 'review' ? [{ key: 'A', label: 'add parameter' }, { key: '↑↓', label: 'select' }, { key: 'E', label: 'edit' }, { key: 'D', label: 'remove' }, { key: 'B', label: 'definition' }, { key: 'Ctrl+S', label: 'save' }] : mode === 'output' ? [{ key: 'B', label: 'inputs' }, { key: '⌃b/⌃f', label: 'page' }] : [{ key: 'Y', label: 'remove' }, { key: 'N', label: 'cancel' }]), { key: 'Esc', label: mode === 'browse' ? 'close' : 'back' }]
+  const hints: KeyboardHint[] = [...(mode === 'browse' ? [{ key: '↑↓', label: 'select' }, { key: 'Enter', label: 'run' }, { key: 'N', label: 'new/draft' }, { key: 'D', label: 'remove' }, { key: 'R', label: 'refresh' }, { key: PAGE_KEY_LABEL, label: 'page' }] : mode === 'review' ? [{ key: 'A', label: 'add parameter' }, { key: '↑↓', label: 'select' }, { key: 'E', label: 'edit' }, { key: 'D', label: 'remove' }, { key: 'B', label: 'definition' }, { key: 'Ctrl+S', label: 'save' }] : mode === 'output' ? [{ key: 'B', label: 'inputs' }, { key: PAGE_KEY_LABEL, label: 'page' }] : [{ key: 'Y', label: 'remove' }, { key: 'N', label: 'cancel' }]), { key: 'Esc', label: mode === 'browse' ? 'close' : 'back' }]
   return (
     <FullScreenCanvasShell {...(isForm ? {} : busy ? { footer: <Text color={t.ds.secondary}>Working…</Text> } : { keyboardHints: hints })} t={t} title={title} titleMeta="Reusable text templates · no shell execution">
       {error ? <box flexShrink={0} maxHeight={2} overflow="hidden"><StatusMessage t={t} text={error} tone="warn" /></box> : null}

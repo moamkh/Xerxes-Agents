@@ -104,9 +104,11 @@ test('wildcards cover *, ?, ranges, negated classes, and globstars at all three 
 }))
 
 test('comments, CRLF, escaped leading symbols, escaped wildcards, and trailing spaces follow gitignore syntax', () => inWs(async (ws, paths) => {
-  await Bun.write(join(ws, '.gitignore'), '\r\n# comment\r\nignored.txt   \r\n\\#literal.txt\r\n\\!literal.txt\r\nliteral\\*.txt\r\ntrailing.txt\\ \r\n')
-  const ignored = ['ignored.txt', '#literal.txt', '!literal.txt', 'literal*.txt', 'trailing.txt ']
-  const visible = ['comment', 'literal-other.txt', 'trailing.txt', 'ignored.txt ']
+  const wildcardName = process.platform === 'win32' ? 'literal[x].txt' : 'literal*.txt'
+  const wildcardRule = process.platform === 'win32' ? 'literal\\[x].txt' : 'literal\\*.txt'
+  await Bun.write(join(ws, '.gitignore'), `\r\n# comment\r\nignored.txt   \r\n\\#literal.txt\r\n\\!literal.txt\r\n${wildcardRule}\r\ntrailing.txt\\ \r\n`)
+  const ignored = ['ignored.txt', '#literal.txt', '!literal.txt', wildcardName, ...(process.platform === 'win32' ? [] : ['trailing.txt '])]
+  const visible = ['comment', 'literal-other.txt', 'trailing.txt', ...(process.platform === 'win32' ? [] : ['ignored.txt '])]
   await files(ws, [...ignored, ...visible])
   await vis(paths, visible, ignored)
 }))
@@ -169,7 +171,7 @@ test('the ignore-aware walk retains Bun glob matching when there are no ignore r
         .toEqual({ pattern, include_hidden, matches: await globFiles({ pattern, include_hidden, include_ignored: true }, paths) })
     }
   }
-}))
+}), process.platform === 'win32' ? 30_000 : 5_000)
 
 test('repository discovery and ignore-file reads stop at the workspace boundary', () => inWs(async ws => {
   await Bun.write(join(ws, '.gitignore'), '*.txt\n')

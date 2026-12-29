@@ -1,19 +1,39 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
-import { expect, test } from 'bun:test'
+import { afterEach, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 import { appleSpeechRunner, desktopDictation, transcribeDictation, voiceOptions } from '../src/desktop/main/voice.js'
 import { matchingShortcuts } from '../src/desktop/renderer/Shortcuts.js'
-import { audibleRange, cleanTranscript, dictate, insertionAt, recordAudio, recordingLimitMs, speechPcm, type VoicePreferences } from '../src/desktop/renderer/voiceInput.js'
+import { audibleRange, cleanTranscript, dictate, insertionAt, preferencesKey, readVoicePreferences, recordAudio, recordingLimitMs, speechPcm, type VoicePreferences } from '../src/desktop/renderer/voiceInput.js'
 import { VoiceSettings } from '../src/desktop/renderer/VoiceSettings.js'
 import { expectMarkupContainsAll } from './support/desktopHarness.js'
 
 const prefs: VoicePreferences = { engine: 'apple', language: 'en-US', microphone: '', dictionary: '', removeFillers: false, shortcut: 'auto' }
 const signal = new AbortController().signal
+const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+
+afterEach(() => {
+  for (const [key, descriptor] of [['navigator', originalNavigator], ['localStorage', originalStorage]] as const) {
+    if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+    else Reflect.deleteProperty(globalThis, key)
+  }
+})
+
+function setNavigator(platform: string, userAgent: string): void {
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { platform, userAgent } })
+}
+
+function setVoiceStorage(value: Record<string, unknown>): void {
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => key === preferencesKey ? JSON.stringify(value) : null } })
+}
 
 test('voice settings, shortcut and test appear without opening a microphone', () => {
+  setNavigator('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
+  setVoiceStorage({ engine: 'apple', wake: true, backgroundWake: true, defaultsVersion: 2 })
+  expect(readVoicePreferences()).toMatchObject({ engine: 'apple', wake: true, backgroundWake: true })
   const html = renderToStaticMarkup(<VoiceSettings />)
   expectMarkupContainsAll(html, ['Transcribe with', 'Words and corrections', 'Microphone', 'Test dictation', 'Off', 'I say', 'Write it as', 'Add row'])
   expect(html).not.toContain('<textarea')
@@ -33,6 +53,27 @@ test('voice settings, shortcut and test appear without opening a microphone', ()
   expect(html).not.toContain('value="TeeTime"')
   expect(matchingShortcuts('dictate', true)[0]?.items[0]?.keys).toBe('⌘⇧D')
   expect(matchingShortcuts('Ctrl+Shift+D', false)[0]?.items[0]?.label).toContain('Dictate')
+})
+
+test('Windows keeps local, Parakeet, provider and explicit wake choices separate from Apple', () => {
+  setNavigator('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')
+  setVoiceStorage({ engine: 'parakeet', wake: true, backgroundWake: true, windowsWakeOptIn: true, defaultsVersion: 2 })
+  const saved = readVoicePreferences()
+  expect(saved.engine).toBe('parakeet')
+  expect(saved.wake).toBe(true)
+  expect(saved.backgroundWake).toBe(true)
+  const html = renderToStaticMarkup(<VoiceSettings />)
+  expectMarkupContainsAll(html, ['On this PC · Windows Speech', 'On this device · Parakeet (English)', 'Configured provider', 'Microphone and Ctrl+Shift+D', 'Background wake'])
+  expect(html).toContain('voice-heading-wake')
+  expect(html).not.toContain('value="apple"')
+
+  setVoiceStorage({ engine: 'apple', wake: true, backgroundWake: true, defaultsVersion: 2 })
+  expect(readVoicePreferences()).toMatchObject({ engine: 'off', wake: false, backgroundWake: false })
+  const stale = renderToStaticMarkup(<VoiceSettings />)
+  expect(stale).toContain('Dictation and its shortcut are disabled.')
+  expect(stale).not.toContain('id="voice-engine"')
+  expect(stale).not.toContain('value="apple"')
+  expect(stale).not.toContain('value="provider"')
 })
 
 test('personal spellings are literal, longest first, nonrecursive and word bounded', () => {
@@ -127,15 +168,15 @@ test('synthetic recording releases the microphone before routing PCM or compress
   try {
     install('MediaRecorder', Recorder); install('OfflineAudioContext', Decoder)
     install('navigator', { mediaDevices: { getUserMedia: async () => { live = true; return { getAudioTracks: () => [], getTracks: () => [{ stop: () => { live = false } }] } } } })
-    for (const engine of ['apple', 'provider'] as const) {
+    for (const engine of ['apple', 'provider', 'windows'] as const) {
       const flow: string[] = []
       const text = await dictate({ ...prefs, engine, dictionary: 'easy dell=EasyDeL' }, signal, step => {
         if (typeof step === 'string') flow.push(step); else { flow.push('recording'); step.stop() }
       }, async (action, data) => {
         flow.push(action); expect(live).toBe(false); expect(data?.engine).toBe(engine)
         if (action === 'check') return true
-        expect(data?.mediaType).toBe(engine === 'apple' ? 'audio/pcm' : 'audio/webm;codecs=opus')
-        expect(data?.bytes).toHaveLength(engine === 'apple' ? 32000 : 3)
+        expect(data?.mediaType).toBe(engine === 'provider' ? 'audio/webm;codecs=opus' : 'audio/pcm')
+        expect(data?.bytes).toHaveLength(engine === 'provider' ? 3 : 32000)
         return 'test easy dell'
       })
       expect(text).toBe('test EasyDeL')

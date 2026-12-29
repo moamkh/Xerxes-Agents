@@ -58,7 +58,10 @@ export async function performFileAction(request: FileActionRequest, port: FileAc
     return { ok: false, error: `Could not find the file: ${reasonOf(error)}.` }
   }
   if (request.action === 'reveal') { await port.showItemInFolder(target); return { ok: true } }
-  if (isLaunchable(target, mode)) return { ok: false, error: 'This file can run as a program, so Xerxes does not open it. Use Show in Finder and open it yourself if you trust it.' }
+  if (isLaunchable(target, mode)) {
+    const fileManager = process.platform === 'darwin' ? 'Finder' : process.platform === 'win32' ? 'File Explorer' : 'Files'
+    return { ok: false, error: `This file can run as a program, so Xerxes does not open it. Use Show in ${fileManager} and open it yourself if you trust it.` }
+  }
   const failure = await port.openPath(target)
   return failure ? { ok: false, error: `The file could not be opened: ${failure}` } : { ok: true }
 }

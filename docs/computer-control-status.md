@@ -1,8 +1,18 @@
-# Computer control status — 2026-12-24
+# Computer control status
 
-## 0.10.8: CuaDriver only
+## Windows native control
 
-CuaDriver is now the only backend, and Xerxes installs version 0.84.1 itself (`src/runtime/cuaDriverInstall.ts`). The built-in macOS script backend described below, with its files `macosPort.ts` and `macosScripts.ts` and their tests, has been removed. The sections below are kept as the record of the earlier work; their line numbers refer to that code.
+Turn on screen control in **Superagent → Controls → Safety**. Windows UI Automation can inspect a named foreground app or a window you explicitly share. A native agent can click a button, append text, set a value or scroll using a captured element. Private Superagent chat has a separate path that limits input to verified Notepad controls.
+
+For keyboard or mouse input, select **Choose window → Share window**. Sharing limits control to that window for ten minutes. Keep it open and restored. A title change requires a new selection. Every physical action needs a new confirmation, even with autonomous control enabled. Xerxes must bring the exact shared window to the foreground before delivery. Leave the mouse and keyboard idle until the action finishes.
+
+- Use `key` for one shortcut per capture. Supported keys include letters, digits, navigation keys and F1–F24 with Ctrl, Shift or Alt. Windows key and app-switching combinations are blocked.
+- Use `mouse_move`, coordinate `click`, `double_click`, `triple_click`, `right_click`, `middle_click`, `drag` or coordinate `scroll` for physical mouse actions. `cursor_position` reads the pointer position after a capture without moving it.
+- Check the result using `capture_after` or capture again before sending another input. See the [native computer-use guide](../xerxes/skills/computer-use/SKILL.md) for action arguments.
+
+## macOS 0.10.8 (2026-12-24)
+
+CuaDriver is the only macOS backend, and Xerxes installs version 0.84.1 itself (`src/runtime/cuaDriverInstall.ts`). The built-in macOS script backend described below, with its files `macosPort.ts` and `macosScripts.ts` and their tests, has been removed. The sections below are kept as the record of the earlier work. Their line numbers refer to that code.
 
 - The adapter follows the 0.84.1 reference: structured elements are requested explicitly, elements are addressed by token only, and the frontmost window is the one with the highest `z_index`.
 - `ok` now means the input was sent. `outcome` is `verified` when Xerxes or the driver confirmed the effect. Earlier, every unconfirmed input was reported as a failure.

@@ -83,6 +83,7 @@ const STATIC_ANSWERS: Record<string, unknown> = {
   'desktop:context-scope': 'local', 'desktop:context-host': null, 'desktop:contexts': [],
   'desktop:window-chrome': { trafficLights: false }, 'desktop:occluded': false, 'desktop:window-blur': null,
   'native:notifications:test': false, 'native:notifications:open-settings': false,
+  'native:microphone:open-settings': false,
   'native:login-item:get': false, 'native:login-item:set': false,
   'desktop:app-update': { phase: 'idle' }, [PROJECT_ICON_CHANNEL]: null,
 }

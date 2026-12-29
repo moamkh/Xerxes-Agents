@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { expectPrivate } from './support/privatePaths.js'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -156,8 +157,8 @@ describe('journal', () => {
   test('journal file is private (0600) and its directory 0700', () => {
     const path = join(dir, 'priv', 'j.jsonl')
     make('off', { journalPath: path })
-    expect(statSync(path).mode & 0o777).toBe(0o600)
-    expect(statSync(join(dir, 'priv')).mode & 0o777).toBe(0o700)
+    expectPrivate(path, 0o600)
+    expectPrivate(join(dir, 'priv'), 0o700)
   })
 
   test('values are not in the journal by default (canary absent)', () => {

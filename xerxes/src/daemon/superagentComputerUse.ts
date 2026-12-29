@@ -2,9 +2,12 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { protectNewWindowsPath, windowsPrivate } from '../security/windowsPrivate.js'
+import { unlinkSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { COMPUTER_USE_TARGET_PREFIX, RiskActionRefused, type RiskHandlerContext, type TypedRiskTarget } from '../hub/supervisor/abilities/riskHost.js'
+import type { WindowsWindowSelection } from '../tools/computerUse/windowsSelection.js'
+import { WindowsPowerShellComputerUseRunner } from '../tools/computerUse/win32PowerShell.js'
 import type { CaptureResult, ComputerUseSession, UIElement } from '../tools/computerUse/backend.js'
 import { appKey, InputRefused, protectedField, targetRefusal, uniqueElement } from '../tools/computerUse/inputSafety.js'
 import { withActiveScreenConsent } from '../tools/computerUse/tool.js'
@@ -33,6 +36,9 @@ export const BLOCKED_APPS: ReadonlySet<string> = new Set([
   'coreservicesuiagent', 'usernotificationcenter', 'loginwindow', 'installer', 'software update', 'finder', 'terminal', 'iterm', 'iterm2',
   'warp', 'ghostty', 'kitty', 'alacritty', 'wezterm', 'hyper', 'script editor', 'automator', 'shortcuts', 'activity monitor', 'disk utility',
   'migration assistant', 'directory utility', 'console', 'cuadriver', 'visual studio code', 'code', 'cursor', 'xcode', 'app store',
+  'powershell', 'pwsh', 'cmd', 'windows terminal', 'windowsterminal', 'explorer', 'task manager', 'taskmgr', 'settings',
+  'windows security', 'securityhealthui', 'credential manager', 'credentialuibroker', 'consent', 'logonui', 'regedit',
+  'control panel', 'mmc', 'rundll32', 'msiexec',
 ])
 const MAX_ELEMENTS = 120, OBSERVATION_TTL_MS = 5 * 60 * 1000
 
@@ -47,6 +53,7 @@ export class ComputerUseConsentStore {
   constructor(private readonly path: string, private readonly now: () => number = Date.now) {}
   read(): ComputerUseConsent {
     try {
+      if (process.platform === 'win32' && !windowsPrivate(this.path)) throw new Error('Untrusted screen-control preference')
       const raw = JSON.parse(readFileSync(this.path, 'utf8')) as Record<string, unknown>
       if (raw.enabled === true && typeof raw.epoch === 'number' && Number.isInteger(raw.epoch) && typeof raw.updatedAt === 'number') return { enabled: true, autonomous: raw.autonomous === true, epoch: raw.epoch, updatedAt: raw.updatedAt }
       return { enabled: false, autonomous: false, epoch: typeof raw.epoch === 'number' && Number.isInteger(raw.epoch) ? raw.epoch : 0, updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0 }
@@ -64,8 +71,13 @@ export class ComputerUseConsentStore {
   }
   private write(next: ComputerUseConsent): ComputerUseConsent {
     mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 })
-    const tmp = `${this.path}.${process.pid}.tmp`
-    writeFileSync(tmp, `${JSON.stringify(next)}\n`, { mode: 0o600 }); renameSync(tmp, this.path)
+    const tmp = `${this.path}.${crypto.randomUUID()}.tmp`
+    writeFileSync(tmp, '', { flag: 'wx', mode: 0o600 })
+    try {
+      protectNewWindowsPath(tmp)
+      writeFileSync(tmp, `${JSON.stringify(next)}\n`, { flag: 'r+' })
+      renameSync(tmp, this.path)
+    } catch (error) { try { unlinkSync(tmp) } catch { /* already removed */ }; throw error }
     return next
   }
 }
@@ -74,7 +86,7 @@ export function parseComputerUseTarget(target: string): string {
   if (!target.startsWith(COMPUTER_USE_TARGET_PREFIX)) throw new RiskActionRefused(`computer.use needs a ${COMPUTER_USE_TARGET_PREFIX}<App name> target`)
   const app = target.slice(COMPUTER_USE_TARGET_PREFIX.length).trim()
   if (!APP_RE.test(app)) throw new RiskActionRefused('computer.use target must be a plain app name')
-  if (BLOCKED_APPS.has(app.toLowerCase().replace(/\.app$/, '').replace(/ +/g, ' '))) throw new RiskActionRefused(`XERXES cannot control ${app}: it hosts approvals, security settings, credentials, shells or app installs`)
+  if (BLOCKED_APPS.has(app.toLowerCase().replace(/\.(?:app|exe)$/, '').replace(/ +/g, ' '))) throw new RiskActionRefused(`XERXES cannot control ${app}: it hosts approvals, security settings, credentials, shells or app installs`)
   return app
 }
 
@@ -113,6 +125,8 @@ export interface SuperagentComputerUsePorts {
   readonly consent: Pick<ComputerUseConsentStore, 'read'>
   /** The runtime's native computer-use session for XERXES, or undefined when the host has none. */
   session(): ComputerUseSession | undefined | Promise<ComputerUseSession | undefined>
+  readonly platform?: string
+  readonly windowsSelection?: WindowsWindowSelection
   now(): number
 }
 function observationElement(e: UIElement) {
@@ -129,6 +143,19 @@ export class SuperagentComputerUseTarget implements TypedRiskTarget {
   private readonly revisions = new Map<string, string>()
   constructor(private readonly ports: SuperagentComputerUsePorts) {}
 
+  /** Never put titles, handles or chooser IDs in broadcasts or tool results. */
+  async windowRequest(value: string) {
+    const selection = this.ports.windowsSelection, state = this.ports.consent.read()
+    if (!selection || (this.ports.platform ?? process.platform) !== 'win32' || !state.enabled) throw new Error('Enable screen control on this Windows desktop first.')
+    if (value === 'list') {
+      const windows = await selection.list(new WindowsPowerShellComputerUseRunner(), state.epoch, () => this.ports.consent.read().epoch)
+      return { windows }
+    }
+    if (value === 'stop') selection.clear()
+    else if (value !== 'status') selection.select(value)
+    return { shared: selection.status() ?? null }
+  }
+
   async status(): Promise<{ readonly enabled: boolean; readonly available: boolean; readonly autonomous: boolean }> {
     let available = false
     try { available = (await this.ports.session()) !== undefined } catch { available = false }
@@ -144,6 +171,7 @@ export class SuperagentComputerUseTarget implements TypedRiskTarget {
 
   /** Revocation: forget every observation and bound revision, then stop the native session. */
   async revoke(): Promise<void> {
+    this.ports.windowsSelection?.clear()
     this.lifetime.abort(); this.lifetime = new AbortController()
     this.observations.clear(); this.revisions.clear()
     try { await (await this.ports.session())?.stop() } catch { /* already stopped */ }
@@ -154,8 +182,9 @@ export class SuperagentComputerUseTarget implements TypedRiskTarget {
     if (!consent.enabled) throw new RiskActionRefused('Screen control for XERXES is off. In Desktop, open Superagent › Controls › Safety to turn it on. XERXES cannot turn it on.')
     let session: ComputerUseSession | undefined
     try { session = await this.ports.session() } catch { session = undefined }
-    if (session === undefined) throw new RiskActionRefused('Native computer use is not available in this runtime (macOS with Screen Recording and Accessibility granted by you).')
-    const app = parseComputerUseTarget(target)
+    if (session === undefined) throw new RiskActionRefused('Native computer use is not available. macOS needs your Screen Recording and Accessibility grants; Windows needs an interactive desktop and PowerShell 5.1.')
+    const requested = parseComputerUseTarget(target)
+    const app = (this.ports.platform ?? process.platform) === 'win32' ? requested.replace(/\.exe$/i, '') : requested
     const step = parseComputerUseStep(typeof args.details === 'string' ? args.details : '')
     let element: UIElement | undefined, observation: Observation | undefined
     if (step.element !== undefined) {
@@ -164,9 +193,13 @@ export class SuperagentComputerUseTarget implements TypedRiskTarget {
       element = uniqueElement(obs.capture.elements ?? [], step.element)
       if (!element || !obs.capture.elements?.slice(0, MAX_ELEMENTS).includes(element)) throw new RiskActionRefused(`Element ${step.element} is missing, unbound or ambiguous in ${app}`)
       observation = obs
-      if (!/^(Notes|TextEdit)$/i.test(app) || !element.pid || !obs.capture.windowTitle || (element.app && element.app.toLowerCase() !== app.toLowerCase()) ||
-          !(element.role === 'AXTextArea' || (step.action === 'click' && element.role === 'AXButton' && element.label === 'New Note') ||
-            (step.action === 'scroll' && element.role === 'AXScrollArea'))) throw new RiskActionRefused('Unverified or protected input target')
+      const windows = (this.ports.platform ?? process.platform) === 'win32'
+      const allowedApp = windows ? /^Notepad$/i.test(app) : /^(Notes|TextEdit)$/i.test(app)
+      const allowedRole = (windows && element.role === 'AXTextField' && element.attributes?.identifier === '15') || element.role === 'AXTextArea' || (!windows && step.action === 'click' && element.role === 'AXButton' && element.label === 'New Note') ||
+        (step.action === 'scroll' && (element.role === 'AXScrollArea' || (windows && element.role === 'AXTextArea')))
+      if (!allowedApp || !element.pid || !obs.capture.windowTitle || (element.app && appKey(element.app) !== appKey(app)) || !allowedRole) {
+        throw new RiskActionRefused('Unverified or protected input target')
+      }
     }
     const revision = `cu:${createHash('sha256').update(JSON.stringify([consent.epoch, app.toLowerCase(), step, observation?.id, observation?.at, elementKey(element)])).digest('hex').slice(0, 40)}`
     return { app, step, revision, session, element, observation, consent }
@@ -217,6 +250,7 @@ export class SuperagentComputerUseTarget implements TypedRiskTarget {
         } catch (error) {
           check()
           if (error instanceof InputRefused) throw new RiskActionRefused(error.message)
+          if ((this.ports.platform ?? process.platform) === 'win32') throw new RiskActionRefused('Windows UI Automation could not read this window. Restore it and choose it again in Safety.')
           throw new RiskActionRefused(`Requested ${app}, but accessibility capture failed. Check the app window and Accessibility and Screen Recording access, then observe again.`)
         }
         check()

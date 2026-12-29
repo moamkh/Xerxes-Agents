@@ -1,7 +1,11 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
-import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, basename } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { removeTestDirectory } from '../../support/tempWorkspace.js'
+import { mkdtemp, mkdir } from 'node:fs/promises'
 import { DaemonRpc } from '../../../src/desktop/main/daemon.js'
 import { GatewayClient, daemonPaths, legacyProjectDaemonPaths, resolveProjectDir } from '../../../src/ui/gatewayClient.js'
 import { requestDaemonControl } from '../../../src/daemon/controlClient.js'
@@ -21,16 +25,16 @@ process.env.XERXES_API_KEY='local-fixture-only'
 process.env.XERXES_AUTO_INSTALL_COMPANIONS='0'
 process.env.XERXES_CLAUDE_CODE_AUTOUPDATE='0'
 process.env.XERXES_MODELS_DEV='0'
-const home = await mkdtemp('/tmp/xglobal-')
+const home = await mkdtemp(join(tmpdir(), 'xglobal-'))
 process.env.XERXES_HOME=home
-process.env.XERXES_BUN_DAEMON=new URL('../../../src/cli.ts', import.meta.url).pathname
+process.env.XERXES_BUN_DAEMON=fileURLToPath(new URL('../../../src/cli.ts', import.meta.url))
 process.env.XERXES_BUN=process.execPath
 delete process.env.XERXES_DAEMON_SOCKET
-await mkdir(home+'/a'); await mkdir(home+'/b')
+await mkdir(join(home, 'a')); await mkdir(join(home, 'b'))
 await Bun.write(home+'/a/XERXES.md','ALPHA_WORKSPACE_ONLY')
 await Bun.write(home+'/b/XERXES.md','BETA_WORKSPACE_ONLY')
-const legacyAddress=legacyProjectDaemonPaths(resolveProjectDir(home+'/a'))
-const legacy=Bun.spawn([process.execPath,process.env.XERXES_BUN_DAEMON,'daemon','--project-dir',home+'/a','--socket',legacyAddress.socketPath,'--pid-file',legacyAddress.pidPath],{stdout:'ignore',stderr:'ignore'})
+const legacyAddress=legacyProjectDaemonPaths(resolveProjectDir(join(home, 'a')))
+const legacy=Bun.spawn([process.execPath,process.env.XERXES_BUN_DAEMON,'daemon','--project-dir',join(home, 'a'),'--socket',legacyAddress.socketPath,'--pid-file',legacyAddress.pidPath],{stdout:'ignore',stderr:'ignore'})
 let legacyReady=false
 const legacyDeadline=Date.now()+10000
 while(Date.now()<legacyDeadline) {
@@ -38,12 +42,12 @@ while(Date.now()<legacyDeadline) {
  catch { await new Promise(r=>setTimeout(r,25)) }
 }
 if(!legacyReady){ legacy.kill(); throw new Error('Legacy fixture did not start') }
-const desktop=new DaemonRpc({projectDir:home+'/a',env:process.env,startupTimeoutMs:30000})
-const tui=new GatewayClient({projectDir:home+'/b',bunDaemonPath:process.env.XERXES_BUN_DAEMON,bunBinary:process.execPath})
-const socket=daemonPaths(home+'/a').socketPath
+const desktop=new DaemonRpc({projectDir:join(home, 'a'),env:process.env,startupTimeoutMs:30000})
+const tui=new GatewayClient({projectDir:join(home, 'b'),bunDaemonPath:process.env.XERXES_BUN_DAEMON,bunBinary:process.execPath})
+const socket=daemonPaths(join(home, 'a')).socketPath
 try {
- const [opened] = await Promise.all([desktop.call('session.open',{session_key:'desktop-a',project_dir:home+'/a'}),tui.start()])
- const openedB=await tui.request('session.open',{session_key:'tui-b',project_dir:home+'/b'})
+ const [opened] = await Promise.all([desktop.call('session.open',{session_key:'desktop-a',project_dir:join(home, 'a')}),tui.start()])
+ const openedB=await tui.request('session.open',{session_key:'tui-b',project_dir:join(home, 'b')})
  const d=await desktop.call<Status>('runtime.status',{})
  const t=await tui.request<Status>('runtime.status',{})
  if (opened.ok !== true || (openedB as Status).ok !== true) throw new Error('Could not open both workspaces')
@@ -67,7 +71,7 @@ try {
  const beta=requests.filter(r=>JSON.stringify(r).includes('BETA_WORKSPACE_ONLY'))
  if(!alpha.length||!beta.length||alpha.some(r=>JSON.stringify(r).includes('BETA_WORKSPACE_ONLY'))||beta.some(r=>JSON.stringify(r).includes('ALPHA_WORKSPACE_ONLY'))) throw new Error('Workspace prompt isolation failed')
  console.log('PASS: simultaneous production turns completed through local provider; project instructions stayed isolated')
- const secondWindow = new DaemonRpc({projectDir:home+'/b',env:process.env})
+ const secondWindow = new DaemonRpc({projectDir:join(home, 'b'),env:process.env})
  try {
    const { Store } = await import('../../../src/desktop/renderer/store.js')
    const a = opened as {session:{id:string}}
@@ -75,13 +79,13 @@ try {
    const view = new Store()
    view.start({
      call: (method, params) => secondWindow.call(method, params),
-     getWorkspace: async () => home+'/b',
+     getWorkspace: async () => join(home, 'b'),
      getResumeSession: async () => a.session.id,
    })
    const until=Date.now()+10000
    while(view.getSnapshot().connection === 'connecting' && Date.now()<until) await new Promise(r=>setTimeout(r,25))
    const snapshot=view.getSnapshot()
-   if(snapshot.connection!=='online' || !snapshot.cwd.endsWith('/b') || snapshot.currentId===a.session.id) throw new Error('Desktop stale workspace recovery failed: '+snapshot.error)
+   if(snapshot.connection!=='online' || basename(snapshot.cwd) !== 'b' || snapshot.currentId===a.session.id) throw new Error('Desktop stale workspace recovery failed: '+snapshot.error)
    const status=await secondWindow.call<Status>('runtime.status',{})
    if(status.pid!==d.pid) throw new Error('Workspace switch started another daemon')
    const original=await desktop.call<{session:{id:string}}>('session.open',{session_key:'desktop-a'})
@@ -98,6 +102,7 @@ try {
  if(legacy.exitCode===null)legacy.kill()
  await requestDaemonControl(socket,'shutdown',{}).catch(error=>console.error(String(error)))
  // Only the isolated verification daemon is stopped.
- await rm(home, {recursive:true,force:true})
+ await legacy.exited
+ await removeTestDirectory(home)
  provider.stop(true)
 }

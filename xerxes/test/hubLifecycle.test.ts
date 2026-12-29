@@ -1,6 +1,8 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { removeTestDirectory } from './support/tempWorkspace.js'
+import { expectPrivate } from './support/privatePaths.js'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -12,7 +14,7 @@ import { runHubCli } from '../src/hub/cli.js'
 const temporary: string[] = [], handles: HubHandle[] = []
 afterEach(async () => {
   await Promise.all(handles.splice(0).map(h => h.stop()))
-  await Promise.all(temporary.splice(0).map(p => rm(p, { recursive: true, force: true })))
+  await Promise.all(temporary.splice(0).map(p => removeTestDirectory(p)))
 })
 async function fixture() {
   const home = await mkdtemp(join(tmpdir(), 'xh-life-'))
@@ -26,7 +28,8 @@ describe('Hub lifecycle', () => {
     const handle = await runHub({ paths, installSignalHandlers: false, shutdownHooks: [() => { steps.push('phones') }, () => { steps.push('runtime-pool') }], workspaceHealth: () => [{ id: 'w1', health: 'unavailable' }] })
     handles.push(handle)
     expect(await getHubStatus({ paths })).toMatchObject({ service: 'xerxes-hub', pid: process.pid, listeners: { control: true, http: false }, workspaces: [{ id: 'w1', health: 'unavailable' }] })
-    expect((await stat(paths.pidPath)).mode & 0o777).toBe(0o600); expect((await stat(paths.controlSocketPath)).mode & 0o777).toBe(0o600)
+    expectPrivate(paths.pidPath); if (process.platform === 'win32') expectPrivate(paths.stateDir, 0o700)
+    else expectPrivate(paths.controlSocketPath)
     expect(JSON.parse(await readFile(paths.pidPath, 'utf8')).hostname).toBeString()
     expect(await stopHub({ paths })).toEqual({ stopped: true })
     await handle.closed
@@ -87,7 +90,7 @@ describe('Hub lifecycle', () => {
     try {
       const started = await startHub(options)
       expect(started.status.pid).not.toBe(process.pid); expect(started.alreadyRunning).toBe(false)
-      expect((await stat(started.logPath!)).mode & 0o777).toBe(0o600); expect((await getHubStatus({ paths }))?.instance_id).toBe(started.status.instance_id)
+      expectPrivate(started.logPath!); expect((await getHubStatus({ paths }))?.instance_id).toBe(started.status.instance_id)
       expect(await stopHub({ paths })).toEqual({ stopped: true }); expect(await getHubStatus({ paths })).toBeNull()
     } finally { await stopHub({ paths }) }
   }, 20000)

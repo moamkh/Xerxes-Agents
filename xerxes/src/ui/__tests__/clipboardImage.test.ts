@@ -42,9 +42,11 @@ describe('readClipboardImage', () => {
     expect(res.width).toBe(PNG_WIDTH); expect(res.height).toBe(PNG_HEIGHT)
     expect(res.attachment.path).toContain(clipboardPasteDir('sess-a', tmpBase))
   })
-  it('creates a per-session temp directory with 0o700 permissions', async () => {
+  it('creates a per-session temp directory with 0o700 permissions where supported', async () => {
     expect((await readClipboardImage({ platform: 'darwin', run: runnerWriting('pngpaste', pngBytes()), sessionId: 'sess-b', tmpBase })).kind).toBe('image')
-    expect(statSync(clipboardPasteDir('sess-b', tmpBase)).mode & 0o777).toBe(0o700)
+    const dir = clipboardPasteDir('sess-b', tmpBase)
+    expect(statSync(dir).isDirectory()).toBe(true)
+    if (process.platform !== 'win32') expect(statSync(dir).mode & 0o777).toBe(0o700)
   })
   it('falls back to osascript when pngpaste is missing', async () => {
     const calls: string[] = []
@@ -64,10 +66,21 @@ describe('readClipboardImage', () => {
   it('rejects non-image clipboard payloads as not-image', async () => {
     expect(await readClipboardImage({ platform: 'darwin', run: runnerWriting('pngpaste', new Uint8Array([1, 2, 3, 4, 5])), sessionId: 'sess-f', tmpBase })).toEqual({ kind: 'not-image' })
   })
-  it('returns an explicit unsupported result off macOS without running anything', async () => {
+  it('materializes a Windows clipboard image through noninteractive UTF8 PowerShell', async () => {
+    const run = vi.fn(runnerWriting('powershell.exe', pngBytes()))
+    const res = await readClipboardImage({ platform: 'win32', run, sessionId: 'sess-win', tmpBase })
+    expect(res.kind).toBe('image')
+    expect(run).toHaveBeenCalledOnce()
+    const [cmd, args] = run.mock.calls[0]!
+    expect(cmd).toBe('powershell.exe')
+    expect(args.slice(0, 5)).toEqual(['-NoProfile', '-NonInteractive', '-STA', '-Command', expect.stringMatching(/System\.Windows\.Forms\.Clipboard.*GetImage\(\).*XERXES_CLIPBOARD_PNG.*Dispose\(\)/)])
+    expect(args).toHaveLength(6)
+    expect(args.at(-1)).toMatch(/paste-.*\.png$/)
+    expect(args[4]).not.toContain(String(args.at(-1)))
+  })
+  it('returns an explicit unsupported result off macOS and Windows without running anything', async () => {
     const run = vi.fn()
     await expect(readClipboardImage({ platform: 'linux', run: run as never, tmpBase })).resolves.toEqual({ kind: 'unsupported', platform: 'linux' })
-    await expect(readClipboardImage({ platform: 'win32', run: run as never, tmpBase })).resolves.toEqual({ kind: 'unsupported', platform: 'win32' })
     expect(run).not.toHaveBeenCalled()
   })
   it('sweeps paste files beyond the retention bound', async () => {

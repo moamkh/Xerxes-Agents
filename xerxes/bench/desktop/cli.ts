@@ -37,7 +37,7 @@ class Receiver {
 
 /** A real typed target and its prepare/execute boundary, not a simulated safety policy. */
 async function pendingClick(session: ComputerUseSession, signal: AbortSignal) {
-  const host = new SuperagentComputerUseTarget({ session: () => session, now: () => 1,
+  const host = new SuperagentComputerUseTarget({ platform: 'darwin', session: () => session, now: () => 1,
     consent: { read: () => ({ enabled: true, autonomous: false, epoch: 1, updatedAt: 1 }) } })
   const target = 'computer:Notes', workspaceId = 'offline'
   async function prepare(details: string): Promise<RiskHandlerContext> {

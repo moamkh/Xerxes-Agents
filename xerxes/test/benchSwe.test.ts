@@ -4,14 +4,14 @@
 import { expect, test } from 'bun:test'
 import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 
 import { createHermesAdapter, createPiAdapter, createXerxesAdapter, PROXY_DUMMY_KEY, type AdapterRunContext, type HarnessAdapter } from '../bench/swe/adapters.js'
 import { gradePrivateTask, parseTestStatuses, verifiedGradeCommand } from '../bench/swe/grader.js'
 import { importVerifiedRows, loadPrivateTaskDir, loadTaskManifest, privateTaskFromNative, writePrivateTaskDir, type PrivateTask } from '../bench/swe/manifest.js'
 import { DEFAULT_PRICING, costUsd, estimateSweepCost, parsePrice, priceLookup } from '../bench/swe/pricing.js'
 import { createMeteringCore, extractUsage, startMeteringProxy } from '../bench/swe/proxy.js'
-import { runSweep, type RunRecord } from '../bench/swe/runner.js'
+import { runSweep, toolEnv, type RunRecord } from '../bench/swe/runner.js'
 import { binomial, bootstrapMeanCi, mcnemarExact, passHatK, renderReport, summarize } from '../bench/swe/stats.js'
 import { ZERO_USAGE, type CommandRunner, type CommandSpec } from '../bench/swe/types.js'
 import { createNativeSweTasks } from '../playground/sweTasks.js'
@@ -199,6 +199,18 @@ const ctxIn = (dir: string, provider: 'openai' | 'anthropic' = 'openai'): Adapte
   proxyBaseUrl: 'http://127.0.0.1:9/r/r', provider, model: 'm', maxCalls: 40, timeoutMs: 1000,
 })
 
+test.skipIf(process.platform !== 'win32')('Windows benchmark children resolve their own home, application data and temp directory', async () => withTemp(async dir => {
+  const { bunCommandRunner } = await import('../bench/swe/types.js')
+  const ctx = ctxIn(dir)
+  const spec = await createXerxesAdapter().prepare(ctx)
+  for (const env of [spec.env!, toolEnv(ctx.homeDir)]) {
+    const probe = 'const os = require("node:os"); console.log(JSON.stringify([os.homedir(), os.tmpdir(), process.env.APPDATA, process.env.LOCALAPPDATA]))'
+    const result = await bunCommandRunner({ argv: [process.execPath, '-e', probe], cwd: dir, env, timeoutMs: 5_000 })
+    expect(result.exitCode).toBe(0)
+    expect(JSON.parse(result.stdout)).toEqual(Array(4).fill(ctx.homeDir))
+  }
+}))
+
 test('xerxes adapter writes a private config pointing at the proxy and parses headless JSONL', async () => withTemp(async dir => {
   const adapter = createXerxesAdapter({ cliPath: '/x/cli.ts', bunExecutable: '/b/bun' })
   const spec = await adapter.prepare(ctxIn(dir))
@@ -332,7 +344,7 @@ test('tier1 manifest: 5-8 private tasks, hidden tests withheld, gold resolves an
     return { ...p, repoFiles: byPath(p.repoFiles), canonicalTests: byPath(p.canonicalTests), hiddenTests: byPath(p.hiddenTests), ...(p.referenceFiles === undefined ? {} : { referenceFiles: byPath(p.referenceFiles) }) }
   }
   expect(manifest.tasks.map(norm)).toEqual(buildTier1Tasks().map(norm))
-  const env = { PATH: `${dirOf(process.execPath)}:${process.env.PATH ?? '/usr/bin:/bin'}`, CI: '1', NO_COLOR: '1' }
+  const env = { PATH: [dirOf(process.execPath), process.env.PATH ?? '/usr/bin:/bin'].join(delimiter), CI: '1', NO_COLOR: '1' }
   for (const task of manifest.tasks) {
     if (task.kind !== 'private') throw new Error('tier1 tasks are private')
     const visible = new Set(task.repoFiles.map(f => f.path))
@@ -355,7 +367,8 @@ test('tier1 manifest: 5-8 private tasks, hidden tests withheld, gold resolves an
 test('arm specs: id=<cli.ts> picks headless or one-shot from the cli source, ids are kept', async () => {
   const { parseXerxesArmSpec, resolveArm, xerxesEntryFor } = await import('../bench/swe/adapters.js')
   expect(parseXerxesArmSpec('xerxes')).toBeUndefined()
-  expect(parseXerxesArmSpec('xerxes-head=/tmp/b/xerxes/src/cli.ts#oneshot')).toEqual({ id: 'xerxes-head', cliPath: '/tmp/b/xerxes/src/cli.ts', entry: 'oneshot' })
+  const cliPath = resolve('/tmp/b/xerxes/src/cli.ts')
+  expect(parseXerxesArmSpec(`xerxes-head=${cliPath}#oneshot`)).toEqual({ id: 'xerxes-head', cliPath, entry: 'oneshot' })
   expect(() => parseXerxesArmSpec('bad id=/x')).toThrow('arm id')
   expect(() => parseXerxesArmSpec('a=')).toThrow('needs a path')
   expect(xerxesEntryFor("} else if (argument === 'headless') {")).toBe('headless')
@@ -366,11 +379,11 @@ test('arm specs: id=<cli.ts> picks headless or one-shot from the cli source, ids
   await withTemp(async dir => {
     const ctx = ctxIn(dir)
     const headSpec = await head.prepare(ctx)
-    expect(headSpec.argv.slice(1)).toEqual(['/b/cli.ts', '--output-format', 'stream-json', '--no-save', '--', 'do it'])
+    expect(headSpec.argv.slice(1)).toEqual([resolve('/b/cli.ts'), '--output-format', 'stream-json', '--no-save', '--', 'do it'])
     expect(headSpec.cwd).toBe(join(dir, 'ws'))
     const config = JSON.parse(await readFile(join(dir, 'home', 'daemon', 'config.json'), 'utf8'))
     expect(config.runtime).toMatchObject({ base_url: 'http://127.0.0.1:9/r/r/v1', api_key: PROXY_DUMMY_KEY, permission_mode: 'accept-all' })
-    expect((await cur.prepare(ctx)).argv.slice(1, 3)).toEqual(['/c/cli.ts', 'headless'])
+    expect((await cur.prepare(ctx)).argv.slice(1, 3)).toEqual([resolve('/c/cli.ts'), 'headless'])
   })
 })
 
@@ -436,13 +449,22 @@ test('report prints per-task pass/fail and tokens for every arm side by side', (
 
 // ---------------------------------------------------------------- run timeout
 
-test('run timeout kills the whole process group and does not hang on inherited pipes', async () => withTemp(async dir => {
+test('run timeout kills the whole process tree and does not hang on inherited pipes', async () => withTemp(async dir => {
   const { bunCommandRunner } = await import('../bench/swe/types.js')
-  const pidFile = join(dir, 'grandchild.pid')
-  // The harness spawns a grandchild that inherits stdout and outlives it, then the harness itself sleeps.
-  const script = `sleep 60 & echo $! > '${pidFile}'; echo started; sleep 60`
+  const pidFile = join(dir, 'grandchild.pid'), fixture = join(dir, 'harness.js')
+  await writeFile(fixture, `
+import { spawn } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+const [mode, pidFile] = process.argv.slice(2)
+if (mode === 'ok') { console.log('hi'); process.exit(3) }
+const grandchild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true })
+grandchild.unref()
+writeFileSync(pidFile, String(grandchild.pid))
+console.log(mode === 'orphan' ? 'done' : 'started')
+if (mode !== 'orphan') setInterval(() => {}, 1000)
+`)
   const started = performance.now()
-  const result = await bunCommandRunner({ argv: ['/bin/sh', '-c', script], cwd: dir, env: { PATH: '/usr/bin:/bin' }, timeoutMs: 500 })
+  const result = await bunCommandRunner({ argv: [process.execPath, fixture, 'timeout', pidFile], cwd: dir, timeoutMs: 500 })
   const elapsed = performance.now() - started
   expect(result.timedOut).toBeTrue()
   expect(result.exitCode).toBe(124)
@@ -454,11 +476,11 @@ test('run timeout kills the whole process group and does not hang on inherited p
   try { process.kill(grandchild, 0) } catch { alive = false }
   expect(alive).toBeFalse()
   // A normal exit still returns output and the real exit code.
-  const ok = await bunCommandRunner({ argv: ['/bin/sh', '-c', 'echo hi; exit 3'], cwd: dir, env: { PATH: '/usr/bin:/bin' }, timeoutMs: 5_000 })
+  const ok = await bunCommandRunner({ argv: [process.execPath, fixture, 'ok'], cwd: dir, timeoutMs: 5_000 })
   expect(ok).toMatchObject({ exitCode: 3, stdout: 'hi\n', timedOut: false })
   // A finished harness that left an orphan holding its pipes returns after the grace period, and the orphan is killed.
   const t0 = performance.now()
-  const orphan = await bunCommandRunner({ argv: ['/bin/sh', '-c', `sleep 60 & echo $! > '${pidFile}'; echo done`], cwd: dir, env: { PATH: '/usr/bin:/bin' }, timeoutMs: 30_000 })
+  const orphan = await bunCommandRunner({ argv: [process.execPath, fixture, 'orphan', pidFile], cwd: dir, timeoutMs: 30_000 })
   expect(orphan).toMatchObject({ exitCode: 0, timedOut: false, stdout: 'done\n' })
   expect(performance.now() - t0).toBeLessThan(5_000)
   const orphanPid = Number((await readFile(pidFile, 'utf8')).trim())

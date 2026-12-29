@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { protectNewWindowsPath } from '../security/windowsPrivate.js'
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -65,7 +66,8 @@ export async function saveHubSettings(paths: Pick<HubPaths, 'stateDir'>, setting
   await mkdir(paths.stateDir, { recursive: true, mode: 0o700 })
   const path = hubSettingsPath(paths), temporary = `${path}.${process.pid}.${Date.now()}.tmp`
   await writeFile(temporary, `${JSON.stringify(wire, null, 2)}\n`, { mode: 0o600 })
-  await chmod(temporary, 0o600)
+  if (process.platform === 'win32') protectNewWindowsPath(temporary)
+  else await chmod(temporary, 0o600)
   await rename(temporary, path)
 }
 

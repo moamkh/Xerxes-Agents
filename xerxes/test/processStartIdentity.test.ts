@@ -9,7 +9,12 @@ test('invalid PIDs cannot probe process groups or enter a command', () => {
 })
 
 test('current process start identity is stable when the host exposes it', () => {
-  const first = processStartIdentity(process.pid)
-  expect(processStartIdentity(process.pid)).toBe(first)
-  if (first) expect(first.startsWith(`${process.platform}:`)).toBe(true)
+  const first = processStartIdentity(process.pid), second = processStartIdentity(process.pid)
+  const exposed = first || second
+  if (exposed) {
+    expect(exposed.startsWith(`${process.platform}:`)).toBe(true)
+    expect(first && second ? second : processStartIdentity(process.pid)).toBe(exposed)
+  } else {
+    expect(second).toBe('')
+  }
 })

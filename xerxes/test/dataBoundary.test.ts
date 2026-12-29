@@ -3,7 +3,7 @@
 
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { afterEach, expect, test } from 'bun:test'
 
@@ -59,13 +59,14 @@ test('invalid settings name the offending key', () => {
 })
 
 test('project data-policy.yaml adds private paths and can only tighten read_only_inputs', () => {
-  const files: Record<string, string> = {}; const project = { root: '/proj', readFile: (p: string) => files[p] }
-  files['/proj/.xerxes/data-policy.yaml'] = 'private_paths:\n  - hr/**\nread_only_inputs: false\n'
+  const root = resolve('/proj'), policyPath = join(root, '.xerxes', 'data-policy.yaml')
+  const files: Record<string, string> = {}; const project = { root, readFile: (p: string) => files[p] }
+  files[policyPath] = 'private_paths:\n  - hr/**\nread_only_inputs: false\n'
   const cfg = parseDataBoundaryConfig({ data_boundary: 'hybrid', boundary: { private_paths: ['secret/**'], read_only_inputs: true } }, {}, project)
   expect(cfg.privatePaths).toEqual(['secret/**', 'hr/**']); expect(cfg.readOnlyInputs).toBe(true)
-  files['/proj/.xerxes/data-policy.yaml'] = 'read_only_inputs: true\n'
+  files[policyPath] = 'read_only_inputs: true\n'
   expect(parseDataBoundaryConfig({ data_boundary: 'cloud', boundary: { read_only_inputs: false } }, {}, project).readOnlyInputs).toBe(true)
-  files['/proj/.xerxes/data-policy.yaml'] = 'unknown_key: 1\n'
+  files[policyPath] = 'unknown_key: 1\n'
   expect(() => parseDataBoundaryConfig({ data_boundary: 'hybrid' }, {}, project)).toThrow(ValidationError)
   expect(parseDataBoundaryConfig({}, {}, project).privatePaths).toEqual([])
 })

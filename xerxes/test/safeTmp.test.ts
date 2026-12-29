@@ -61,7 +61,8 @@ describe('safeTmp', () => {
     try {
       created = await mkdtempSafe('xt-test-')
       expect(existsSync(created)).toBe(true)
-      expect(created.startsWith('/tmp/xt-test-') || created.startsWith('/private/tmp/xt-test-')).toBe(true)
+      if (process.platform === 'win32') expect(created).toContain('\\xt-test-')
+      else expect(created.startsWith('/tmp/xt-test-') || created.startsWith('/private/tmp/xt-test-')).toBe(true)
     } finally {
       if (created) rmSync(created, { recursive: true, force: true })
       if (prev === undefined) delete process.env.TMPDIR

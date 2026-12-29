@@ -4,6 +4,7 @@
 import { dlopen, FFIType, ptr, toArrayBuffer } from 'bun:ffi'
 import { closeSync, constants, fstatSync, openSync, read as readFd } from 'node:fs'
 import { open } from 'node:fs/promises'
+import { listWindowsAnchor, pinWindowsPath } from './windowsAnchors.js'
 import { isAbsolute } from 'node:path'
 
 export class OversizedObservationFile extends Error {}
@@ -46,6 +47,16 @@ export class AnchoredWorkspaceFiles {
 
   async read(path: string, offset: number, maxBytes: number) {
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 65536) throw new Error('Invalid anchored read bounds')
+    if (process.platform === 'win32') {
+      const file = pinWindowsPath(this.root, path, false)
+      try {
+        if (file.size > 1024 * 1024) throw new OversizedObservationFile('File exceeds 1 MiB observation limit')
+        const bytes = new Uint8Array(maxBytes)
+        const count = file.read(offset, bytes)
+        file.verify()
+        return { bytes: bytes.subarray(0, count), totalBytes: file.size }
+      } finally { file.close() }
+    }
     const fd = await this.open(path, false)
     try {
       const info = fstatSync(fd)
@@ -59,9 +70,11 @@ export class AnchoredWorkspaceFiles {
 
   /** Snapshot a single pinned file into a fresh private directory. Never reopen the source by name. */
   async snapshot(path: string, destination: string, maxBytes: number, signal: AbortSignal) {
-    const fd = await this.open(path, false)
+    signal.throwIfAborted()
+    const source = process.platform === 'win32' ? pinWindowsPath(this.root, path, false) : undefined
+    const fd = source ? -1 : await this.open(path, false)
     try {
-      const before = fstatSync(fd)
+      const before = source ? { size: source.size, isFile: () => true, nlink: 1, ctimeMs: 0 } : fstatSync(fd)
       if (!before.isFile() || before.nlink !== 1 || !before.size) throw new Error('Expected a non-empty regular file without hard links')
       if (before.size > maxBytes) throw new OversizedObservationFile('Media file too large')
       const file = await open(destination, 'wx', 0o600)
@@ -71,21 +84,23 @@ export class AnchoredWorkspaceFiles {
         for (let offset = 0; offset < before.size;) {
           signal.throwIfAborted()
           const length = Math.min(buffer.length, before.size - offset)
-          const count = await new Promise<number>((res, rej) => { readFd(fd, buffer, 0, length, offset, (err, n) => err ? rej(err) : res(n)) })
+          const count = source ? source.read(offset, buffer.subarray(0, length)) : await new Promise<number>((res, rej) => { readFd(fd, buffer, 0, length, offset, (err, n) => err ? rej(err) : res(n)) })
           if (count !== length) throw new Error('File changed while reading')
           if (offset === 0) header = Buffer.from(buffer.subarray(0, 32))
           const written = await file.write(buffer, 0, count, offset)
           if (written.bytesWritten !== count) throw new Error('Incomplete file snapshot')
           offset += count
         }
-        const after = fstatSync(fd)
+        source?.verify()
+        const after = source ? before : fstatSync(fd)
         if (after.size !== before.size || after.ctimeMs !== before.ctimeMs || after.nlink !== 1) throw new Error('File changed while reading')
         return { header, size: before.size }
       } finally { await file.close() }
-    } finally { closeSync(fd) }
+    } finally { if (source) source.close(); else closeSync(fd) }
   }
 
   async list(path: string) {
+    if (process.platform === 'win32') return listWindowsAnchor(this.root, path)
     const fd = await this.open(path, true)
     native ??= loadNative()
     const dir = native.symbols.fdopendir(fd)

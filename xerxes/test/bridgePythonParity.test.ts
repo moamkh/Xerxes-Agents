@@ -4,7 +4,7 @@
 import { expect, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { CATEGORIES, COMMAND_REGISTRY, listCommands, telegramBotCommands } from '../src/bridge/commands.js'
 import { CLAUDE_CODE_PROFILE_NAME, ProfileStore, type ProviderProfile, type SaveProfileInput } from '../src/bridge/profiles.js'
@@ -187,16 +187,17 @@ test('bridge model selection persists to the active profile and cancellation als
 })
 
 test('bridge initialization applies a project directory and restores a saved session directory', async () => {
+  const requested = resolve('/requested-project'), persisted = resolve('/persisted-project')
   const sessionStore = new MemorySessionStore()
   sessionStore.records.set('saved-session', {
-    cwd: '/persisted-project', interaction_mode: 'researcher', messages: [{ role: 'user', content: 'resume me' }], model: 'gpt-4.1', plan_mode: false,
+    cwd: persisted, interaction_mode: 'researcher', messages: [{ role: 'user', content: 'resume me' }], model: 'gpt-4.1', plan_mode: false,
     session_id: 'saved-session'
   })
   const { server } = bridge({ sessionStore })
-  expect(await server.dispatch({ method: 'init', params: { model: 'gpt-4.1', project_dir: '/requested-project' } })).toEqual({ accepted: true })
-  expect(server.session.cwd).toBe('/requested-project')
+  expect(await server.dispatch({ method: 'init', params: { model: 'gpt-4.1', project_dir: requested } })).toEqual({ accepted: true })
+  expect(server.session.cwd).toBe(requested)
   expect(await server.dispatch({ method: 'init', params: { model: 'gpt-4.1', resume_session_id: 'saved-session' } })).toEqual({ accepted: true })
-  expect(server.session).toMatchObject({ cwd: '/persisted-project', interactionMode: 'researcher', planMode: false })
+  expect(server.session).toMatchObject({ cwd: persisted, interactionMode: 'researcher', planMode: false })
   expect(server.configuration).toMatchObject({ mode: 'researcher', plan_mode: false })
 })
 

@@ -5,13 +5,13 @@ import { afterAll, expect, test } from 'bun:test'
 import { cp, readdir, realpath, rename, rm } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { nativeSubagentWorktrees } from '../src/runtime/subagentWorktrees.js'
 import { applyWorkspacePatch, recoverWorkspaceApply, type WorkspaceGit } from '../src/runtime/workspaceApply.js'
 import { makeTempDir, sanitizedGitEnv } from './support/tempWorkspace.js'
 
 let baseRepoTemplate: string | undefined
-let cachedDeadPid: number | undefined
 
 afterAll(async () => {
   if (baseRepoTemplate) await rm(baseRepoTemplate, { recursive: true, force: true })
@@ -27,13 +27,14 @@ const runGit = (defaultCwd: string): WorkspaceGit => async (args, cwd = defaultC
 }
 
 async function deadPid(): Promise<number> {
-  if (cachedDeadPid !== undefined) {
-    try { process.kill(cachedDeadPid, 0) } catch { return cachedDeadPid }
+  // A reused or inaccessible PID is not evidence that the owner exited.
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const child = Bun.spawn([process.execPath, '-e', 'process.exit(0)'], { stdout: 'ignore', stderr: 'ignore' })
+    await child.exited
+    try { process.kill(child.pid, 0) }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') return child.pid }
   }
-  const child = Bun.spawn([process.execPath, '-e', 'process.exit(0)'], { stdout: 'ignore', stderr: 'ignore' })
-  await child.exited
-  cachedDeadPid = child.pid
-  return child.pid
+  throw new Error('Could not establish a dead fixture PID')
 }
 
 async function withFixture<T>(body: (f: {
@@ -44,7 +45,9 @@ async function withFixture<T>(body: (f: {
     baseRepoTemplate = await realpath(await makeTempDir('xerxes-apply-tpl-'))
     const g = runGit(baseRepoTemplate)
     await g(['init'])
+    await g(['config', 'core.autocrlf', 'false'])
     await Promise.all([
+      Bun.write(join(baseRepoTemplate, 'nested/.gitattributes'), '*.txt text eol=lf\n'),
       Bun.write(join(baseRepoTemplate, 'a.txt'), 'original a\n'),
       Bun.write(join(baseRepoTemplate, 'b.txt'), 'original b\n'),
       Bun.write(join(baseRepoTemplate, 'binary.bin'), new Uint8Array([0, 1, 255])),
@@ -67,6 +70,15 @@ const applyOnce = async (f: { port: ReturnType<typeof nativeSubagentWorktrees>; 
   const review = await f.port.inspect(f.id), check = await f.port.checkApply(f.id, review.reviewId)
   return { review, check, applied: await f.port.apply(f.id, review.reviewId, check.destinationState!) }
 }
+
+test('integration predicts CRLF and respects unchanged nested attributes', () => withFixture(async f => {
+  await f.git(['config', 'core.autocrlf', 'true'])
+  await Bun.write(join(f.tree.path, 'nested/child.txt'), 'child\n')
+  const { applied } = await applyOnce(f)
+  expect(applied.status).toBe('applied')
+  expect(await Bun.file(join(f.root, 'a.txt')).text()).toBe('agent a\r\n')
+  expect(await Bun.file(join(f.root, 'nested/child.txt')).text()).toBe('child\n')
+}))
 
 test('checked integration applies text, binary, rename and new files while preserving the parent index and source', () => withFixture(async f => {
   await rename(join(f.tree.path, 'a.txt'), join(f.tree.path, 'renamed.txt'))
@@ -139,9 +151,52 @@ test.each(['clean', 'concurrent', 'corrupt', 'live'] as const)('interrupted inte
   }
 }))
 
+test.skipIf(process.platform !== 'win32')('recovery waits for a Windows reader temporarily holding a dead integration lock', () => withFixture(async f => {
+  const { applied } = await applyOnce(f)
+  const recordPath = join(applied.backupPath, 'record.json'), lockPath = join(f.storage, 'integration.lock')
+  await Bun.write(recordPath, JSON.stringify({ ...await Bun.file(recordPath).json(), status: 'prepared' }))
+  await Bun.write(join(f.root, 'b.txt'), 'original b\n')
+  await Bun.write(lockPath, JSON.stringify({ id: applied.id, pid: await deadPid(), host: hostname() }))
+  const powershell = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  const script = `
+$ErrorActionPreference = 'Stop'
+$stream = [System.IO.File]::Open($env:XERXES_TEST_LOCK_PATH, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+try {
+  [Console]::Out.WriteLine('ready')
+  [Console]::Out.Flush()
+  Start-Sleep -Milliseconds 1000
+} finally {
+  $stream.Dispose()
+}`
+  const child = Bun.spawn([powershell, '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], {
+    env: { ...process.env, XERXES_TEST_LOCK_PATH: lockPath }, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true,
+  })
+  const stderr = new Response(child.stderr).text()
+  try {
+    const stdout = child.stdout.getReader(), decoder = new TextDecoder()
+    let output = ''
+    try {
+      while (!output.includes('ready')) {
+        const { done, value } = await stdout.read()
+        if (done) throw new Error(`Windows lock reader exited before readiness: ${await stderr}`)
+        output += decoder.decode(value, { stream: true })
+      }
+    } finally { stdout.releaseLock() }
+    expect(await f.port.recoverIntegration(applied.id)).toMatchObject({ status: 'rolled-back', conflicts: [] })
+    expect(await child.exited).toBe(0)
+    expect(await stderr).toBe('')
+    expect(await Bun.file(join(f.root, 'a.txt')).text()).toBe('original a\n')
+    expect(await Bun.file(join(f.root, 'b.txt')).text()).toBe('original b\n')
+    expect(await Bun.file(lockPath).exists()).toBe(false)
+  } finally {
+    if (child.exitCode === null) child.kill()
+    await child.exited
+  }
+}))
+
 test.each(['preparation', 'apply', 'recovery'])('killed workers leave recoverable ownership (%s)', phase => withFixture(async f => {
   const review = await f.port.inspect(f.id), check = await f.port.checkApply(f.id, review.reviewId)
-  const modulePath = new URL('../src/runtime/workspaceApply.ts', import.meta.url).pathname
+  const modulePath = fileURLToPath(new URL('../src/runtime/workspaceApply.ts', import.meta.url))
   const workerPath = join(f.storage, 'crash-worker.ts'), lockPath = join(f.storage, 'integration.lock')
   await Bun.write(workerPath, `import { applyWorkspacePatch } from ${JSON.stringify(modulePath)};
 const o = ${JSON.stringify({ storage: f.storage, destination: f.root, patch: review.diff, destinationState: check.destinationState, reviewId: review.reviewId })};

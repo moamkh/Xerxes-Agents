@@ -13,7 +13,7 @@ import { clipPath, GLYPH } from '../domain/nocturne.js'
 import { shortCwd } from '../domain/paths.js'
 import { fileIndexFollowingRow, indexDiffFiles } from '../lib/diffFiles.js'
 import { collectGitDiff, type DiffLine, type GitDiffResult } from '../lib/gitDiff.js'
-import { isPageDownKey, isPageUpKey } from '../lib/pageKeys.js'
+import { isPageDownKey, isPageUpKey, PAGE_KEY_LABEL, PANEL_RESIZE_KEY_LABEL } from '../lib/pageKeys.js'
 import { intraLineWordRanges, type WordRange } from '../lib/wordDiff.js'
 import { workspaceFileDiff } from '../lib/workspaceDiffPreview.js'
 import { NOCTURNE_DARK, NOCTURNE_LIGHT, type Theme } from '../theme.js'
@@ -123,7 +123,7 @@ export const DiffRow = memo(function DiffRow({ line, t, words }: { line: DiffLin
 
 const DIFF_KINDS = new Set(['ok', 'clean', 'error'])
 const FOOTER_OPTIONAL: readonly KeyboardHintItem[] = [
-  { key: '⇧⌘/⌃←/→', action: 'Resize' }, { key: 'R', action: 'Refresh' }, { key: '⌃b/⌃f', action: 'page' },
+  { key: PANEL_RESIZE_KEY_LABEL, action: 'Resize' }, { key: 'R', action: 'Refresh' }, { key: PAGE_KEY_LABEL, action: 'page' },
   { key: '←→', action: 'code' }, { key: '[ ]', action: 'files' }, { key: '↑↓', action: 'scroll' }
 ]
 

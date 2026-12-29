@@ -7,7 +7,7 @@ import type { LocalWorkspaceHostPort, WorkspaceExecResult } from './workspacePro
 
 export const localWorkspaceHost: LocalWorkspaceHostPort = {
   async spawn(command, options): Promise<WorkspaceExecResult> {
-    const child = Bun.spawn([...command], { cwd: options.cwd, ...(options.env === undefined ? {} : { env: options.env }), stdout: 'pipe', stderr: 'pipe' })
+    const child = Bun.spawn([...command], { cwd: options.cwd, ...(options.env === undefined ? {} : { env: options.env }), stdout: 'pipe', stderr: 'pipe', windowsHide: true })
     const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
     return { exitCode, stdout, stderr }
   },

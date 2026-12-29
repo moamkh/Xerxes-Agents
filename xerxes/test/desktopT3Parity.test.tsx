@@ -244,7 +244,7 @@ describe('T3 Code Shell, Sidebar V2, Breadcrumb Header & Panels', () => {
       models: [{ id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', provider: 'Anthropic' }, { id: 'claude-opus-4-6', label: 'Claude Opus 4.6', provider: 'Anthropic' }],
     })
     const html = render(createElement(T3ModelPicker, { snap, defaultOpen: true }))
-    expectMarkupContainsAll(html, ['data-t3-model-trigger="true"', 'data-t3-model-picker="true"', 'data-brand-provider="xerxes"', 'aria-label="Favorites"', 'placeholder="Search models…"', 'class="t3-mpop__scope"', '⌘1', 'Thinking level', 'Extra high', 'High', 'Max', 'Claude Sonnet 4.6', 'Full access'])
+    expectMarkupContainsAll(html, ['data-t3-model-trigger="true"', 'data-t3-model-picker="true"', 'data-brand-provider="xerxes"', 'aria-label="Favorites"', 'placeholder="Search models…"', 'class="t3-mpop__scope"', process.platform === 'darwin' ? '⌘1' : 'Ctrl+1', 'Thinking level', 'Extra high', 'High', 'Max', 'Claude Sonnet 4.6', 'Full access'])
     expectNoHex(html)
     const [pickerSrc, storeSrc, atelier] = await Promise.all(['T3ModelPicker.tsx', 'store.ts', 'atelier.css'].map(f => Bun.file(new URL(`../src/desktop/renderer/${f}`, import.meta.url)).text()))
     expect(pickerSrc).toContain('store.loadReasoningLevels')
@@ -402,7 +402,7 @@ describe('T3 Code Shell, Sidebar V2, Breadcrumb Header & Panels', () => {
         { id: 'unpinned-local', key: 'unpinned-local', title: 'Read TPU Setup Script', status: 'idle', age: '1h', current: false, turns: 1, cwd: '/workspace/EasyDeL', host: 'This Mac', provider: 'xerxes', contextId: 1 },
       ],
     })
-    expectMarkupContainsAll(html, ['data-thread-id="thr-active-ssh"', 'data-thread-id="pin-remote-working"', 'data-thread-id="pin-offline-agy"', 'data-thread-status="offline"', 'Update EasyDeL TPU Slice Serving (offline)', 'data-brand-provider="antigravity"', 'data-brand-provider="claude-code"', 'data-brand-provider="xerxes"', '· demo-v5p-128_dev_1', '· demo-v5p-1024_2', '· demo-v5p-1024_3', '· This Mac', 'aria-label="Unpin Update EasyDeL TPU Slice Serving"', 'aria-label="Pin Read TPU Setup Script"'])
+    expectMarkupContainsAll(html, ['data-thread-id="thr-active-ssh"', 'data-thread-id="pin-remote-working"', 'data-thread-id="pin-offline-agy"', 'data-thread-status="offline"', 'Update EasyDeL TPU Slice Serving (offline)', 'data-brand-provider="antigravity"', 'data-brand-provider="claude-code"', 'data-brand-provider="xerxes"', '· demo-v5p-128_dev_1', '· demo-v5p-1024_2', '· demo-v5p-1024_3', `· ${localMachineLabel(true)}`, 'aria-label="Unpin Update EasyDeL TPU Slice Serving"', 'aria-label="Pin Read TPU Setup Script"'])
     expect(html).toMatch(/2m [56]s/)
     expectNoHex(html)
 
@@ -410,7 +410,7 @@ describe('T3 Code Shell, Sidebar V2, Breadcrumb Header & Panels', () => {
       snap: makeSnapshot({ contextHost: undefined, storageScope: 'local' }), inbox: parseThreadInboxState({ viewMode: 'inbox', settledOpen: true }),
       allRows: [{ id: 'local-1', key: 'local-1', title: 'Local task', status: 'idle', age: '5m', current: true, turns: 1, cwd: '/workspace/Xerxes-Agents', host: 'This Mac', provider: 'xerxes' }],
     })
-    expect(localOnlyHtml).not.toContain('· This Mac')
+    expect(localOnlyHtml).not.toContain(`· ${localMachineLabel(true)}`)
     expect(localOnlyHtml).toContain('data-brand-provider="xerxes"')
     expectNoHex(localOnlyHtml)
   })

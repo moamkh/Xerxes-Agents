@@ -9,6 +9,7 @@ import { access } from 'node:fs/promises'
 import { Socket } from 'node:net'
 import { join } from 'node:path'
 
+import { activateApprovedWindow } from './windowsGestureFocus.js'
 import { errorMessage, isRecord } from '../../core/parse.js'
 import { releaseIdleProjectDaemon } from '../../ui/lib/daemonMigration.js'
 import { canonicalProjectDir, daemonAddress, launchDaemon, legacyProjectDaemonPaths, xerxesHome, type Env } from './spawn.js'
@@ -87,6 +88,15 @@ export class DaemonRpc extends EventEmitter {
     if (!settings && method.startsWith('personalization.') && (!this.personalDesktop || params.global === true || !this.socket || this.personalSocket !== this.socket)) throw new Error('Personalization requires a local Desktop window.')
     if (Object.hasOwn(params, 'personalization_proof')) { params = { ...params }; delete params.personalization_proof }
     await this.ensure()
+    let foreground = false
+    if (method === 'permission_response') {
+      params = { ...params }
+      delete params.foreground_proof
+      if (process.platform === 'win32' && this.personalDesktop === true && params.response === 'approve' && typeof params.request_id === 'string') {
+        const proof = this.personalProof('\0computer_use.foreground\0' + params.request_id)
+        if (proof) { params.foreground_proof = proof; foreground = true }
+      }
+    }
     if (method === 'mcp.google') {
       const proof = this.personalProof('\0mcp.google')
       if (!proof) throw new Error('Google sign-in requires a local Desktop workspace. Reconnect and try again.')
@@ -100,8 +110,15 @@ export class DaemonRpc extends EventEmitter {
       params = { path: params.path, proof, ...(screen ? { screen: true, screen_ticket: params.screen_ticket } : {}) }
     }
     if (method === 'superagent.computer_use') {
-      // Only one boolean switch is forwarded; the owner proof is minted here, never by the renderer.
-      if (typeof params.autonomous === 'boolean') {
+      // Bind each window request to this owner and exactly one opaque choice.
+      if (params.window !== undefined) {
+        const value = params.window
+        if (process.platform !== 'win32' || typeof value !== 'string' || Object.keys(params).length !== 1 ||
+          !/^(?:list|status|stop|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.test(value)) throw new Error('Invalid Windows window selection.')
+        const proof = this.personalProof('\0superagent.computer_use.window\0' + value)
+        if (!proof) throw new Error('Choose a window from the local Desktop app.')
+        params = { window: value, proof }
+      } else if (typeof params.autonomous === 'boolean') {
         const proof = this.personalProof('\0superagent.computer_use.autonomous')
         if (!proof) throw new Error('Autonomous computer control can only be changed from the local Desktop app.')
         params = { autonomous: params.autonomous, proof }
@@ -127,6 +144,11 @@ export class DaemonRpc extends EventEmitter {
     if (proof) params = { ...params, personalization_proof: proof }
     const result = await this.send<T>(method, method === 'initialize' || method === 'session.open'
       ? { ...params, project_dir: this.projectDir, ...(method === 'initialize' ? { session_owned_turns: true, ...(!this.externalSocket ? { superagent_questions: true } : {}) } : {}) } : params)
+    if (method === 'permission_response' && isRecord(result) && Object.hasOwn(result, 'windows_focus')) {
+      const target = result.windows_focus
+      delete result.windows_focus
+      if (foreground && result.ok === true) activateApprovedWindow(target)
+    }
     if (method === 'initialize' && isRecord(result) && result.connection_lease_supported === true && !this.connectionLeaseAttached) {
       try {
         const lease = await this.send<Record<string, unknown>>('connection.lease', {})

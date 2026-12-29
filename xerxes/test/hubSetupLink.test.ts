@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { expectPrivate } from './support/privatePaths.js'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -30,7 +31,7 @@ describe('hub settings', () => {
     expect(await loadHubSettings(paths)).toEqual({})
     await saveHubSettings(paths, { publicOrigin: 'https://hub.tail1.ts.net', port: 8787 })
     expect(await loadHubSettings(paths)).toEqual({ publicOrigin: 'https://hub.tail1.ts.net', port: 8787 })
-    expect((await stat(hubSettingsPath(paths))).mode & 0o777).toBe(0o600)
+    expectPrivate(hubSettingsPath(paths))
     expect(settingsEnvironment({ XERXES_HUB_PORT: '9000' }, await loadHubSettings(paths))).toMatchObject({ XERXES_HUB_PORT: '9000', XERXES_HUB_PUBLIC_ORIGINS: 'https://hub.tail1.ts.net' })
     await writeFile(hubSettingsPath(paths), '{nope'); await expect(loadHubSettings(paths)).rejects.toThrow(HubSettingsError)
     expect(await readFile(hubSettingsPath(paths), 'utf8')).toBe('{nope')
@@ -155,7 +156,7 @@ describe('hub link', () => {
     const fake = fakeRunner(argv => argv[1] === '-G' ? { stdout: sshDump } : argv[1] === '-F' ? (userTrusts && argv[4] === '/u/.ssh/known_hosts' ? { stdout: `# Host 203.0.113.10 found: line 3\n${hubKey}\n` } : { code: 1 }) : undefined)
     const input = { ssh: '/usr/bin/ssh', sshKeygen: '/usr/bin/ssh-keygen', target: 'xerxes@203.0.113.10', knownHostsPath: pinned }
     expect(await pinHostKeys(input, fake.run)).toEqual({ name: '203.0.113.10', files: ['/u/.ssh/known_hosts', '/u/.ssh/known_hosts2'] })
-    expect(await readFile(pinned, 'utf8')).toBe(`${hubKey}\n`); expect((await stat(pinned)).mode & 0o777).toBe(0o600)
+    expect(await readFile(pinned, 'utf8')).toBe(`${hubKey}\n`); expectPrivate(pinned)
     await pinHostKeys(input, fake.run); expect(await readFile(pinned, 'utf8')).toBe(`${hubKey}\n`)
     userTrusts = false; await pinHostKeys(input, fake.run); expect(await readFile(pinned, 'utf8')).toBe(`${hubKey}\n`)
     await expect(pinHostKeys({ ...input, knownHostsPath: 'relative/kh' }, fake.run)).rejects.toThrow(HubLinkError)

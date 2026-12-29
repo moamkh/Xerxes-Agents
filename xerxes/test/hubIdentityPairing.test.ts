@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { expectPrivate } from './support/privatePaths.js'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -114,7 +115,7 @@ describe('cookies and storage', () => {
     const dump = (db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(t => JSON.stringify(db.query(`SELECT * FROM ${t.name}`).all())).join('\n')
     for (const secret of [s.code, s.refresh, s.session, s.csrf]) { expect(secret.length).toBeGreaterThan(20); expect(dump).not.toContain(secret) }
     expect((db.query('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode).toBe('wal')
-    for (const name of ['identity.sqlite', 'identity-pepper', 'vapid-key.pem']) expect(statSync(join(h.paths.stateDir, name)).mode & 0o777).toBe(0o600)
+    for (const name of ['identity.sqlite', 'identity-pepper', 'vapid-key.pem']) expectPrivate(join(h.paths.stateDir, name))
     expect(JSON.stringify(h.admin.listAudit())).not.toContain(s.code)
   })
 })

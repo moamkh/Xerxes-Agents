@@ -40,7 +40,7 @@
 
 | Surface | macOS | Linux | Windows |
 | --- | --- | --- | --- |
-| Desktop app | Apple silicon (`.dmg`) | Not yet | Not yet |
+| Desktop app | Apple silicon (`.dmg`) | Not yet | Experimental x64 (unsigned portable `.zip`) |
 | Terminal (CLI and OpenTUI) | Yes | Yes | Experimental |
 | VS Code extension | arm64, x64 | arm64, x64 | x64 |
 
@@ -56,9 +56,25 @@ One-line install for macOS and Linux (needs `git` and `curl`; installs [Bun](htt
 curl -fsSL https://raw.githubusercontent.com/erfanzar/Xerxes-Agents/main/scripts/install.sh | sh
 ```
 
-### Desktop app (macOS)
+### Desktop app (macOS / Windows)
 
-Download `Xerxes-Agents-<version>-macOS-arm64.dmg` from [GitHub Releases](https://github.com/erfanzar/Xerxes-Agents/releases/latest) and drag **Xerxes Agents.app** into `/Applications`. The app bundles its own Bun runtime, auto-manages the local daemon, and connects to remote SSH workspaces with local rendering.
+On macOS, download `Xerxes-Agents-<version>-macOS-arm64.dmg` from [GitHub Releases](https://github.com/erfanzar/Xerxes-Agents/releases/latest) and drag **Xerxes Agents.app** into `/Applications`.
+
+On Windows x64, run `bun install --frozen-lockfile`, `bun ./node_modules/electron/install.js`, then `bun run --cwd xerxes build:installer` from the repository root. Extract `xerxes/dist/Xerxes-Agents-<version>-Windows-x64.zip` and run `Xerxes Agents.exe`. This experimental package is unsigned.
+
+Windows features use the following local services.
+
+- **Voice** uses installed Windows Speech voices and recognizers. Enable wake-word listening explicitly in voice settings. Microphone access is required for live dictation.
+- **Codex login** uses an active Xerxes or Codex CLI sign-in on Windows. Run `xerxes auth login codex --browser` for a new ChatGPT login or `xerxes auth login codex --from-cli` to explicitly import your Codex CLI sign-in.
+- **Computer control** uses Windows UI Automation. In **Superagent → Controls → Safety**, turn on screen control. Native agents can capture a named foreground window and click, append text, set values or scroll on accessible controls. Private Superagent chat limits input to verified Notepad controls.
+- **Window sharing** limits access to one window for ten minutes. Select **Choose window**, pick the target and click **Share window**. Share only content you intend to show the provider. Keep the window restored and select it again if its title changes. **Stop sharing** returns to foreground control. **Turn off** revokes screen control.
+- **Keyboard and mouse** actions require a shared window. Native agents can send a shortcut, move the pointer, click, double-click, triple-click, right-click, middle-click, scroll with the wheel or drag inside the window. Each physical action needs your confirmation even with autonomy on. Xerxes brings the shared window forward. Keep your hands off the keyboard and mouse until the step finishes. Password fields, Windows key shortcuts and app switching are blocked.
+- **Autonomous commands** require Docker Desktop with Linux containers and the pinned image in [windowsCommandSandbox.ts](xerxes/src/security/windowsCommandSandbox.ts) cached locally. The sandbox mounts the workspace read-only, allows temporary files and disables networking.
+- **Desktop updates** require a matching Windows x64 release ZIP and a published SHA-256 digest. The updater validates the package before replacing the app and keeps the previous version for recovery.
+
+To test Windows UI Automation on an unlocked desktop with .NET Framework 4.x, run `bun xerxes/scripts/smokeWindowsComputerUse.ts`. It opens its own temporary test window. Leave the mouse and keyboard idle until it closes.
+
+To check a local package before installing it, run `bun xerxes/scripts/smokeDesktopDaemon.ts './xerxes/dist/Xerxes Agents-win32-x64'`. Windows tests of SSH setup also use the shell and Perl bundled with Git for Windows.
 
 ### CLI & Terminal (OpenTUI)
 
@@ -276,8 +292,8 @@ bun run test:runtime                # Bun runtime & desktop unit/integration tes
 bun run test:ui                     # OpenTUI tests
 bun run --cwd xerxes test:mobile    # Mobile web tests
 bun run build                       # runtime + TUI + mobile bundles
-bun run --cwd xerxes build:desktop  # macOS Xerxes Agents.app
-bun run --cwd xerxes build:installer # macOS .dmg installer
+bun run --cwd xerxes build:desktop  # macOS .app; experimental Windows x64 package
+bun run --cwd xerxes build:installer # macOS .dmg; Windows experimental x64 unsigned portable ZIP
 bun run --cwd xerxes build:vscode   # VS Code .vsix extension
 bun run docs:build                  # Native Bun docs output
 git diff --check

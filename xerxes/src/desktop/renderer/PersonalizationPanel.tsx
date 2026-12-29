@@ -10,6 +10,7 @@ import { guardProfileNavigation } from './profileNavigation.js'
 import { PersonalizationImport, ProfileCategoryChoices, ProfileScopeChoices, profileCategoryLabels as categories } from './PersonalizationImport.js'
 import { SuperagentMemorySection } from './SuperagentMemorySection.js'
 import { store, type Snapshot } from './store.js'
+import { localMachineLabel } from './runModeView.js'
 
 const asDraft = ({ text, category, scope }: ProfileDraft): ProfileDraft => ({ text, category, scope })
 const emptyDraft: ProfileDraft = { text: '', category: 'preference', scope: 'project' }
@@ -75,7 +76,7 @@ export function ProfileOverview(props: Actions & { cwd: string }): ReactElement 
       <div className="rowlist settings-group">
         <SettingsSwitchRow title="Recall saved notes" description="Send relevant saved notes to the model with your message" checked={enabled} busy={busy}
           onChange={next => void update({ action: 'configure', enabled: next, learning })} />
-        <SettingsSwitchRow title="Suggest new notes" description="Look for preferences on this Mac and suggest notes for your approval" checked={learning} busy={busy}
+        <SettingsSwitchRow title="Suggest new notes" description={`Look for preferences on ${localMachineLabel()} and suggest notes for your approval`} checked={learning} busy={busy}
           onChange={next => void update({ action: 'configure', enabled, learning: next })} />
       </div>
       <p className="profile-meta">Turning off recall keeps your saved notes without sending them. Xerxes keeps learning from your work either way, and you can still ask it to remember a workflow.</p>
@@ -305,7 +306,7 @@ function BoundProfile({ snap }: { snap: Snapshot }): ReactElement {
 export function PersonalizationPanel({ snap }: { snap: Snapshot }): ReactElement {
   if (!profileSettingsMode(snap)) return <>
     <h2 className="modal__title">Personalization</h2>
-    <p className="modal__sub" role="status">{snap.storageScope ? 'Open Settings in a local Xerxes window on this Mac to manage your notes.' : 'Waiting for the local Xerxes window to finish connecting…'}</p>
+    <p className="modal__sub" role="status">{snap.storageScope ? `Open Settings in a local Xerxes window on ${localMachineLabel()} to manage your notes.` : 'Waiting for the local Xerxes window to finish connecting…'}</p>
   </>
   return <BoundProfile key={profileKey(snap)} snap={snap} />
 }

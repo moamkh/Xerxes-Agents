@@ -13,7 +13,7 @@ import { $uiSessionId, $uiTheme, getUiState } from '../app/uiStore.js'
 import { applyLearningCounts } from '../app/useLearningSync.js'
 import type { LearningListResponse, LearningReviewParams, LearningReviewResponse } from '../gatewayTypes.js'
 import { isAcceptKey } from '../lib/keyHints.js'
-import { isPageDownKey, isPageUpKey } from '../lib/pageKeys.js'
+import { isPageDownKey, isPageUpKey, PAGE_KEY_LABEL } from '../lib/pageKeys.js'
 import { rpcErrorMessage } from '../lib/rpc.js'
 import { FullScreenCanvasShell, KeyboardFooter, type KeyboardHint } from './dialogChrome.js'
 import { applyTextEditKey, clampIndex, consumeKey, decodePasteText, isPlainKey, stepIndex } from './overlayKit.js'
@@ -129,7 +129,7 @@ export function LearningOverlay() {
   const statusColor = (s: string) => (s === 'applied' || s === 'approved' ? t.color.ok : s === 'pending' ? t.color.brandGold : s === 'rejected' || s === 'failed' || s === 'rolled_back' ? t.color.warn : t.ds.meta)
   const actionHints: KeyboardHint[] = pending ? [{ key: 'a', label: 'approve' }, { key: 'r', label: 'reject' }] : canRollback ? [{ key: 'b', label: 'rollback' }] : []
   const hints: KeyboardHint[] = busy ? [{ key: 'Saving…', label: '' }, { key: 'Esc', label: 'back' }]
-    : [...(reasonAction ? [{ key: 'Enter', label: 'save' }] : detail ? [{ key: '↑↓', label: 'scroll' }, { key: '⌃b/⌃f', label: 'page' }, ...actionHints] : [{ key: 'Tab', label: 'section' }, { key: '↑↓', label: 'move' }, { key: 'Enter', label: 'details' }, ...actionHints]), { key: 'Esc', label: detail || reasonAction ? 'back' : 'close' }]
+    : [...(reasonAction ? [{ key: 'Enter', label: 'save' }] : detail ? [{ key: '↑↓', label: 'scroll' }, { key: PAGE_KEY_LABEL, label: 'page' }, ...actionHints] : [{ key: 'Tab', label: 'section' }, { key: '↑↓', label: 'move' }, { key: 'Enter', label: 'details' }, ...actionHints]), { key: 'Esc', label: detail || reasonAction ? 'back' : 'close' }]
   return (
     <FullScreenCanvasShell footer={<Box flexDirection="column" flexShrink={0} paddingBottom={fullHeight >= 24 && fullHeight < 26 ? 1 : 0} width="100%"><KeyboardFooter hints={hints} padX={0} t={t} width={innerWidth} /></Box>} t={t} title="What Xerxes learned" {...(innerWidth >= 56 ? { titleMeta: `Proposals ${data?.proposals.length ?? 0} · Lessons ${data?.lessons.length ?? 0}` } : {})}>
       <Box flexDirection="row" flexShrink={0} gap={1} overflow="hidden" width="100%">

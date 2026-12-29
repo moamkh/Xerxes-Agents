@@ -1,7 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path/posix'
 import type { ManagedRollback } from './appUpdate.js'
 
 export type SwapPhase = 'prepared' | 'waiting_quit' | 'staged_new' | 'moved_old' | 'installed_new' | 'launched'

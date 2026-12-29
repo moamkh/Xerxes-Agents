@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { expectPrivate } from './support/privatePaths.js'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -125,7 +126,7 @@ describe('E2EE Cloudflare Worker relay: full end-to-end integration', () => {
     const paths = hubPaths({ XERXES_HOME: await tempDir('xh-relay-state-') })
     const first = await loadOrCreateRelayCredentials(paths, 'https://rc.xerxes.dev')
     expect(await loadOrCreateRelayCredentials(paths, 'https://rc.xerxes.dev')).toEqual(first); expect(await loadRelayCredentials(paths)).toEqual(first)
-    expect((await stat(relayCredentialsPath(paths))).mode & 0o777).toBe(0o600)
+    expectPrivate(relayCredentialsPath(paths))
     const rotated = await loadOrCreateRelayCredentials(paths, 'https://rc.xerxes.dev', { rotate: true })
     expect(rotated.roomId).not.toBe(first.roomId); expect(rotated.roomKey).not.toBe(first.roomKey); expect(rotated.hostSecret).not.toBe(first.hostSecret)
     await saveHubSettings(paths, { relayOrigin: 'https://rc.xerxes.dev' }); expect((await loadHubSettings(paths)).relayOrigin).toBe('https://rc.xerxes.dev')

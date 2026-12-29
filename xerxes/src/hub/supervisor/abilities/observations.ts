@@ -16,12 +16,16 @@ const WIDTHS: ReadonlySet<number> = new Set([390, 768, 1280, 1440])
 const PRIVATE = /(^|[/\\])(?:\.git|node_modules|\.env(?:\.[^/\\]*)?|\.ssh|credentials(?:\.[^/\\]*)?|id_rsa|id_ed25519)(?:$|[/\\])/i
 const GIT_EXCLUDES: readonly string[] = ['.env*', 'credentials*', 'id_rsa*', 'id_ed25519*', '.ssh/**', '.git/**', 'node_modules/**']
   .map(p => `:(exclude,glob,icase)**/${p}`)
+const windowsGitDir = join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'cmd')
 const SAFE_GIT_BASE: readonly string[] = [
-  'git', '--no-pager', '-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never',
+  process.platform === 'win32' ? join(windowsGitDir, 'git.exe') : 'git', '--no-pager', '-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never',
   '-c', 'core.sshCommand=/usr/bin/false', '-c', 'core.askPass=/usr/bin/false', '-c', 'credential.helper=',
 ]
 const SCRUBBED_GIT_ENV = {
-  PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
+  ...(process.platform === 'win32'
+    ? { SystemRoot: process.env.SystemRoot ?? 'C:\\Windows', PATH: windowsGitDir, GIT_CONFIG_GLOBAL: 'NUL' }
+    : { PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin', GIT_CONFIG_GLOBAL: '/dev/null' }),
+  GIT_CONFIG_NOSYSTEM: '1',
   GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '',
   GIT_SSH_COMMAND: '/usr/bin/false', GIT_ASKPASS: '/usr/bin/false', LC_ALL: 'C',
 }
@@ -36,7 +40,7 @@ export interface ObservationHosts {
 async function readCommand(argv: readonly string[], cwd: string, signal?: AbortSignal, allowNoMatch = false, maxBytes = MAX_BYTES) {
   signal?.throwIfAborted()
   const bounded = boundedAbort(signal, 5000)
-  const proc = Bun.spawn([...argv], { cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', env: SCRUBBED_GIT_ENV })
+  const proc = Bun.spawn([...argv], { cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', env: SCRUBBED_GIT_ENV, windowsHide: true })
   const abort = () => { proc.kill('SIGKILL') }
   bounded.addEventListener('abort', abort, { once: true })
   if (bounded.aborted) abort()
@@ -177,7 +181,7 @@ export class WorkspaceObservations {
     const meta = await readCommand([...SAFE_GIT_BASE, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--absolute-git-dir', '--git-common-dir', '--show-object-format'], root, signal)
     const parts = meta.text.trim().split('\n'), [top, gitDirSrc, commonDir, format] = parts
     if (meta.truncated || parts.length !== 4 || !top || !gitDirSrc || !commonDir || (format !== 'sha1' && format !== 'sha256')) throw new Error('Git repository identity is unavailable')
-    const subtree = relative(top, root)
+    const subtree = relative(top, root).replaceAll('\\', '/')
     if (isAbsolute(subtree) || subtree === '..' || subtree.startsWith('../')) throw new Error('Workspace is outside its Git repository')
     const rev = (await readCommand([...SAFE_GIT_BASE, 'rev-parse', '--verify', '--quiet', 'HEAD'], root, signal, true)).text.trim()
     if (rev && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(rev)) throw new Error('Invalid Git HEAD identity')
@@ -186,7 +190,7 @@ export class WorkspaceObservations {
     try {
       await mkdir(join(gitDir, 'refs'), { recursive: true })
       await mkdir(subtree ? join(emptyWorkTree, subtree) : emptyWorkTree, { recursive: true })
-      await symlink(join(commonDir, 'objects'), join(gitDir, 'objects'), 'dir')
+      await symlink(join(commonDir, 'objects'), join(gitDir, 'objects'), process.platform === 'win32' ? 'junction' : 'dir')
       await Bun.write(join(gitDir, 'HEAD'), rev ? `${rev}\n` : 'ref: refs/heads/unborn\n')
       await Bun.write(join(gitDir, 'config'), `[core]\nrepositoryformatversion = ${format === 'sha256' ? 1 : 0}\nbare = false\n${format === 'sha256' ? '[extensions]\nobjectformat = sha256\n' : ''}`)
       const indexPath = join(gitDirSrc, 'index'), index = Bun.file(indexPath)
@@ -283,7 +287,10 @@ export class WorkspaceObservations {
     signal?.throwIfAborted()
     const disk = await statfs(await realpath(this.root)), diskResult = { available_bytes: disk.bavail * disk.bsize, total_bytes: disk.blocks * disk.bsize }
     if (view === 'disk') return { disk: diskResult, untrusted: true }
-    const processes = await readCommand(['/bin/ps', '-eo', 'pid,pcpu,pmem,comm'], this.root, signal, false, 32 * 1024)
+    const processList = process.platform === 'win32'
+      ? [join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tasklist.exe'), '/fo', 'csv', '/nh']
+      : ['/bin/ps', '-eo', 'pid,pcpu,pmem,comm']
+    const processes = await readCommand(processList, this.root, signal, false, 32 * 1024)
     return {
       disk: diskResult, memory: { available_bytes: freemem(), total_bytes: totalmem() }, load: loadavg(), uptime_seconds: uptime(), processes,
       accelerators: this.hosts.accelerators ? await this.hosts.accelerators(signal) : { available: false, reason: 'No GPU/TPU observation host configured' }, untrusted: true,

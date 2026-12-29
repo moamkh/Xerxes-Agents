@@ -33,7 +33,13 @@ export interface ReadClipboardImageOptions {
 
 const execFileAsync = promisify(execFile)
 const defaultRunner: ClipboardImageRunner = async (cmd, args) => {
-  const { stderr, stdout } = await execFileAsync(cmd, [...args], { maxBuffer: 1024 * 1024, windowsHide: true })
+  const target = /^powershell(?:\.exe)?$/i.test(cmd) ? args.at(-1) : undefined
+  const commandArgs = target === undefined ? [...args] : args.slice(0, -1)
+  const { stderr, stdout } = await execFileAsync(cmd, commandArgs, {
+    env: target === undefined ? process.env : { ...process.env, XERXES_CLIPBOARD_PNG: target },
+    maxBuffer: 1024 * 1024,
+    windowsHide: true,
+  })
   return { stderr, stdout }
 }
 
@@ -46,6 +52,21 @@ const OSASCRIPT_PNG_TO_FILE = [
   '  close access fp',
   'end run',
 ].join('\n')
+
+const POWERSHELL_PNG_TO_FILE = [
+  '[Console]::InputEncoding = [System.Text.Encoding]::UTF8',
+  '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+  'Add-Type -AssemblyName System.Windows.Forms',
+  'Add-Type -AssemblyName System.Drawing',
+  '$image = $null',
+  'try {',
+  '$image = [System.Windows.Forms.Clipboard]::GetImage()',
+  'if ($null -eq $image) { return }',
+  '$image.Save($env:XERXES_CLIPBOARD_PNG, [System.Drawing.Imaging.ImageFormat]::Png)',
+  '} finally {',
+  'if ($null -ne $image) { $image.Dispose() }',
+  '}',
+].join('; ')
 
 let pasteCounter = 0
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -98,21 +119,25 @@ export function sniffImageDimensions(bytes: Uint8Array, mediaType: string): { he
 
 export async function readClipboardImage(options: ReadClipboardImageOptions = {}): Promise<ClipboardImageRead> {
   const platform = options.platform ?? process.platform
-  if (platform !== 'darwin') return { kind: 'unsupported', platform }
+  if (platform !== 'darwin' && platform !== 'win32') return { kind: 'unsupported', platform }
   const run = options.run ?? defaultRunner, keep = options.keep ?? CLIPBOARD_PASTE_KEEP, now = options.now ?? Date.now
   const dir = clipboardPasteDir(options.sessionId, options.tmpBase ?? tmpdir())
   try {
     await mkdir(dir, { mode: 0o700, recursive: true })
-    await chmod(dir, 0o700)
+    if (process.platform !== 'win32') await chmod(dir, 0o700)
   } catch (error) {
     return { kind: 'error', message: `could not create the clipboard temp directory: ${errMsg(error)}` }
   }
   const target = join(dir, `paste-${now()}-${process.pid}-${pasteCounter++}.png`)
   let wrote = false
-  try { await run('pngpaste', [target]); wrote = (await fileSizeOf(target)) > 0 } catch { wrote = false }
-  if (!wrote) {
-    await unlink(target).catch(() => undefined)
-    try { await run('osascript', ['-e', OSASCRIPT_PNG_TO_FILE, target]); wrote = (await fileSizeOf(target)) > 0 } catch { wrote = false }
+  if (platform === 'win32') {
+    try { await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', POWERSHELL_PNG_TO_FILE, target]); wrote = (await fileSizeOf(target)) > 0 } catch { wrote = false }
+  } else {
+    try { await run('pngpaste', [target]); wrote = (await fileSizeOf(target)) > 0 } catch { wrote = false }
+    if (!wrote) {
+      await unlink(target).catch(() => undefined)
+      try { await run('osascript', ['-e', OSASCRIPT_PNG_TO_FILE, target]); wrote = (await fileSizeOf(target)) > 0 } catch { wrote = false }
+    }
   }
   if (!wrote) { await unlink(target).catch(() => undefined); return { kind: 'no-image' } }
   try {

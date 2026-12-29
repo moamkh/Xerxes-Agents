@@ -118,7 +118,9 @@ abstract class BaseDaemonClient {
 
   /** Convenience helper for standard v35 `initialize` handshake. */
   async init(sessionKey = 'test-session', extra: JsonRpcPayload = {}): Promise<JsonRpcPayload> {
-    return this.call('initialize', { session_key: sessionKey, ...extra })
+    // Windows workspace discovery and ACL checks can outlast the normal RPC
+    // budget during a cold start. Keep ordinary calls and events at four seconds.
+    return this.call('initialize', { session_key: sessionKey, ...extra }, process.platform === 'win32' ? 15_000 : 4_000)
   }
 
   abstract close(): void

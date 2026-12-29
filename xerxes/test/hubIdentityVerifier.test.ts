@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { expectPrivate } from './support/privatePaths.js'
 import { afterEach, expect, test } from 'bun:test'
 import { generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto'
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
@@ -24,7 +25,7 @@ const context = (over: Partial<VerifiedHubContext>): VerifiedHubContext => ({ hu
 
 test('a pinned hub verifies and yields a context built only from signed claims; the file is 0600', async () => {
   const { root, file } = await workspace(), { privateKey, pem } = keys(), record = enrollHub(file, { hub_id: 'hub-1', public_key_pem: pem, project_dirs: [root] })
-  expect((await stat(file)).mode & 0o777).toBe(0o600); expect(record.fingerprint).toBe(publicKeyFingerprint(pem))
+  expectPrivate(file); expect(record.fingerprint).toBe(publicKeyFingerprint(pem))
   expect(verifier(file).verify(envelope(privateKey, 'turn.submit', { text: 'hi' }), request(root))).toMatchObject({ ok: true, context: { hub_id: 'hub-1', principal_kind: 'user', principal_id: 'alice', user_id: 'user-alice', device_id: 'phone-1', display_name: 'Alice', scopes: ['session.submit', 'session.steer', 'session.read'], session_id: 'session-1' } })
   expect(listHubEnrollments(file)).toHaveLength(1)
 })

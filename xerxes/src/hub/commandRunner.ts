@@ -18,7 +18,7 @@ export type CommandRunner = (argv: readonly string[], options?: CommandOptions) 
 
 export const spawnCommand: CommandRunner = async (argv, options = {}) => {
   const child = (() => {
-    try { return Bun.spawn([...argv], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' }) } catch (error) { return error instanceof Error ? error : new Error(String(error)) }
+    try { return Bun.spawn([...argv], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true }) } catch (error) { return error instanceof Error ? error : new Error(String(error)) }
   })()
   if (child instanceof Error) return { code: 127, stdout: '', stderr: child.message, timedOut: false }
   let timedOut = false

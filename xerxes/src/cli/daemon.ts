@@ -78,7 +78,7 @@ import { lspSettingsView, saveLspSettings } from '../lsp/settings.js'
 import { LspSettingsStore } from '../lsp/settingsStore.js'
 import { MCPManager } from '../mcp/manager.js'
 import { McpSettingsStore } from '../mcp/settingsStore.js'
-import { macGoogleAccounts } from '../mcp/googleAccounts.js'
+import { macGoogleAccounts, windowsGoogleAccounts } from '../mcp/googleAccounts.js'
 import { registerGoogleTools, type GoogleRequest } from '../mcp/googleTools.js'
 import { gatedGoogleRequest } from '../mcp/googleIsolation.js'
 import { AgentMemory, projectMemoryDirectoryFor } from '../memory/agentMemory.js'
@@ -402,7 +402,10 @@ export function prepareDaemonRuntimeState(
     else { subagentHost = hooks.createSubagentHost(subagentOptions); subagentHosts.set(wsRoot, subagentHost) }
     registerClaudeAgentTools(tools, {
       availableAgents: bootstrapSubagentsForAgent(agentDefinitions),
-      intelligence: new AgentSettingsStore(join(home, 'daemon', 'agent-settings.sqlite')).read().settings ?? parseAgentIntelligenceConfig(config.runtime.agent_intelligence),
+      intelligence: (() => {
+        const store = new AgentSettingsStore(join(home, 'daemon', 'agent-settings.sqlite'))
+        try { return store.read().settings ?? parseAgentIntelligenceConfig(config.runtime.agent_intelligence) } finally { store.close() }
+      })(),
       backgroundAgents: subagentHost.turnCoordinator, manager: subagentHost.managerPort, workflowPreflight: workflowPreflightPorts(profileStore, wsRoot),
       estimateCostUsd: (model, usage, providerProfile) => {
         const profile = providerProfile ? profileStore.get(providerProfile) : undefined, rep = profile?.model_capabilities?.[model]?.cost
@@ -608,9 +611,11 @@ export async function runDaemonProcess(
       monitorWebhookHub ? { source: monitorWebhookHub, resolveWorkspace: o => resolveMonitorWorkspace(o, 'Webhook') } : undefined,
     )
     const buildId = await daemonBuildIdForEntry(entryDir, entryFile)
-    const google = process.platform === 'darwin' && !process.env.XERXES_DAEMON_SOCKET && socketPath === daemonPaths(projectDirectory).socketPath
-      ? macGoogleAccounts(home) : undefined
-    // Delegated callers (subagents, swarm workers, side questions) are refused before the account or Keychain is touched.
+    const google = !process.env.XERXES_DAEMON_SOCKET && socketPath === daemonPaths(projectDirectory).socketPath
+      ? process.platform === 'darwin' ? macGoogleAccounts(home)
+        : process.platform === 'win32' ? windowsGoogleAccounts(home) : undefined
+      : undefined
+    // Delegated callers (subagents, swarm workers, side questions) are refused before the account or credential vault is touched.
     const googleRequest: GoogleRequest = gatedGoogleRequest({
       accounts: google, localOnly: localOnlyActive, eligible: sessionId => daemon.isGoogleDesktopTurn(sessionId),
     })
@@ -679,6 +684,7 @@ export async function runDaemonProcess(
       localWindowProbe: i => probeLoadedWindows(i, systemWindowFetch), skillRegistry, declarativeForge, agentPresetRoster, mcpManager,
       onRestart: finish, mcpSettingsStore: new McpSettingsStore(join(home, 'mcp.json')), onShutdown: finish, crashHandlers: true,
       // XERXES screen control reuses the runtime's single native host under its own session key; it stays off until the owner opts in.
+      ...(process.platform === 'win32' && runtimeComputerUseHost ? { windowsSelection: runtimeComputerUseHost.windowsSelection } : {}),
       superagentComputerUse: () => {
         // Resolved lazily: buildRuntime has created the runtime's single host by now. No host means unavailable.
         try { return runtimeComputerUseHost?.toolOptions(config.runtime)?.resolveSession?.({ sessionId: 'xerxes-superagent', agentId: 'xerxes', metadata: {} }) }

@@ -79,6 +79,7 @@ import { appleSpeechRunner, desktopDictation, renderLocalSpeech, voiceOptions } 
 import { checkSpeaker, desktopPhonon, phononHelperProblem, selectDesktopSpeech } from './main/phonon.js'
 import { speakerId, speakerModel } from './main/phononManifest.js'
 import { desktopVoiceModels } from './main/voiceModels.js'
+import { WindowsSpeech } from './main/windowsSpeech.js'
 import { windowRecovery } from './main/windowRecovery.js'
 import { WindowRoutes } from './main/windowRoutes.js'
 import { loadWindowLayout, saveWindowLayout, visibleWindowBounds, WindowLayoutRecorder, type SavedWindow } from './main/windowState.js'
@@ -93,17 +94,20 @@ sanitizeDesktopInheritedEnv()
 const APP_NAME = 'Xerxes Agents', REATTACH_GRACE_MS = 35_000, CONTEXT_READER_TTL_MS = 15_000, NOTIFICATION_DEDUP_MS = 2_500
 const MAX_GOAL_PHASE_ENTRIES = 256, MAX_RECENT_NOTIFICATIONS = 128
 const here = dirname(fileURLToPath(import.meta.url)), rendererHtml = join(here, 'renderer', 'index.html')
-const bundledBun = join(here, '..', 'bun'), bundledRuntime = join(here, '..', 'runtime', 'cli.js')
+const bundledBun = join(here, '..', process.platform === 'win32' ? 'bun.exe' : 'bun')
+const bundledRuntime = join(here, '..', 'runtime', 'cli.js')
 if (!process.env.XERXES_TUI_BUN_DAEMON && !process.env.XERXES_BUN_DAEMON && existsSync(bundledRuntime)) process.env.XERXES_BUN_DAEMON = bundledRuntime
 if (!process.env.XERXES_TUI_BUN && !process.env.XERXES_BUN && existsSync(bundledBun)) process.env.XERXES_BUN = bundledBun
 const speechPath = join(here, 'xerxes-speech'), runSpeech = appleSpeechRunner()
 const speechHelper = process.platform === 'darwin' && Number.parseInt(process.getSystemVersion(), 10) >= 26 && existsSync(speechPath) ? speechPath : null
+const windowsSpeech = process.platform === 'win32' ? new WindowsSpeech() : null
 const speechWorker = join(here, 'speech', 'worker.js')
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'xerxes-voice', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
 const callModels = desktopVoiceModels(xerxesHome())
 
 app.setName(APP_NAME); process.title = APP_NAME
+if (process.platform === 'win32') app.setAppUserModelId('dev.xerxes.agents')
 if (!app.requestSingleInstanceLock()) app.exit(0)
 applyChromiumPerformanceSwitches(app.commandLine)
 
@@ -136,8 +140,9 @@ const viewClosers = new Map<number, () => void>(), occludedSurfaces = new Set<nu
 const remoteTunnelPool = new SharedRemoteTunnelPool(), verifiedSshTargets = new Set<string>(), remoteProviderSetupStarted = new Set<string>()
 const windowStates = new WindowLayoutRecorder()
 
-const micPermission = () => speechHelper ? systemPreferences.getMediaAccessStatus('microphone') : 'denied'
-const wakeBlocked = () => quitting || wakeStorageFailed || systemSuspendedOrLocked || !speechHelper || powerMonitor.getSystemIdleState(1) === 'locked'
+const micPermission = () => speechHelper || windowsSpeech ? systemPreferences.getMediaAccessStatus('microphone') : 'denied'
+const wakeBlocked = () => quitting || wakeStorageFailed || systemSuspendedOrLocked || (!speechHelper && !windowsSpeech) || powerMonitor.getSystemIdleState(1) === 'locked'
+const wakeReady = async (): Promise<boolean> => Boolean(speechHelper || (windowsSpeech && (await windowsSpeech.status()).recognition))
 const wakeGate = createWakeGate(scope => {
   const host = workspaceSurfaces.get(scope.owner)?.host
   if (!host || host.isDestroyed()) return false
@@ -808,6 +813,10 @@ function createWorkspaceWindow(initialWorkspace: string | null = null, saved?: S
     if (!url) return false
     await shell.openExternal(url); return true
   })
+  handle('native:microphone:open-settings', async () => {
+    if (process.platform !== 'win32') return false
+    await shell.openExternal('ms-settings:privacy-microphone'); return true
+  })
   handle('native:preset:open-path', async (_e, value: unknown) => {
     if (typeof value !== 'string' || !value) throw new TypeError('invalid preset path')
     const root = resolve(xerxesHome(), 'agents'), candidate = resolve(value), fromRoot = relative(root, candidate)
@@ -922,15 +931,16 @@ function createWorkspaceWindow(initialWorkspace: string | null = null, saved?: S
         if (value.muteFailed === true && voiceCall?.background && voiceCall.owner === id) { wakeStorageFailed = true; pauseWake() }
         if (wakeStorageFailed) return 'storage'
         if (typeof value.release === 'number') { wakeGate.release(id, value.release); return false }
-        if (liveSpeech.busy || voiceRequest || !speechHelper) return false
+        if (liveSpeech.busy || voiceRequest || !await wakeReady()) return false
         const background = value.background === true
         if (background && micPermission() !== 'granted') return 'permission'
         return wakeGate.acquire({ owner: id, background, name: value.name === 'Xerxes' || value.name === 'both' ? value.name : 'Artemis' })
       }
       if (action === 'wake-recognize') {
         if (liveSpeech.busy || voiceRequest || !isRecord(value) || !(value.bytes instanceof Uint8Array) || value.bytes.length > 16000 * 2 * 4) return ''
-        return wakeGate.recognize(id, value.token, signal => desktopDictation('transcribe',
-          { engine: 'apple', language: 'en-US', mediaType: 'audio/pcm', bytes: value.bytes }, signal, {}, speechHelper, runSpeech))
+        return wakeGate.recognize(id, value.token, signal => windowsSpeech
+          ? windowsSpeech.recognizeWake(value.bytes as Uint8Array, value.name, signal)
+          : desktopDictation('transcribe', { engine: 'apple', language: 'en-US', mediaType: 'audio/pcm', bytes: value.bytes }, signal, {}, speechHelper, runSpeech))
       }
       if (action === 'artemis-ready') { voiceHandoff.ready(); return true }
       if (action === 'artemis-voice' && isRecord(value)) {
@@ -1015,7 +1025,10 @@ function createWorkspaceWindow(initialWorkspace: string | null = null, saved?: S
         phonon.close(); phonon = makeSpeaker(speakerId(isRecord(value) ? value.speaker : null))
         const ready = await phonon.prepare()
         if (voiceEpoch !== epoch) throw new Error('Voice cancelled.')
-        const selection = await selectDesktopSpeech(ready, speechHelper ? async () => !!(await renderLocalSpeech(speechHelper, 'Ready.')) : null, phonon.failure())
+        const probe = speechHelper ? async () => !!(await renderLocalSpeech(speechHelper, 'Ready.'))
+          : windowsSpeech ? async () => !!(await windowsSpeech.synthesize('Ready.')) : null
+        const selected = await selectDesktopSpeech(ready, probe, phonon.failure())
+        const selection = !speechHelper && selected.native && selected.engine === 'apple' ? { ...selected, engine: 'windows' } : selected
         if (selection.engine !== 'phonon') console.warn(`Live voice is using the ${selection.engine} voice: ${selection.reason ?? 'unknown reason'}`)
         if (voiceEpoch !== epoch) throw new Error('Voice cancelled.')
         await callModels.prepare(id, selection.recognitionOnly)
@@ -1040,14 +1053,17 @@ function createWorkspaceWindow(initialWorkspace: string | null = null, saved?: S
       if (action === 'call-synthesize') {
         if (renderingSpeech || !isRecord(value)) return null
         renderingSpeech = true
-        try { return await renderLocalSpeech(speechHelper, value.text) }
+        try { return speechHelper ? await renderLocalSpeech(speechHelper, value.text) : windowsSpeech ? await windowsSpeech.synthesize(value.text) : null }
         finally { renderingSpeech = false }
       }
       if (action === 'call-progress') {
         const models = callModels.progress(), speech = phonon.progress()
         return { loaded: models.loaded + speech.loaded, total: models.total + speech.total }
       }
-      if (action === 'options') return { ...voiceOptions(process.env, Boolean(speechHelper)), parakeet: Boolean(localSpeech) }
+      if (action === 'options') return {
+        ...voiceOptions(process.env, Boolean(speechHelper)), parakeet: Boolean(localSpeech),
+        ...(windowsSpeech ? { windows: await windowsSpeech.status() } : {}),
+      }
       if (typeof action === 'string' && action.startsWith('model-')) return speechModelAction(action)
       if (typeof action === 'string' && action.startsWith('stream-')) {
         if (voiceRequest && action === 'stream-start') throw new Error('Already dictating.')
@@ -1058,8 +1074,13 @@ function createWorkspaceWindow(initialWorkspace: string | null = null, saved?: S
       if (voiceRequest || liveSpeech.busy) throw new Error('Dictation is already transcribing')
       const controller = new AbortController(); voiceRequest = controller
       const timeout = setTimeout(() => controller.abort(), action === 'check' ? 240_000 : 120_000)
-      try { return await desktopDictation(action, value, controller.signal, process.env, speechHelper, runSpeech, localSpeech) }
-      catch (error) { if (controller.signal.aborted) throw new Error('Voice input timed out. Check your connection and try again.'); throw error }
+      try { return await desktopDictation(action, value, controller.signal, process.env, speechHelper, runSpeech, localSpeech, windowsSpeech) }
+      catch (error) {
+        if (controller.signal.aborted) throw new Error(isRecord(value) && value.engine === 'windows'
+          ? 'Windows Speech timed out or was cancelled. Check the installed speech language and try again.'
+          : 'Voice input timed out. Check your connection and try again.')
+        throw error
+      }
       finally { clearTimeout(timeout); if (voiceRequest === controller) voiceRequest = null }
     },
     'desktop:remote': async (_e, action, rawParams) => {
@@ -1295,7 +1316,7 @@ function createWorkspaceWindow(initialWorkspace: string | null = null, saved?: S
       await Promise.race([pendingSessions, new Promise<void>(r => { timer = setTimeout(r, 1500); timer.unref?.() })]).finally(() => { if (timer !== undefined) clearTimeout(timer) })
     }
     const machine = remoteMachine ?? saved?.remote
-    if (!machine) return { id, label: 'This Mac', workspace: selectedWorkspace ?? '', remote: false, sessions: cachedSessions }
+    if (!machine) return { id, label: process.platform === 'darwin' ? 'This Mac' : 'This computer', workspace: selectedWorkspace ?? '', remote: false, sessions: cachedSessions }
     const scoped = sessionsFor(cachedSessions, machine.workspacePath, savedHostContexts.folders(machine.target, openContextRemotes()))
     return {
       id, label: contextLabel(machine.alias, machine.workspacePath), workspace: selectedWorkspace ?? machine.workspacePath,
@@ -1398,6 +1419,7 @@ void app.whenReady().then(async () => {
       { label: 'New Window', accelerator: 'CmdOrCtrl+Shift+N', click: () => { createWorkspaceWindow() } },
       { label: 'Open Workspace in New Window…', accelerator: 'CmdOrCtrl+Shift+O', click: () => { void pickWorkspace().then(d => { if (d) createWorkspaceWindow(d) }) } }, sep,
       { label: 'Export Transcript…', accelerator: 'CmdOrCtrl+E', click: toFocused('export') }, sep,
+      ...(process.platform === 'win32' ? [{ label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: toFocused('settings') }, sep] : []),
       { label: 'Close', accelerator: 'CmdOrCtrl+W', click: closeActiveSurface },
     ] },
     { label: 'Edit', submenu: [
@@ -1407,7 +1429,10 @@ void app.whenReady().then(async () => {
       { label: 'Command Palette…', accelerator: 'CmdOrCtrl+K', click: toFocused('palette') },
     ] },
     { role: 'viewMenu' }, { role: 'windowMenu' },
-    { role: 'help', submenu: [{ label: 'Keyboard Shortcuts', accelerator: 'CmdOrCtrl+/', click: toFocused('shortcuts') }] },
+    { role: 'help', submenu: [
+      { label: 'Keyboard Shortcuts', accelerator: 'CmdOrCtrl+/', click: toFocused('shortcuts') },
+      ...(process.platform === 'win32' ? [{ label: 'Check for Updates…', click: () => { void appUpdates.check() } }] : []),
+    ] },
   ]))
   const saved = loadWindowLayout(layoutFile())
   if (saved?.length) {

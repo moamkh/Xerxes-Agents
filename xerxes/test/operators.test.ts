@@ -68,9 +68,11 @@ test('spawned-agent titles normalize to one concise line and shorten oversized i
   expect(long.title).toStartWith('Design: fold DeepSeek DSpark')
 })
 
-test.skipIf(process.platform === 'win32')('Bun PTY sessions preserve terminal output across a bounded first read', async () => {
+test('Bun PTY sessions preserve terminal output across a bounded first read', async () => {
   const mgr = new PtySessionManager()
-  const res = await mgr.createSession('printf terminal-ready', { shell: Bun.which('sh') ?? '/bin/sh', login: false, yieldTimeMs: 1_000, maxOutputChars: 1_000 })
+  const win = process.platform === 'win32'
+  const shell = win ? process.env.ComSpec ?? 'cmd.exe' : Bun.which('sh') ?? '/bin/sh'
+  const res = await mgr.createSession(win ? 'echo terminal-ready' : 'printf terminal-ready', { shell, login: false, yieldTimeMs: win ? 3_000 : 1_000, maxOutputChars: 1_000 })
   try {
     expect(res.stdout).toContain('terminal-ready')
     expect(mgr.listSessions()).toHaveLength(1)

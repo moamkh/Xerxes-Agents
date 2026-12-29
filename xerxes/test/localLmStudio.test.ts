@@ -12,7 +12,7 @@ import { ServerError } from '../src/local/server.js'
 let dir: string
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'xerxes-lmstudio-')) })
 afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
-const LMS = '/opt/me/.lmstudio/bin/lms', KEY = 'ternary-bonsai-2-27b-mlx'
+const LMS = join('/opt/me', '.lmstudio', 'bin', 'lms'), KEY = 'ternary-bonsai-2-27b-mlx'
 
 interface FakeLmStudio {
   readonly ports: LmStudioPorts; readonly runs: string[][]; readonly progress: string[]

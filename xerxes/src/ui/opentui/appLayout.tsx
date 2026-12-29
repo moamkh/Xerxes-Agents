@@ -35,7 +35,7 @@ import { isAcceptKey } from '../lib/keyHints.js'
 import { describeLiveness } from '../lib/liveness.js'
 import { unarchivedToolLines } from '../lib/liveProgress.js'
 import { openExternalUrl } from '../lib/openExternalUrl.js'
-import { isPageDownKey, isPageUpKey } from '../lib/pageKeys.js'
+import { isPageDownKey, isPageUpKey, PAGE_DOWN_KEY_LABEL, PAGE_KEY_LABEL, PAGE_UP_KEY_LABEL } from '../lib/pageKeys.js'
 import { compactProgressRows, type CompactProgressRow } from '../lib/progressRows.js'
 import type { RepoPulse } from '../lib/repoPulse.js'
 import { summarizeSwarmCounts } from '../lib/swarmFormat.js'
@@ -529,8 +529,8 @@ function ApprovalOptionsBlock({ compact, dynamicOptions, footerGap, footerWidth,
 }) {
   const dynamicConsequence = !isPlanExit && compact && dynamicOptions ? approvalConsequenceForOptionKind(dynamicOptions[sel]?.kind ?? '') : ''
   const footerOptional = isPlanExit
-    ? [{ key: 'o', action: 'full plan' }, { key: '⌃b/⌃f', action: 'scroll' }, { key: 'y/n', action: 'quick' }, { key: '↑↓', action: 'choose' }, { key: 'Enter', action: 'confirm' }]
-    : [{ key: dynamicOptions ? `1-${dynamicOptions.length}` : 'y/a/n', action: 'quick' }, { key: '⌃b/⌃f', action: 'page' }, { key: '↑↓', action: 'choose' }, { key: 'Enter', action: 'confirm' }]
+    ? [{ key: 'o', action: 'full plan' }, { key: PAGE_KEY_LABEL, action: 'scroll' }, { key: 'y/n', action: 'quick' }, { key: '↑↓', action: 'choose' }, { key: 'Enter', action: 'confirm' }]
+    : [{ key: dynamicOptions ? `1-${dynamicOptions.length}` : 'y/a/n', action: 'quick' }, { key: PAGE_KEY_LABEL, action: 'page' }, { key: '↑↓', action: 'choose' }, { key: 'Enter', action: 'confirm' }]
   return (
     <>
       {dynamicOptions
@@ -720,7 +720,7 @@ export function PromptZone({ actions }: Pick<AppLayoutProps, 'actions'>) {
         <InlinePromptPanel accent={t.ds.hairline}>
           <Box flexShrink={0} justifyContent="space-between" width="100%">
             <Text bold color={t.ds.title} wrap="truncate-end">Plan ready{planDoc?.title ? ` — ${planDoc.title}` : ''}</Text>
-            {!compact ? <Text color={t.ds.meta}>o full screen · ⌃b/⌃f scroll</Text> : null}
+            {!compact ? <Text color={t.ds.meta}>{`o full screen · ${PAGE_KEY_LABEL} scroll`}</Text> : null}
           </Box>
           <scrollbox ref={approvalScroll} style={{ height: planPreviewHeight, flexShrink: 0, width: '100%' }}>
             <Box flexDirection="column" flexShrink={0} paddingLeft={1} paddingRight={1} width="100%">
@@ -1239,7 +1239,7 @@ function PagerOverlay({ composer, cwdLabel }: { composer: AppLayoutProps['compos
           {slice.map((line, i) => <Text color={t.color.text} key={i} wrap="truncate-end">{line || ' '}</Text>)}
         </Box>
         <Box {...(fullHeight >= 24 ? { borderColor: t.ds.hairline, borderSides: ['top' as const] } : {})} flexShrink={0} width="100%">
-          <KeyboardHintFooter optional={[{ key: '↑/↓', action: 'scroll' }, { key: atEnd ? 'b/⌃b' : 'space/⌃f', action: atEnd ? 'back' : 'page' }, { key: 'g/G', action: 'top/end' }]}
+          <KeyboardHintFooter optional={[{ key: '↑/↓', action: 'scroll' }, { key: atEnd ? `b/${PAGE_UP_KEY_LABEL}` : `space/${PAGE_DOWN_KEY_LABEL}`, action: atEnd ? 'back' : 'page' }, { key: 'g/G', action: 'top/end' }]}
             pinned={[{ key: 'esc/q', action: 'close' }]} t={t} width={innerWidth} />
         </Box>
       </Box>
@@ -1393,7 +1393,7 @@ const InfoOverlay = memo(function InfoOverlay({ kind }: { kind: 'pluginsHub' | '
           </Box>
         ))}
       </scrollbox>
-      <InlineKeyboardFooter items={[['↑/↓', 'Scroll'], ['⌃b/⌃f', 'Page'], ['esc/q', 'Close']]} t={t} />
+      <InlineKeyboardFooter items={[['↑/↓', 'Scroll'], [PAGE_KEY_LABEL, 'Page'], ['esc/q', 'Close']]} t={t} />
     </Box>
   )
 })

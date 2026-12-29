@@ -1,27 +1,30 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+import { join, resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
 import { AT_MENTION_TRIGGERS, atMentionTokens, completeAtMention, expandAtMention, expandAtMentionsInText, parseAtMentionToken, type AtMentionDirectoryEntry, type AtMentionFileSystemPort, type AtMentionGitPort, type AtMentionOptions, type AtMentionPathInfo } from './atMentions.js'
 
-const ROOT = '/workspace'
+const ROOT = resolve('/workspace'), OUTSIDE = resolve('/outside')
+const README = join(ROOT, 'README.md'), DOCS = join(ROOT, 'docs'), GUIDE = join(DOCS, 'guide.md'), ZEBRA = join(DOCS, 'zebra.txt')
+const LINK = join(ROOT, 'link'), SRC = join(ROOT, 'src'), MAIN = join(SRC, 'main.ts'), NESTED = join(SRC, 'nested')
 const pathInfo: Readonly<Record<string, AtMentionPathInfo>> = {
   [ROOT]: { path: ROOT, kind: 'directory' },
-  '/workspace/README.md': { path: '/workspace/README.md', kind: 'file' },
-  '/workspace/docs': { path: '/workspace/docs', kind: 'directory' },
-  '/workspace/docs/guide.md': { path: '/workspace/docs/guide.md', kind: 'file' },
-  '/workspace/docs/zebra.txt': { path: '/workspace/docs/zebra.txt', kind: 'file' },
-  '/workspace/link': { path: '/outside', kind: 'directory' },
-  '/workspace/src': { path: '/workspace/src', kind: 'directory' },
-  '/workspace/src/main.ts': { path: '/workspace/src/main.ts', kind: 'file' },
-  '/workspace/src/nested': { path: '/workspace/src/nested', kind: 'directory' }
+  [README]: { path: README, kind: 'file' },
+  [DOCS]: { path: DOCS, kind: 'directory' },
+  [GUIDE]: { path: GUIDE, kind: 'file' },
+  [ZEBRA]: { path: ZEBRA, kind: 'file' },
+  [LINK]: { path: OUTSIDE, kind: 'directory' },
+  [SRC]: { path: SRC, kind: 'directory' },
+  [MAIN]: { path: MAIN, kind: 'file' },
+  [NESTED]: { path: NESTED, kind: 'directory' }
 }
 const directoryEntries: Readonly<Record<string, readonly AtMentionDirectoryEntry[]>> = {
-  [ROOT]: [{ name: 'src', path: '/workspace/src' }, { name: 'README.md', path: '/workspace/README.md' }, { name: 'link', path: '/workspace/link' }, { name: '..', path: '/outside' }],
-  '/workspace/docs': [{ name: 'zebra.txt', path: '/workspace/docs/zebra.txt' }, { name: 'guide.md', path: '/workspace/docs/guide.md' }],
-  '/workspace/src': [{ name: 'nested', path: '/workspace/src/nested' }, { name: 'main.ts', path: '/workspace/src/main.ts' }]
+  [ROOT]: [{ name: 'src', path: SRC }, { name: 'README.md', path: README }, { name: 'link', path: LINK }, { name: '..', path: OUTSIDE }],
+  [DOCS]: [{ name: 'zebra.txt', path: ZEBRA }, { name: 'guide.md', path: GUIDE }],
+  [SRC]: [{ name: 'nested', path: NESTED }, { name: 'main.ts', path: MAIN }]
 }
-const files: Record<string, string> = { '/workspace/src/main.ts': 'export const main = true\n', '/workspace/README.md': '# Xerxes\n', '/workspace/docs/guide.md': '# Guide\n' }
+const files: Record<string, string> = { [MAIN]: 'export const main = true\n', [README]: '# Xerxes\n', [GUIDE]: '# Guide\n' }
 
 const createFileSystem = (): AtMentionFileSystemPort => ({
   inspect: async p => pathInfo[p],

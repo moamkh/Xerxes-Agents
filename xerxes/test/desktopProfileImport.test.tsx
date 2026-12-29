@@ -7,6 +7,7 @@ import type { ProfileDraft, ProfileSnapshot } from '../src/client/personalizatio
 import { ImportReview, PersonalizationImport } from '../src/desktop/renderer/PersonalizationImport.js'
 import { previewImport, reviewSelection, type ImportCandidate } from '../src/desktop/renderer/profileImport.js'
 import { readImportFiles } from '../src/desktop/renderer/profileImportFiles.js'
+import { localMachineLabel } from '../src/desktop/renderer/runModeView.js'
 
 const signal = new AbortController().signal
 const empty: ProfileSnapshot = { revision: 1, notes: [], suggestions: [], used: [], enabled: false, learning: false, chatOff: false }
@@ -59,7 +60,7 @@ test('source and review UI expose accessible local controls without preapproving
   let calls = 0
   const html = renderToStaticMarkup(<PersonalizationImport profile={empty} project={false} busy={false} onDirty={() => {}} onClose={() => {}} scan={async () => { calls++; return [] }} update={async () => { calls++; return false }} />)
   expect(calls).toBe(0)
-  for (const s of ['Bring from ChatGPT or another AI', 'Copy prompt', 'Paste the answer', '.txt,.md,.json,.zip', 'multiple', 'Search this Mac', 'USER.md', 'Claude Code', 'Codex', 'Cancel', 'No sign-in or upload']) expect(html).toContain(s)
+  for (const s of ['Bring from ChatGPT or another AI', 'Copy prompt', 'Paste the answer', '.txt,.md,.json,.zip', 'multiple', `Search ${localMachineLabel()}`, 'USER.md', 'Claude Code', 'Codex', 'Cancel', 'No sign-in or upload']) expect(html).toContain(s)
   expect(html).not.toContain('This project')
   expect(html).toContain('disabled="">Preview notes')
   const review = renderToStaticMarkup(<ImportReview project profile={{ ...empty, notes: [old] }} busy={false} save={() => {}} preview={{ candidates: [{ ...candidate, selected: false }], skipped: 3, rejected: [] }} />)

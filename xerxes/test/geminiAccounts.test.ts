@@ -33,8 +33,10 @@ test('two named Gemini accounts use owner-only ProfileStore storage, never secre
   expect(b.id).not.toBe(a.id)
   expect(profiles.get(a.profileName)).toMatchObject({ api_key: 'fixture-gemini-A', base_url: BASE, provider: 'gemini' })
   expect(profiles.chosenActive()).toBeUndefined()
-  expect((await stat(profiles.filePath)).mode & 0o777).toBe(0o600)
-  expect((await stat(directory)).mode & 0o777).toBe(0o700)
+  if (process.platform !== 'win32') {
+    expect((await stat(profiles.filePath)).mode & 0o777).toBe(0o600)
+    expect((await stat(directory)).mode & 0o777).toBe(0o700)
+  }
   await expect(stat(join(directory, 'accounts'))).rejects.toThrow()
   const readback = JSON.stringify([a, b, await registry.list(), await registry.usage(a.id)])
   expect(readback).not.toContain('fixture-gemini-')

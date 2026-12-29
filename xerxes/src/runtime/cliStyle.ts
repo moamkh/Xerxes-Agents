@@ -74,6 +74,14 @@ export function supportsUnicode(source: StyleEnvironment = {}): boolean {
   return locale.includes('utf-8') || locale.includes('utf8') || Boolean(env.WT_SESSION || env.TERM_PROGRAM)
 }
 
+export function displayWindowsCommand(argv: readonly string[]): string {
+  return argv.map((value, index) => {
+    if (/^[-A-Za-z0-9_@./:=+,\\]+$/.test(value)) return value
+    const quoted = `'${value.replaceAll("'", "''")}'`
+    return index === 0 ? `& ${quoted}` : quoted
+  }).join(' ')
+}
+
 export interface CliWriterOptions { readonly style?: CliStyle; readonly unicode?: boolean; readonly write?: (line: string) => void }
 
 export class CliWriter {

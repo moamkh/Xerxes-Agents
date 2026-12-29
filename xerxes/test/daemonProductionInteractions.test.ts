@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { expectPrivate } from './support/privatePaths.js'
 import { expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -18,7 +19,7 @@ test("production interaction boards persist Always allow under XERXES_HOME acros
   try {
     const firstBoard = createProductionInteractionBoard({ environment }); const firstDecision = firstBoard.permissionBroker("session-first").request(request)
     expect(firstBoard.respondPermission(request.requestId, "always")).toBeTrue(); await expect(firstDecision).resolves.toBe("approve_for_session")
-    const path = daemonApprovalsPath(environment); expect(path).toBe(join(directory, "approvals.json")); expect((await stat(path)).mode & 0o777).toBe(0o600)
+    const path = daemonApprovalsPath(environment); expect(path).toBe(join(directory, "approvals.json")); expectPrivate(path)
     expect(await readFile(path, "utf8")).not.toContain("do-not-persist"); expect(await readFile(path, "utf8")).not.toContain("/private/path")
     const restartedBoard = createProductionInteractionBoard({ environment });
     const remembered = await restartedBoard.permissionBroker("session-after-restart").request({ ...request, requestId: "permission-after-restart" });

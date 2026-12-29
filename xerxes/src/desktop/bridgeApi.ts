@@ -268,6 +268,7 @@ export function createBridge(transport: BridgeTransport) {
     testNotification: (): Promise<boolean> => transport.invoke('native:notifications:test') as Promise<boolean>,
     getNotificationStatus(): Promise<NotificationStatus> { return transport.invoke('native:notifications:status') as Promise<NotificationStatus> },
     openNotificationSettings(): Promise<boolean> { return transport.invoke('native:notifications:open-settings') as Promise<boolean> },
+    openMicrophoneSettings(): Promise<boolean> { return transport.invoke('native:microphone:open-settings') as Promise<boolean> },
     getLoginItem: (): Promise<boolean> => transport.invoke('native:login-item:get') as Promise<boolean>,
     setLoginItem(on: unknown): Promise<boolean> {
       if (typeof on !== 'boolean') return Promise.reject(new TypeError('login item expects a boolean'))

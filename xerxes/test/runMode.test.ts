@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { expectPrivate } from './support/privatePaths.js'
 import { expect, test } from 'bun:test'
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -66,7 +67,7 @@ test('the settings file keeps other sections, starts empty when missing and is o
     expect(missing.read()).toEqual({})
     missing.write({ local_only: true })
     expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ runtime: { local_only: true } })
-    expect((await stat(path)).mode & 0o777).toBe(0o600)
+    expectPrivate(path, 0o600)
 
     await writeFile(path, JSON.stringify({ control: { websocket_port: 1 }, runtime: { model: 'm', local_only: true } }))
     const file = runtimeSettingsFile(path)

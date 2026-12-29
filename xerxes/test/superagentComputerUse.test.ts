@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { windowsPrivate } from '../src/security/windowsPrivate.js'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -39,7 +40,7 @@ function fakePort(state: { app: string; elements: UIElement[]; calls: string[]; 
 
 const newNote: UIElement = { index: 1, role: 'AXButton', label: 'New Note', pid: 42, windowId: 7, bounds: [1, 2, 3, 4] }
 const body: UIElement = { index: 2, role: 'AXTextArea', label: 'Body', pid: 42, windowId: 7, bounds: [2, 3, 4, 5] }
-async function setup(opts: { enabled?: boolean; session?: false | ComputerUseSession; autonomous?: boolean; wrapSignal?: boolean; port?: ComputerUsePort } = {}) {
+async function setup(opts: { enabled?: boolean; session?: false | ComputerUseSession; autonomous?: boolean; wrapSignal?: boolean; port?: ComputerUsePort; platform?: string } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'xerxes-cu-')); dirs.push(dir)
   const consent = new ComputerUseConsentStore(join(dir, 'superagent-computer-use.json'))
   if (opts.enabled !== false) consent.set(true)
@@ -50,7 +51,7 @@ async function setup(opts: { enabled?: boolean; session?: false | ComputerUseSes
   const session = new ComputerUseSession({ port: opts.port ?? fakePort(screen), inputActivity: () => inputActivityStamp((_source, type) => counts.get(type) ?? 0),
     lastHidEventAt: type => times.get(type) ?? NaN })
   const control = new AbortController()
-  const target = new SuperagentComputerUseTarget({ consent, session: () => (opts.session === false ? undefined : opts.session ?? session), now: () => 1_000 })
+  const target = new SuperagentComputerUseTarget({ consent, session: () => (opts.session === false ? undefined : opts.session ?? session), platform: opts.platform ?? 'darwin', now: () => 1_000 })
   const world = makeWorld(), owner = world.user('owner'), thread = world.threads.privateFor(owner)
   const host = createProductionRiskHost({ resolveWorkspaceRoot: () => undefined, computerUse: target })
   let isOwner = true
@@ -160,7 +161,9 @@ describe('XERXES computer use (mocked native port)', () => {
     await expect(s.propose({ action: 'observe' })).rejects.toThrow(/Screen control for XERXES is off.*Superagent.*Controls.*Safety/)
     expect(s.consent.read()).toEqual({ enabled: false, autonomous: false, epoch: 0, updatedAt: 0 })
     s.consent.set(true)
-    expect(((await stat(join(s.dir, 'superagent-computer-use.json'))).mode & 0o777).toString(8)).toBe('600')
+    const consentFile = join(s.dir, 'superagent-computer-use.json')
+    if (process.platform === 'win32') expect(windowsPrivate(consentFile)).toBeTrue()
+    else expect((await stat(consentFile)).mode & 0o777).toBe(0o600)
     expect(s.screen.calls).toEqual([])
   })
 
@@ -335,6 +338,17 @@ describe('XERXES computer use (mocked native port)', () => {
     expect(s.screen.calls).toEqual([])
   })
 
+  test('Windows Superagent keeps the same consent path with a narrow Notepad target', async () => {
+    const s = await setup({ platform: 'win32', autonomous: true })
+    s.screen.app = 'Notepad'
+    expect(await s.propose({ action: 'observe' }, 'Notepad')).toMatchObject({ state: 'accepted', auto: true })
+    expect(await s.propose({ action: 'type', element: 2, text: '!' }, 'Notepad')).toMatchObject({ state: 'unknown', auto: true })
+    expect(s.screen.calls).toEqual(['capture:ax:Notepad', 'capture:ax:Notepad', 'type', 'capture:ax:Notepad'])
+    for (const app of ['PowerShell', 'pwsh.exe', 'cmd', 'Windows Terminal', 'explorer.exe', 'Task Manager', 'Settings', 'Windows Security', 'Credential Manager']) {
+      expect(() => parseComputerUseTarget(`computer:${app}`)).toThrow('cannot control')
+    }
+  })
+
   test('protected apps, keys, unknown fields and a missing native host are refused', async () => {
     for (const app of ['Xerxes Agents', 'System Settings', 'Terminal', 'Finder', 'Keychain Access', 'SecurityAgent']) expect(() => parseComputerUseTarget(`computer:${app}`)).toThrow('cannot control')
     expect(() => parseComputerUseTarget('computer:Notes; rm -rf /')).toThrow('plain app name')
@@ -368,7 +382,9 @@ describe('Autonomous computer control (owner switch)', () => {
     expect(s.consent.read()).toMatchObject({ enabled: false, autonomous: false })
     s.consent.set(true)
     expect(s.consent.read()).toMatchObject({ enabled: true, autonomous: false, epoch: on.epoch + 2 })
-    expect(((await stat(join(s.dir, 'superagent-computer-use.json'))).mode & 0o777).toString(8)).toBe('600')
+    const consentFile = join(s.dir, 'superagent-computer-use.json')
+    if (process.platform === 'win32') expect(windowsPrivate(consentFile)).toBeTrue()
+    else expect((await stat(consentFile)).mode & 0o777).toBe(0o600)
     // A hand-edited file cannot make autonomy count while screen control is off.
     await writeFile(join(s.dir, 'superagent-computer-use.json'), JSON.stringify({ enabled: false, autonomous: true, epoch: 9, updatedAt: 1 }))
     expect(s.consent.read().autonomous).toBe(false)

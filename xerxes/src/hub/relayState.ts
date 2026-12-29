@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { protectNewWindowsPath } from '../security/windowsPrivate.js'
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomBase64url } from '../client/relayCrypto.js'
@@ -42,7 +43,9 @@ export async function saveRelayCredentials(paths: Pick<HubPaths, 'stateDir'>, cr
   parseCredentials(wire, 'relay credentials')
   await mkdir(paths.stateDir, { recursive: true, mode: 0o700 })
   const path = relayCredentialsPath(paths), temp = `${path}.${process.pid}.${Date.now()}.tmp`
-  await writeFile(temp, `${JSON.stringify(wire, null, 2)}\n`, { mode: 0o600 })
+  await writeFile(temp, '', { flag: 'wx', mode: 0o600 })
+  protectNewWindowsPath(temp)
+  await writeFile(temp, `${JSON.stringify(wire, null, 2)}\n`, { flag: 'r+' })
   await chmod(temp, 0o600); await rename(temp, path)
 }
 

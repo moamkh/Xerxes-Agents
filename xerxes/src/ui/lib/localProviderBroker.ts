@@ -1,5 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+import { randomUUID } from 'node:crypto'
+import { controlChannelPath } from './hostPlatform.js'
 import { chmod, mkdtemp, rm } from 'node:fs/promises'
 import { createConnection, createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -7,6 +9,9 @@ import { join } from 'node:path'
 import { isPlainObject } from '../../client/wireSchema.js'
 import { parseLocalProviderCapabilities, type LocalProviderCapabilities } from '../../protocol/localProviderCapabilities.js'
 
+// A Windows pipe name can be enumerated. Bind each relay to a separate
+// capability held only in this process, never in the grant or remote frame.
+const pipeKeys = new Map<string, string>()
 type Rpc = (method: string, params: Record<string, unknown>) => Promise<unknown>
 export interface LocalProviderConsent {
   consent: true; destination: string; workspace: string; profile: string; model: string
@@ -45,6 +50,8 @@ export async function createLocalProviderBroker(rpc: Rpc, consent: LocalProvider
       typeof authorized.grant.id !== 'string' || !/^[a-f0-9]{32}$/.test(authorized.grant.id)) throw failure()
   const id = authorized.grant.id, sockets = new Set<Socket>()
   let directory: string | undefined, closed = false, closing: Promise<void> | undefined, expiry: ReturnType<typeof setTimeout> | undefined
+  const pipeKey = process.platform === 'win32' ? randomUUID() : undefined
+  let pipeName: string | undefined
   const server = createServer(socket => {
     socket.on('error', () => {})
     if (closed || sockets.size >= 16) { socket.destroy(); return }
@@ -67,6 +74,10 @@ export async function createLocalProviderBroker(rpc: Rpc, consent: LocalProvider
       completed = true; socket.end(line)
     }
     readFrame(socket, REQUEST_LIMIT, value => {
+      if (pipeKey) {
+        if (!isPlainObject(value) || value.key !== pipeKey) { socket.destroy(); return }
+        value = value.frame
+      }
       if (!isPlainObject(value) || Object.keys(value).some(k => k !== 'op' && k !== 'id' && k !== 'request') ||
           (value.op !== 'next' && value.op !== 'cancel') || typeof value.id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(value.id)) {
         answer({ error: 'invalid_request' }); return
@@ -80,6 +91,7 @@ export async function createLocalProviderBroker(rpc: Rpc, consent: LocalProvider
   })
   const close = (): Promise<void> => {
     if (closing) return closing
+    if (pipeName) pipeKeys.delete(pipeName)
     closed = true; clearTimeout(expiry); signal?.removeEventListener('abort', abort)
     for (const s of sockets) s.destroy()
     return (closing = (async () => {
@@ -92,12 +104,19 @@ export async function createLocalProviderBroker(rpc: Rpc, consent: LocalProvider
   try {
     if (signal?.aborted) throw failure()
     const capabilities = parseLocalProviderCapabilities(authorized.grant.capabilities, scope.model)
-    directory = await mkdtemp(join(tmpdir(), 'xr-p-'))
-    await chmod(directory, 0o700)
-    const path = join(directory, 'relay.sock')
+    let path: string
+    if (pipeKey) {
+      path = controlChannelPath('', 'relay-' + randomUUID())
+      pipeName = path
+    } else {
+      directory = await mkdtemp(join(tmpdir(), 'xr-p-'))
+      await chmod(directory, 0o700)
+      path = join(directory, 'relay.sock')
+    }
     await new Promise<void>((res, rej) => { server.once('error', rej); server.listen(path, () => { server.removeListener('error', rej); res() }) })
     server.on('error', abort)
-    await chmod(path, 0o600)
+    if (pipeKey) pipeKeys.set(path, pipeKey)
+    else await chmod(path, 0o600)
     if (signal?.aborted || Date.now() >= scope.expires_at) throw failure()
     signal?.addEventListener('abort', abort, { once: true })
     expiry = setTimeout(abort, Math.max(1, scope.expires_at - Date.now()))
@@ -106,10 +125,17 @@ export async function createLocalProviderBroker(rpc: Rpc, consent: LocalProvider
   } catch { await close(); throw failure() }
 }
 
+/** Decode an already connected peer without granting access to a named pipe. */
+export function readBrokerReply(socket: Socket, finish: (reply: unknown) => void): void {
+  readFrame(socket, REPLY_LIMIT, v => finish(isPlainObject(v) ? v : unavailable()), () => finish(unavailable()))
+}
+
 export function requestLocalProviderBroker(path: string, frame: Readonly<Record<string, unknown>>, signal?: AbortSignal): Promise<unknown> {
   if (signal?.aborted) return Promise.resolve({ error: 'cancelled' })
   let line: string
-  try { line = `${JSON.stringify(frame)}\n` } catch { return Promise.resolve({ error: 'invalid_request' }) }
+  const key = pipeKeys.get(path)
+  if (process.platform === 'win32' && !key) return Promise.resolve(unavailable())
+  try { line = `${JSON.stringify(key ? { key, frame } : frame)}\n` } catch { return Promise.resolve({ error: 'invalid_request' }) }
   if (Buffer.byteLength(line) > REQUEST_LIMIT) return Promise.resolve({ error: 'invalid_request' })
   return new Promise(resolve => {
     let done = false
@@ -123,7 +149,7 @@ export function requestLocalProviderBroker(path: string, frame: Readonly<Record<
     deadline.unref?.()
     for (const ev of ['error', 'end', 'close'] as const) socket.once(ev, () => finish(unavailable()))
     socket.once('connect', () => { if (!done) socket.write(line) })
-    readFrame(socket, REPLY_LIMIT, v => finish(isPlainObject(v) ? v : unavailable()), () => finish(unavailable()))
+    readBrokerReply(socket, finish)
     signal?.addEventListener('abort', abort, { once: true })
     if (signal?.aborted) abort()
   })

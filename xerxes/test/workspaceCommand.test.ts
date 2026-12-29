@@ -14,7 +14,10 @@ test('workspace command creates, writes, reads, executes, and destroys a local w
     const read = await runWorkspaceCommand({ action: 'read', id: 'ws-test', path: 'hello.txt', workingDir })
     expect(read.ok).toBeTrue()
     expect(read.content).toBe('hello workspace')
-    const exec = await runWorkspaceCommand({ action: 'exec', id: 'ws-test', command: ['cat', 'hello.txt'], workingDir })
+    const command = process.platform === 'win32'
+      ? [process.execPath, '-e', 'process.stdout.write(await Bun.file("hello.txt").text())']
+      : ['cat', 'hello.txt']
+    const exec = await runWorkspaceCommand({ action: 'exec', id: 'ws-test', command, workingDir })
     expect(exec.ok).toBeTrue()
     expect(exec.stdout).toContain('hello workspace')
     expect((await runWorkspaceCommand({ action: 'destroy', id: 'ws-test', workingDir })).ok).toBeTrue()

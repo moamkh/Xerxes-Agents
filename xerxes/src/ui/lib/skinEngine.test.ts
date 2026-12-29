@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   activeForeground, DEFAULT_ROLE_COLORS, hexToAnsiBackground, hexToAnsiForeground, hexToRgb,
@@ -42,8 +42,8 @@ describe('SkinEngine', () => {
   afterEach(() => rmSync(directory, { force: true, recursive: true }))
 
   it('resolves the user skin directory below XERXES_HOME without creating it', () => {
-    expect(skinDirectory({ XERXES_HOME: '/tmp/xerxes-home' }, '/unused')).toBe('/tmp/xerxes-home/skins')
-    expect(skinDirectory({}, '/home/xerxes')).toBe('/home/xerxes/.xerxes/skins')
+    expect(skinDirectory({ XERXES_HOME: '/tmp/xerxes-home' }, '/unused')).toBe(join(resolve('/tmp/xerxes-home'), 'skins'))
+    expect(skinDirectory({}, '/home/xerxes')).toBe(join('/home/xerxes', '.xerxes', 'skins'))
   })
   it('ships every named built-in palette and branding override', () => {
     const engine = new SkinEngine({ baseDirectory: directory })

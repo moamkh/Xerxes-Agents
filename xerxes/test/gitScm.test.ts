@@ -67,18 +67,18 @@ test('a directory outside any repository opens as null', async () => {
 })
 
 test('stage, unstage, discard and commit round-trip against a real repository', async () => {
-  const dir = await repo()
-  await Promise.all([writeFile(join(dir, 'a.ts'), 'one\n'), writeFile(join(dir, '*.ts'), 'literal star\n'), mkdir(join(dir, 'sub'))])
+  const dir = await repo(), literalGlob = process.platform === 'win32' ? '[literal].ts' : '*.ts'
+  await Promise.all([writeFile(join(dir, 'a.ts'), 'one\n'), writeFile(join(dir, literalGlob), 'literal star\n'), mkdir(join(dir, 'sub'))])
   const scm = (await GitScm.open(join(dir, 'sub')))!
-  expect(scm.root.endsWith(dir.split('/').pop()!)).toBe(true)
+  expect(scm.root.replaceAll('\\', '/').endsWith(dir.replaceAll('\\', '/').split('/').pop()!)).toBe(true)
 
   let s = await scm.status()
   expect(s.hasHead).toBe(false)
-  expect(s.untracked.map(f => f.path).sort()).toEqual(['*.ts', 'a.ts'])
+  expect(s.untracked.map(f => f.path).sort()).toEqual([literalGlob, 'a.ts'])
 
-  await scm.stage(['*.ts'])
-  expect((await scm.status()).staged.map(f => f.path)).toEqual(['*.ts'])
-  await scm.unstage(['*.ts'])
+  await scm.stage([literalGlob])
+  expect((await scm.status()).staged.map(f => f.path)).toEqual([literalGlob])
+  await scm.unstage([literalGlob])
   expect((await scm.status()).staged).toEqual([])
 
   await scm.stageAll()
@@ -98,7 +98,7 @@ test('stage, unstage, discard and commit round-trip against a real repository', 
 
   await writeFile(join(dir, 'scratch.txt'), 'temp\n')
   await scm.discard(['a.ts', 'scratch.txt'])
-  expect(await readFile(join(dir, 'a.ts'), 'utf8')).toBe('one\ntwo\n')
+  expect((await readFile(join(dir, 'a.ts'), 'utf8')).replaceAll('\r\n', '\n')).toBe('one\ntwo\n')
   expect(existsSync(join(dir, 'scratch.txt'))).toBe(false)
   s = await scm.status()
   expect(s.staged).toEqual([{ path: 'a.ts', status: 'M' }])

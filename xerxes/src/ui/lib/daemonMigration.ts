@@ -24,7 +24,9 @@ export async function releaseIdleProjectDaemon(
   }
   if (result.busy === true) return false
   if (result.ok !== true) throw new Error(typeof result.error === 'string' ? result.error : 'Could not migrate the previous daemon safely')
-  const deadline = Date.now() + 5000
+  // A Windows daemon may still be closing SQLite and subprocess handles.
+  // Never start a second owner while the previous process is running.
+  const deadline = Date.now() + (process.platform === 'win32' ? 15000 : 5000)
   while (isAlive(status.pid)) {
     if (Date.now() >= deadline) throw new Error('Previous daemon is still shutting down. Reconnect shortly; existing work was left untouched.')
     await new Promise(resolve => setTimeout(resolve, 25))

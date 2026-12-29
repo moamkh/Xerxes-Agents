@@ -2,9 +2,9 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { afterEach, describe, expect, test } from 'bun:test'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { AgentPresetRoster } from '../src/agents/presets.js'
 
 const roots: string[] = []
@@ -25,10 +25,43 @@ describe('AgentPresetRoster', () => {
   test('duplicates a preset as an editable self-contained user composition', () => {
     const presets = roster(), copy = presets.copy('default', 'my-agent', 'My Agent')
     expect(copy).toMatchObject({ id: 'my-agent', name: 'My Agent', trust: 'user', manageable: true })
-    expect(copy.path).toEndWith('/agents/my-agent/agent.yaml')
+    expect(copy.path).toEndWith(join('agents', 'my-agent', 'agent.yaml'))
     const { content } = presets.read('my-agent')
-    for (const s of ['name: "my-agent"', 'system_prompt: |-', 'subagents:']) expect(content).toContain(s)
+    for (const s of ['name: "my-agent"', 'system_prompt: |-', 'subagents:', 'path: "./subagents/knowledge-curator.yaml"']) expect(content).toContain(s)
+    const childPath = join(dirname(copy.path!), 'subagents', 'knowledge-curator.yaml')
+    expect(readFileSync(childPath, 'utf8')).toContain('name: "my-agent-knowledge-curator"')
+    expect(presets.definition('my-agent')?.subagents?.['knowledge-curator']?.path).toBe(childPath)
     expect(presets.validate('my-agent').broken).toBeUndefined()
+  })
+
+  test('keeps colliding sanitized subagent aliases in distinct portable files', () => {
+    const presets = roster(), directory = join(presets.projectDirectory, '.xerxes', 'agents')
+    mkdirSync(directory, { recursive: true })
+    writeFileSync(join(directory, 'first.yaml'), 'version: 1\nagent:\n  name: first\n  system_prompt: First child\n')
+    writeFileSync(join(directory, 'second.yaml'), 'version: 1\nagent:\n  name: second\n  system_prompt: Second child\n')
+    writeFileSync(join(directory, 'agent.yaml'), `version: 1
+agent:
+  name: collision-source
+  system_prompt: Parent
+  subagents:
+    research_assistant:
+      path: ./first.yaml
+      description: First alias
+    research-assistant:
+      path: ./second.yaml
+      description: Second alias
+`)
+    const copy = presets.copy('collision-source', 'collision-copy')
+    const { content } = presets.read('collision-copy')
+    expect(content).toContain('"research_assistant":\n      path: "./subagents/research-assistant.yaml"')
+    expect(content).toContain('"research-assistant":\n      path: "./subagents/research-assistant-2.yaml"')
+    const first = readFileSync(join(dirname(copy.path!), 'subagents', 'research-assistant.yaml'), 'utf8')
+    const second = readFileSync(join(dirname(copy.path!), 'subagents', 'research-assistant-2.yaml'), 'utf8')
+    expect(first).toContain('name: "collision-copy-research-assistant"')
+    expect(first).toContain('First child')
+    expect(second).toContain('name: "collision-copy-research-assistant-2"')
+    expect(second).toContain('Second child')
+    expect(presets.validate('collision-copy').broken).toBeUndefined()
   })
 
   test('persists the default and clears it when that user preset is removed', () => {

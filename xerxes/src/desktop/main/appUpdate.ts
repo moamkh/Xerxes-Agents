@@ -10,6 +10,7 @@ import { basename, dirname, join } from 'node:path'
 import { mkdtempSafe } from './safeTmp.js'
 
 export const RELEASES_REPOSITORY = 'erfanzar/Xerxes-Agents'
+export const MAX_WINDOWS_UPDATE_BYTES = 1024 * 1024 * 1024
 const MAX_NOTES_CHARS = 12_000
 
 export interface ReleaseAsset { readonly name: string; readonly url: string; readonly size: number; readonly sha256?: string }
@@ -39,8 +40,11 @@ export function compareVersions(left: string, right: string): number {
   return (a.pre ?? '').localeCompare(b.pre ?? '')
 }
 
-export const installerAssetName = (version: string, platform: string, arch: string): string | undefined =>
-  platform === 'darwin' ? `Xerxes-Agents-${version}-macOS-${arch === 'arm64' ? 'arm64' : 'x64'}.dmg` : undefined
+export const installerAssetName = (version: string, platform: string, arch: string): string | undefined => {
+  if (platform === 'darwin') return `Xerxes-Agents-${version}-macOS-${arch === 'arm64' ? 'arm64' : 'x64'}.dmg`
+  if (platform === 'win32' && arch === 'x64') return `Xerxes-Agents-${version}-Windows-x64.zip`
+  return undefined
+}
 
 /** Ask GitHub for the latest release and whether it is newer than this app. */
 export async function checkForAppUpdate(options: {
@@ -48,6 +52,7 @@ export async function checkForAppUpdate(options: {
   readonly fetch: Fetch; readonly repository?: string; readonly signal?: AbortSignal
 }): Promise<UpdateCheck> {
   const repo = options.repository ?? RELEASES_REPOSITORY
+  if (options.platform === 'win32' && repo !== RELEASES_REPOSITORY) throw new Error('Windows updates are available only from erfanzar/Xerxes-Agents')
   const res = await options.fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'xerxes-agents-desktop' },
     ...(options.signal ? { signal: options.signal } : {}),
@@ -56,8 +61,8 @@ export async function checkForAppUpdate(options: {
   const body: unknown = await res.json()
   if (!body || typeof body !== 'object') throw new Error('GitHub returned an unreadable release')
   const rel = body as Record<string, unknown>
-  const tag = typeof rel.tag_name === 'string' ? rel.tag_name : '', version = tag.replace(/^v/i, '')
-  if (!/^\d+\.\d+\.\d+/.test(version)) throw new Error(`The latest release has an unexpected tag: ${tag || '(none)'}`)
+  const tag = typeof rel.tag_name === 'string' ? rel.tag_name : '', version = tag.replace(/^v/, '')
+  if (!/^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(tag)) throw new Error(`The latest release has an unexpected tag: ${tag || '(none)'}`)
   if (rel.draft === true || rel.prerelease === true || compareVersions(version, options.currentVersion) <= 0) {
     return { kind: 'current', version: options.currentVersion }
   }
@@ -65,6 +70,14 @@ export async function checkForAppUpdate(options: {
   const assets = Array.isArray(rel.assets) ? rel.assets.filter((i): i is Record<string, unknown> => Boolean(i) && typeof i === 'object') : []
   const match = wanted ? assets.find(i => i.name === wanted) : undefined
   const digest = typeof match?.digest === 'string' && /^sha256:[0-9a-f]{64}$/i.test(match.digest) ? match.digest.slice(7).toLowerCase() : undefined
+  if (options.platform === 'win32' && options.arch === 'x64' && match) {
+    const expectedUrl = `https://github.com/${RELEASES_REPOSITORY}/releases/download/${tag}/${wanted}`
+    if (match.browser_download_url !== expectedUrl) throw new Error('The Windows installer is not at the trusted Xerxes-Agents release URL')
+    if (!digest) throw new Error('The Windows installer has no valid GitHub SHA-256 digest')
+    if (typeof match.size !== 'number' || !Number.isSafeInteger(match.size) || match.size <= 0 || match.size > MAX_WINDOWS_UPDATE_BYTES) {
+      throw new Error('The Windows installer size is missing or exceeds the safety limit')
+    }
+  }
   const notes = typeof rel.body === 'string' ? rel.body.trim() : ''
   return {
     kind: 'available',

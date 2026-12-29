@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 
 import { errorMessage, isRecord } from '../core/parse.js'
-import { CliWriter, createCliStyle } from './cliStyle.js'
+import { CliWriter, createCliStyle, displayWindowsCommand } from './cliStyle.js'
 
 const FIELD_WIDTH = 8
 const RELEASE_VERSION_RE = /^v?((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){0,2})(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
@@ -93,7 +93,7 @@ export async function runUpdateProcess(argv: readonly string[], options: UpdateP
   const timeout = validateTimeout(options.timeout)
   let child: ReturnType<typeof Bun.spawn>
   try {
-    child = Bun.spawn([...argv], { cwd: options.cwd, stdin: 'ignore', stderr: 'pipe', stdout: 'pipe' })
+    child = Bun.spawn([...argv], { cwd: options.cwd, stdin: 'ignore', stderr: 'pipe', stdout: 'pipe', windowsHide: true })
   } catch (error) {
     return { exitCode: -1, stderr: errorMessage(error), stdout: '', timedOut: false }
   }
@@ -469,4 +469,5 @@ function parseNonnegativeInteger(value: string, label: string): number {
 const oneLine = (value: string): string => value.trim().replace(/\s+/g, ' ').slice(0, 500)
 const processFailure = (r: Pick<UpdateProcessResult, 'exitCode' | 'stderr' | 'timedOut'>): string =>
   r.timedOut ? (oneLine(r.stderr) || 'process timed out') : (oneLine(r.stderr) || `process exited with code ${r.exitCode}`)
-const shellCommand = (argv: readonly string[]): string => argv.map(v => (/^[A-Za-z0-9_@./:=+,-]+$/.test(v) ? v : JSON.stringify(v))).join(' ')
+const shellCommand = (argv: readonly string[]): string => process.platform === 'win32' ? displayWindowsCommand(argv)
+  : argv.map(v => (/^[A-Za-z0-9_@./:=+,-]+$/.test(v) ? v : JSON.stringify(v))).join(' ')

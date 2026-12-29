@@ -51,10 +51,20 @@ async function keychainCredential(): Promise<SourceRead> {
 }
 
 export function claudeExecutable(environment: Readonly<Record<string, string | undefined>>): string | undefined {
-  const home = environment.HOME?.trim() || homedir()
+  const windows = process.platform === 'win32'
+  const home = (windows ? environment.USERPROFILE?.trim() || environment.HOME?.trim() : environment.HOME?.trim()) || homedir()
   const bunBin = join(environment.BUN_INSTALL?.trim() || join(home, '.bun'), 'bin')
-  const extra = [join(home, '.local', 'bin'), join(home, '.claude', 'local'), bunBin, '/opt/homebrew/bin', '/usr/local/bin']
-  return Bun.which('claude', { PATH: [environment.PATH ?? '', ...extra].filter(Boolean).join(':') }) ?? undefined
+  const extra = [
+    join(home, '.local', 'bin'), join(home, '.claude', 'local'), bunBin,
+    ...(windows ? [] : ['/opt/homebrew/bin', '/usr/local/bin']),
+  ]
+  const pathKey = windows ? Object.keys(environment).find(name => name.toLowerCase() === 'path') : 'PATH'
+  const path = [pathKey ? environment[pathKey] : '', ...extra].filter(Boolean).join(windows ? ';' : ':')
+  for (const name of windows ? ['claude.exe', 'claude.cmd', 'claude.bat'] : ['claude']) {
+    const found = Bun.which(name, { PATH: path })
+    if (found) return found
+  }
+  return undefined
 }
 
 const when = (epoch: number) => new Date(epoch).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })

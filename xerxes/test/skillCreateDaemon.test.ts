@@ -3,7 +3,7 @@
 
 import { expect, test } from 'bun:test'
 import { stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { SkillCreateFlow, type SkillCreateTransition } from '../src/daemon/skillCreate.js'
 import { eventFrame, withInMemoryDaemon, type DaemonRpcFrame } from './support/daemonHarness.js'
@@ -51,7 +51,7 @@ test('daemon runs the native skill-create interview and submits its authored dra
 test('the interview asks where to save only when both roots exist, and settles the directory with it', async () => {
   const created: string[] = []
   const ensureDirectory = async (path: string) => { created.push(path) }
-  const userRoot = '/opt/dev/.xerxes/skills', projRoot = '/repo/.agents/skills'
+  const userRoot = resolve('/opt/dev/.xerxes/skills'), projRoot = resolve('/repo/.agents/skills')
   const flow = new SkillCreateFlow({ skillsDirectory: userRoot, projectSkillsDirectory: projRoot, ensureDirectory })
 
   expect(say(await flow.start('release-notes', 'session-1'))).toContain('Where should this skill be saved?')

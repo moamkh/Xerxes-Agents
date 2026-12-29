@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { normalize } from 'node:path'
 import { daemonPaths } from '../src/daemon/paths.js'
 import { expect, test } from 'bun:test'
 
@@ -41,12 +42,12 @@ function host(platform: string, filesystem = new MemoryFilesystem(), process = n
   }
 }
 
-test.skipIf(process.platform === 'win32')('service renderers preserve launchd and systemd units with Bun CLI commands', () => {
+test('service renderers preserve launchd and systemd units with Bun CLI commands', () => {
   const paths = daemonServicePaths('/srv/agent', '/srv/agent/.xerxes')
   expect(paths).toEqual({
-    defaultLogDirectory: '/srv/agent/.xerxes/daemon/logs', defaultPidPath: daemonPaths('.', { XERXES_HOME: '/srv/agent/.xerxes' }).pidPath,
-    launchdDirectory: '/srv/agent/Library/LaunchAgents', launchdPlistPath: '/srv/agent/Library/LaunchAgents/com.xerxes.daemon.plist',
-    systemdDirectory: '/srv/agent/.config/systemd/user', systemdUnitPath: '/srv/agent/.config/systemd/user/xerxes-daemon.service'
+    defaultLogDirectory: normalize('/srv/agent/.xerxes/daemon/logs'), defaultPidPath: daemonPaths('.', { XERXES_HOME: '/srv/agent/.xerxes' }).pidPath,
+    launchdDirectory: normalize('/srv/agent/Library/LaunchAgents'), launchdPlistPath: normalize('/srv/agent/Library/LaunchAgents/com.xerxes.daemon.plist'),
+    systemdDirectory: normalize('/srv/agent/.config/systemd/user'), systemdUnitPath: normalize('/srv/agent/.config/systemd/user/xerxes-daemon.service')
   })
   const plist = renderLaunchdPlist(COMMAND, '/workspace/xerxes', '/var/log/xerxes'); expect(plist).toContain(`<string>${DAEMON_SERVICE_LABEL}</string>`)
   expect(plist).toContain('<string>bun</string>'); expect(plist).toContain('<string>/opt/xerxes/dist/cli.js</string>')

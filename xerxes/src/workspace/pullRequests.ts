@@ -28,7 +28,7 @@ export const defaultGhRunner: GhRunner = async (args, cwd) => {
   const gh = Bun.which('gh', { PATH: [process.env.PATH ?? '', ...EXTRA_PATHS].filter(Boolean).join(delimiter) })
   if (!gh) return null
   const proc = Bun.spawn([gh, ...args], {
-    cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe',
+    cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true,
     env: sanitizedGitEnv(process.env, { GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' }),
   })
   let timedOut = false

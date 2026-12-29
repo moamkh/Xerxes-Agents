@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { expect, test } from 'bun:test'
+import { resolve } from 'node:path'
 
 import {
   UpdateCommandError,
@@ -137,16 +138,16 @@ test('--git alone reports status plus a hint and runs nothing', async () => {
 test('--git --dry-run prints the step plan and runs nothing', async () => {
   const calls: string[][] = []; const out: string[] = []
   const r = await runUpdateCommand(['--git', '--dry-run'], { bunExecutable: 'bun', cwd: '/workspace', runner: gitRunner(calls), write: l => out.push(l) })
-  expect(r.applied).toBe(false); expect(r.gitPlan?.checkout).toBe('/workspace'); expect(r.gitPlan?.upstream).toBe('origin/main'); expect(mutCalls(calls)).toEqual([])
+  expect(r.applied).toBe(false); expect(r.gitPlan?.checkout).toBe(resolve('/workspace')); expect(r.gitPlan?.upstream).toBe('origin/main'); expect(mutCalls(calls)).toEqual([])
   const plan = out.join('\n')
-  for (const s of ['Git update plan for /workspace (upstream origin/main):', '1. fetch    git fetch --quiet --no-tags origin', '2. merge    git merge --ff-only origin/main', '3. install  bun install --frozen-lockfile', '4. build    bun run build', 'Dry run only; re-run with --git --apply to execute these steps.']) expect(plan).toContain(s)
+  for (const s of [`Git update plan for ${resolve('/workspace')} (upstream origin/main):`, '1. fetch    git fetch --quiet --no-tags origin', '2. merge    git merge --ff-only origin/main', '3. install  bun install --frozen-lockfile', '4. build    bun run build', 'Dry run only; re-run with --git --apply to execute these steps.']) expect(plan).toContain(s)
 })
 
 test('--git --apply runs fetch, merge, install, and build in order through the injected runner', async () => {
   const calls: string[][] = []; const out: string[] = []
   const r = await runUpdateCommand(['--git', '--apply'], { bunExecutable: 'bun', cwd: '/workspace', runner: gitRunner(calls), write: l => out.push(l) })
   expect(r.applied).toBe(true)
-  expect(r.gitExecution).toEqual({ checkout: '/workspace', completedSteps: ['fetch', 'merge', 'install', 'build'], ok: true })
+  expect(r.gitExecution).toEqual({ checkout: resolve('/workspace'), completedSteps: ['fetch', 'merge', 'install', 'build'], ok: true })
   expect(mutCalls(calls)).toEqual(GIT_STEPS)
   const fetchIdx = calls.findIndex(c => c.join(' ') === 'git fetch --quiet --no-tags origin')
   const mergeIdx = calls.findIndex(c => c.join(' ') === 'git merge --ff-only origin/main')

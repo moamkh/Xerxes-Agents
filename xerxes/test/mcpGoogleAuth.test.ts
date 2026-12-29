@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { expect, test } from 'bun:test'
-import { GoogleAccounts } from '../src/mcp/googleAccounts.js'
+import { GoogleAccounts, windowsGoogleAccounts } from '../src/mcp/googleAccounts.js'
 import { pkceChallenge } from '../src/mcp/oauth.js'
 
 const scope = 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose'
@@ -105,4 +105,39 @@ test('Keychain failures do not expose credentials to Settings or agents', async 
   const response = await a.settings({ action: 'status' })
   expect(response).toEqual({ ok: false, error: 'Cannot access the macOS Keychain. Unlock it and try again.' })
   await expect(a.request('gmail', '/messages')).rejects.toThrow('Cannot access the macOS Keychain')
+})
+
+test('Windows accounts are available through injected ports and open only the internal Google authorization URL', async () => {
+  const vault = new Map<string, string>(), opened: string[] = []
+  const accounts = windowsGoogleAccounts('C:\\Users\\owner\\.xerxes', {
+    platform: 'win32',
+    vault: {
+      async get(key) { return vault.get(key) ?? null },
+      async set(key, value) { vault.set(key, value) },
+      async delete(key) { vault.delete(key) },
+    },
+    open(url) { opened.push(url); return false },
+    async fetch() { throw new Error('unexpected provider request') },
+    now: () => 1_000,
+  })
+  expect(await accounts.settings({ action: 'status' })).toEqual({ ok: true, configured: false, gmail: 'disconnected', calendar: 'disconnected' })
+  await accounts.configure('123-test.apps.googleusercontent.com')
+  await expect(accounts.signIn('gmail')).rejects.toThrow('Check the Windows default browser')
+  expect(opened).toHaveLength(1)
+  const authorization = new URL(opened[0]!)
+  expect(authorization.origin).toBe('https://accounts.google.com')
+  expect(authorization.pathname).toBe('/o/oauth2/v2/auth')
+  expect(authorization.searchParams.get('code_challenge_method')).toBe('S256')
+  expect(authorization.searchParams.get('redirect_uri')).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/callback$/)
+  expect(() => windowsGoogleAccounts('unused', { platform: 'darwin' })).toThrow('requires Windows Credential Manager')
+})
+
+test('Windows Credential Manager failures have Windows help and no plaintext fallback', async () => {
+  const fail = async (): Promise<never> => { throw new Error('private-credential-value') }
+  const accounts = windowsGoogleAccounts('C:\\Users\\owner\\.xerxes', {
+    platform: 'win32', vault: { get: fail, set: fail, delete: fail }, fetch: fail, open: () => false, now: () => 1_000,
+  })
+  const error = 'Cannot access Windows Credential Manager. Unlock the current Windows user session and try again.'
+  expect(await accounts.settings({ action: 'status' })).toEqual({ ok: false, error })
+  await expect(accounts.request('gmail', '/messages')).rejects.toThrow(error)
 })

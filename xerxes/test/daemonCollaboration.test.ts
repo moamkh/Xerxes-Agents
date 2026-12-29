@@ -261,13 +261,13 @@ test('first answer wins: a later answer gets interaction-already-resolved with t
   try {
     const sub = await viewerClient.call('events.subscribe', r.sign(VIEWER, 'events.subscribe', { project_dirs: [r.root], detail: 'conversation' }))
     await r.hub(ALICE, 'turn.submit', { text: 'write it' }); await r.event('approval_request')
-    await expect(r.hub(VIEWER, 'permission_response', { request_id: 'approval-1', response: 'approve' })).rejects.toThrow('permission.respond')
+    expect(String(await r.hub(VIEWER, 'permission_response', { request_id: 'approval-1', response: 'approve' }).then(() => '', (error: unknown) => error))).toContain('permission.respond')
     const redacted = await viewerClient.call('events.read', r.sign(VIEWER, 'events.read', { subscription_id: sub.subscription_id, after_cursor: sub.watermark }))
     const card = (redacted.events as { type: string; payload: JsonRpcPayload }[]).find(e => e.type === 'approval_request')!
     expect(card.payload).toMatchObject({ redacted: true, interaction_revision: 1 }); expect(JSON.stringify(redacted)).not.toContain('rm -rf secret-dir'); expect(JSON.stringify(redacted)).not.toContain('"inputs"')
     const legacy = await r.client.call('events.subscribe', { project_dirs: [r.root], detail: 'conversation', after_cursor: String(sub.watermark) })
     expect(JSON.stringify(await r.client.call('events.read', { subscription_id: legacy.subscription_id, after_cursor: sub.watermark }))).toContain('rm -rf secret-dir')
-    await expect(r.hub({ ...SUPERVISOR, scopes: [...SUPERVISOR.scopes, 'permission.respond'] }, 'permission_response', { request_id: 'approval-1', response: 'approve' })).rejects.toThrow('human-only')
+    expect(String(await r.hub({ ...SUPERVISOR, scopes: [...SUPERVISOR.scopes, 'permission.respond'] }, 'permission_response', { request_id: 'approval-1', response: 'approve' }).then(() => '', (error: unknown) => error))).toContain('human-only')
     expect(await r.hub(BOB, 'permission_response', { request_id: 'approval-1', response: 'approve', interaction_revision: 9 })).toMatchObject({ ok: false, code: 'interaction-revision-mismatch' })
     expect(await r.hub(BOB, 'permission_response', { request_id: 'approval-1', response: 'approve', interaction_revision: 1 })).toEqual({ ok: true })
     expect(await r.hub(CAROL, 'permission_response', { request_id: 'approval-1', response: 'reject', interaction_revision: 1 })).toMatchObject({ ok: false, code: 'interaction-already-resolved', error: 'interaction-already-resolved', resolution: { decided_by: 'Bob', decision: 'approve' } })
@@ -295,14 +295,14 @@ test('Autopilot: an agent with question.delegated sees and answers questions, bu
     const page = await agentClient.call('events.read', r.sign(AUTOPILOT, 'events.read', { subscription_id: sub.subscription_id, after_cursor: sub.watermark }))
     const question = (page.events as { type: string; payload: JsonRpcPayload }[]).find(e => e.type === 'question_request')!
     expect(question.payload.redacted).toBeUndefined(); expect(JSON.stringify(question.payload)).toContain('Which build?')
-    await expect(r.hub(SUPERVISOR, 'question_response', { request_id: questionId, answers: { answer: 'nightly' } })).rejects.toThrow('human-only')
+    expect(String(await r.hub(SUPERVISOR, 'question_response', { request_id: questionId, answers: { answer: 'nightly' } }).then(() => '', (error: unknown) => error))).toContain('human-only')
     expect(await r.hub(AUTOPILOT, 'question_response', { request_id: questionId, answers: { answer: 'nightly' } })).toEqual({ ok: true })
     await r.event('text_part', p => p.text === 'answer:nightly'); await r.event('approval_request', p => p.request_id === 'approval-q')
     const later = await agentClient.call('events.read', r.sign(AUTOPILOT, 'events.read', { subscription_id: sub.subscription_id, after_cursor: sub.watermark }))
     const card = (later.events as { type: string; payload: JsonRpcPayload }[]).find(e => e.type === 'approval_request')!
     expect(card.payload).toMatchObject({ redacted: true }); expect(JSON.stringify(later)).not.toContain('rm -rf secret-dir')
     for (const extra of [[], ['permission.respond'], ['permission.respond', 'question.respond', 'approvals.manage']]) {
-      await expect(r.hub({ ...AUTOPILOT, scopes: [...AUTOPILOT.scopes, ...extra] }, 'permission_response', { request_id: 'approval-q', response: 'approve' })).rejects.toThrow('human-only')
+      expect(String(await r.hub({ ...AUTOPILOT, scopes: [...AUTOPILOT.scopes, ...extra] }, 'permission_response', { request_id: 'approval-q', response: 'approve' }).then(() => '', (error: unknown) => error))).toContain('human-only')
     }
     expect(board.pendingPermissionIds()).toEqual(['approval-q'])
     expect(await r.hub(BOB, 'permission_response', { request_id: 'approval-q', response: 'approve' })).toEqual({ ok: true })

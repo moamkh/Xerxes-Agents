@@ -156,6 +156,24 @@ export async function buildExtensionHost(): Promise<Bun.BuildArtifact> {
   return artifact
 }
 
+export async function buildChatView(extensionVersion: string, buildId: string): Promise<Bun.BuildArtifact> {
+  const result = await runBunBuild({
+    entrypoints: [join(PACKAGE_DIR, 'src/vscode/ui/main.tsx')], naming: 'chat.[ext]', target: 'browser', format: 'iife', minify: true,
+    define: {
+      // The shared markdown renderer has a Bun-only synchronous KaTeX path.
+      // Classic webview scripts cannot parse import.meta, even inside a dead branch.
+      'import.meta.require': 'undefined',
+      'process.env.NODE_ENV': JSON.stringify('production'),
+      __XERXES_DESKTOP_VERSION__: JSON.stringify(extensionVersion),
+      __XERXES_DESKTOP_PROTOCOL__: String(DAEMON_PROTOCOL_VERSION),
+      __XERXES_EXPECTED_DAEMON_BUILD_ID__: JSON.stringify(buildId),
+    },
+  }, 'chat view build')
+  const [artifact] = result.outputs
+  if (!artifact || result.outputs.length !== 1) throw new Error('Expected exactly one VS Code chat bundle')
+  return artifact
+}
+
 async function build(target: string): Promise<string> {
   if (!TARGETS[target]) throw new Error(`Unsupported target ${target}. Choose one of: ${Object.keys(TARGETS).join(', ')}`)
   const extensionVersion = await readPackageVersion(PACKAGE_DIR, 'vscode build')
@@ -168,15 +186,7 @@ async function build(target: string): Promise<string> {
   await Promise.all([
     buildExtensionHost().then(artifact => Bun.write(join(out, 'extension.js'), artifact)),
     runBunBuild({ entrypoints: [join(PACKAGE_DIR, 'src/vscode/webview.ts')], outdir: join(out, 'media'), target: 'browser', format: 'iife', minify: true }, 'webview bridge build'),
-    runBunBuild({
-      entrypoints: [join(PACKAGE_DIR, 'src/vscode/ui/main.tsx')], outdir: join(out, 'media'), naming: 'chat.[ext]', target: 'browser', format: 'iife', minify: true,
-      define: {
-        'process.env.NODE_ENV': JSON.stringify('production'),
-        __XERXES_DESKTOP_VERSION__: JSON.stringify(extensionVersion),
-        __XERXES_DESKTOP_PROTOCOL__: String(DAEMON_PROTOCOL_VERSION),
-        __XERXES_EXPECTED_DAEMON_BUILD_ID__: JSON.stringify(buildId),
-      },
-    }, 'chat view build'),
+    buildChatView(extensionVersion, buildId).then(artifact => Bun.write(join(out, 'media/chat.js'), artifact)),
     cp(join(PACKAGE_DIR, 'src/vscode/ui/vscode.css'), join(out, 'media/vscode.css')),
     cp(join(DIST_DIR, 'desktop/renderer'), join(out, 'media/renderer'), { recursive: true }),
     cp(join(REPO_ROOT, 'assets/logo-128.png'), join(out, 'media/icon.png')),

@@ -10,4 +10,4 @@ test('desktop and TUI share one daemon, isolate concurrent turns, and survive cl
   expect({ exit, stderr }).toEqual({ exit: 0, stderr: '' })
   expect(stdout).toContain('simultaneous production turns completed')
   expect(stdout).toContain('TUI exit leaves daemon alive')
-}, 30000)
+}, process.platform === 'win32' ? 60000 : 30000)

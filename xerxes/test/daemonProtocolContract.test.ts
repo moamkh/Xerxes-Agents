@@ -27,8 +27,8 @@ const read = (relative: string): Promise<string> => {
 
 async function readAll(prefixes: readonly string[]): Promise<{ path: string; text: string }[]> {
   const paths = (await Array.fromAsync(new Glob("**/*.ts").scan({ cwd: SOURCE_ROOT })))
-    .filter(path => prefixes.some(prefix => path.startsWith(prefix)))
-    .map(path => path.replaceAll("\\", "/"));
+    .map(path => path.replaceAll("\\", "/"))
+    .filter(path => prefixes.some(prefix => path.startsWith(prefix)));
   return Promise.all(paths.map(async path => ({ path, text: await read(path) })));
 }
 

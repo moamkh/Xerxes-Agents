@@ -25,7 +25,7 @@ export function createCliRunner(env: Env = process.env, projectDir: string = hom
       catch (e) { return Promise.resolve({ exitCode: null, stdout: '', stderr: '', timedOut: false, spawnError: errorMessage(e) }) }
       return new Promise<CliOutcome>(resolve => {
         let stdout = '', stdoutBytes = 0, stderr = '', pending = '', timedOut = false, stopped: string | undefined, settled = false
-        const child = spawn(binary, [entry, 'hub', ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: env as NodeJS.ProcessEnv })
+        const child = spawn(binary, [entry, 'hub', ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: env as NodeJS.ProcessEnv, windowsHide: true })
         const finish = (outcome: CliOutcome): void => { if (settled) return; settled = true; clearTimeout(timer); resolve(outcome) }
         const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL') }, options.timeoutMs)
         timer.unref?.()
@@ -196,7 +196,7 @@ export function parseMachines(json: JsonObject): readonly CockpitMachine[] | Coc
 export function parseLink(json: JsonObject): CockpitLink | CockpitFailure {
   const machineId = text(json.machine_id, 200)
   if (!machineId) return failure('bad_output', 'The Hub did not report which machine was linked.')
-  if (json.enrolled !== true) return failure('cli_failed', 'The Hub was added, but this Mac did not accept it. Try linking again.')
+  if (json.enrolled !== true) return failure('cli_failed', `The Hub was added, but this ${process.platform === 'darwin' ? 'Mac' : 'computer'} did not accept it. Try linking again.`)
   return { machineId, remoteSocket: text(json.remote_socket, 4096) ?? '', servicePath: text(json.service_path, 4096) ?? null }
 }
 

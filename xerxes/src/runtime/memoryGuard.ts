@@ -7,6 +7,7 @@ import { totalmem } from 'node:os'
 
 import { atomicWriteText, readJson } from '../core/atomicFs.js'
 import { isRecord } from '../core/parse.js'
+import { windowsMemoryGuardPorts } from './windowsMemoryGuard.js'
 
 export interface ProcessRow { readonly pid: number; readonly ppid: number; readonly command: string }
 export interface MemoryGuardPorts {
@@ -152,9 +153,11 @@ export async function saveMemoryGuardSettings(file: string, limitMb: number | un
   await atomicWriteText(file, `${JSON.stringify(limitMb === undefined ? {} : { limit_mb: limitMb })}\n`)
 }
 
-export const memoryGuardSupported = (platform: NodeJS.Platform = process.platform): boolean => platform === 'darwin' || platform === 'linux'
+export const memoryGuardSupported = (platform: NodeJS.Platform = process.platform): boolean =>
+  platform === 'darwin' || platform === 'linux' || (platform === 'win32' && (process.arch === 'x64' || process.arch === 'arm64'))
 
 export function hostMemoryGuardPorts(platform: NodeJS.Platform = process.platform): MemoryGuardPorts {
+  if (platform === 'win32') return windowsMemoryGuardPorts()
   const darwin = platform === 'darwin' ? loadDarwinProcPorts() : undefined
   return {
     async listProcesses() {

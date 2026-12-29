@@ -54,9 +54,9 @@ test('MCPClient completes stdio initialization, discovery, tool calls, resources
     expect(client.tools).toEqual([{ name: 'echo', description: 'Echo a value.', inputSchema: { type: 'object', properties: { value: { type: 'string' } } }, serverName: 'fixture' }])
     expect(client.resources).toEqual([{ uri: 'memo://welcome', name: 'Welcome', description: 'Greeting', mimeType: 'text/plain', serverName: 'fixture' }])
     expect(client.prompts).toEqual([{ name: 'greet', description: 'Greeting prompt', arguments: [{ name: 'name', required: true }], serverName: 'fixture' }])
-    await expect(client.callTool('echo', { value: 'hi' })).resolves.toEqual({ content: [{ type: 'text', text: 'echo:hi' }] })
-    await expect(client.readResource('memo://welcome')).resolves.toEqual({ contents: [{ uri: 'memo://welcome', mimeType: 'text/plain', text: 'hello resource' }] })
-    await expect(client.getPrompt('greet', { name: 'Ada' })).resolves.toEqual({ messages: [{ role: 'user', content: { type: 'text', text: 'hello Ada' } }] })
+    expect(await client.callTool('echo', { value: 'hi' })).toEqual({ content: [{ type: 'text', text: 'echo:hi' }] })
+    expect(await client.readResource('memo://welcome')).toEqual({ contents: [{ uri: 'memo://welcome', mimeType: 'text/plain', text: 'hello resource' }] })
+    expect(await client.getPrompt('greet', { name: 'Ada' })).toEqual({ messages: [{ role: 'user', content: { type: 'text', text: 'hello Ada' } }] })
   } finally {
     await client.disconnect()
   }
@@ -73,9 +73,9 @@ test('MCPClient survives garbage stdout lines, malformed frames, and throwing no
     await client.connect()
     expect(client.connected).toBeTrue()
     expect(client.serverInfo).toEqual({ name: 'chatty-mcp', version: '0.0.1' })
-    await expect(client.callTool('echo')).resolves.toEqual({ content: [{ type: 'text', text: 'echo:ok' }] })
-    await expect(client.callTool('poison')).rejects.toBeInstanceOf(MCPProtocolError)
-    await expect(client.callTool('echo')).resolves.toEqual({ content: [{ type: 'text', text: 'echo:ok' }] })
+    expect(await client.callTool('echo')).toEqual({ content: [{ type: 'text', text: 'echo:ok' }] })
+    expect(await client.callTool('poison').then(() => null, (error: unknown) => error)).toBeInstanceOf(MCPProtocolError)
+    expect(await client.callTool('echo')).toEqual({ content: [{ type: 'text', text: 'echo:ok' }] })
     expect(client.connected).toBeTrue()
     expect(debug.some(m => m.includes('non-JSON'))).toBe(true)
     expect(debug.some(m => m.includes('subscriber exploded'))).toBe(true)
@@ -90,13 +90,13 @@ test('MCPClient.callTool aborts through an AbortSignal and discards the pending 
     await client.connect()
     const preAborted = new AbortController()
     preAborted.abort()
-    await expect(client.callTool('echo', {}, { signal: preAborted.signal })).rejects.toBeInstanceOf(MCPConnectionError)
+    expect(await client.callTool('echo', {}, { signal: preAborted.signal }).then(() => null, (error: unknown) => error)).toBeInstanceOf(MCPConnectionError)
 
     const controller = new AbortController()
     const held = client.callTool('hold', {}, { signal: controller.signal })
     controller.abort()
     await expect(held).rejects.toBeInstanceOf(MCPConnectionError)
-    await expect(client.callTool('echo')).resolves.toEqual({ content: [{ type: 'text', text: 'echo:ok' }] })
+    expect(await client.callTool('echo')).toEqual({ content: [{ type: 'text', text: 'echo:ok' }] })
   } finally {
     await client.disconnect()
   }

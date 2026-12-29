@@ -49,9 +49,12 @@ describe('expandSkillInstructions', () => {
     expect(await expandSkillInstructions('value: !`echo $0`', { args: 'injected-arg', cwd: process.cwd() })).toBe('value: injected-arg')
   })
 
-  test.skipIf(process.platform === 'win32')('the timeout kills the whole command tree, not just the shell', async () => {
+  test('the timeout kills the whole command tree, not just the shell', async () => {
     const started = Date.now()
-    const expanded = await expandSkillInstructions('A !`cd . && sleep 5; echo done` B', { cwd: process.cwd(), timeoutMs: 100 })
+    const script = process.platform === 'win32'
+      ? 'powershell.exe -NoProfile -Command "Start-Sleep -Seconds 5" && echo done'
+      : 'cd . && sleep 5; echo done'
+    const expanded = await expandSkillInstructions('A !`' + script + '` B', { cwd: process.cwd(), timeoutMs: 100 })
     expect(Date.now() - started).toBeLessThan(2000)
     expect(expanded).toContain('[injected command failed:')
     expect(expanded).toContain('timed out')

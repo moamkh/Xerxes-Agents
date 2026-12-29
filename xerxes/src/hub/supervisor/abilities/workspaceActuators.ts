@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { windowsShellScript } from '../../../core/windowsSpawn.js'
 import { randomUUID } from 'node:crypto'
 import { constants as fsConstants } from 'node:fs'
 import { lstat, mkdir, open, realpath, rename, unlink } from 'node:fs/promises'
@@ -278,7 +279,7 @@ export async function executeWorkspaceRun(workspaceRoot: string, input: Workspac
   if (hasScript) {
     if (input.args?.length) throw new Error('args cannot be combined with script mode')
     const valid = validateWorkspaceRunScript(input.script!)
-    spawnArgv = process.platform === 'darwin' ? ['/bin/zsh', '-lc', valid] : process.platform === 'win32' ? ['cmd.exe', '/c', valid] : ['/bin/sh', '-c', valid]
+    spawnArgv = process.platform === 'darwin' ? ['/bin/zsh', '-lc', valid] : process.platform === 'win32' ? windowsShellScript(valid) : ['/bin/sh', '-c', valid]
     reportedCommand = valid; reportedArgs = []
   } else {
     const valid = validateWorkspaceRunCommand(input.command!, input.args ?? [])
@@ -292,13 +293,19 @@ export async function executeWorkspaceRun(workspaceRoot: string, input: Workspac
   for (const k of SAFE_ENV_KEYS) { const v = process.env[k]; if (typeof v === 'string' && v.length > 0) env[k] = v }
   const home = env.HOME ?? process.env.HOME, parts = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
   if (typeof home === 'string' && home.length > 0 && isAbsolute(home)) parts.unshift(join(home, '.bun', 'bin'), join(home, '.local', 'bin'))
-  env.PATH = parts.join(':')
+  if (process.platform === 'win32') {
+    const system = process.env.SystemRoot ?? 'C:\\Windows'
+    env.SystemRoot = system
+    env.ComSpec = join(system, 'System32', 'cmd.exe')
+    env.PATHEXT = '.COM;.EXE;.BAT;.CMD'
+    env.PATH = [join(system, 'System32'), system, dirname(process.execPath), join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'cmd')].join(';')
+  } else env.PATH = parts.join(':')
   if (options.env) for (const [k, v] of Object.entries(options.env)) if (typeof v === 'string' && (!k.startsWith('GIT_') || k === 'GIT_TERMINAL_PROMPT')) env[k] = v
   env.GIT_TERMINAL_PROMPT = '0'
 
   const startedAt = performance.now(), deadline = AbortSignal.timeout(Math.round(timeoutSec * 1000))
   const bounded = options.signal === undefined ? deadline : AbortSignal.any([options.signal, deadline])
-  const child = Bun.spawn([...spawnArgv], { cwd: effectiveCwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', env })
+  const child = Bun.spawn([...spawnArgv], { cwd: effectiveCwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', env, windowsHide: true, windowsVerbatimArguments: process.platform === 'win32' && hasScript })
   const kill = () => { try { child.kill('SIGKILL') } catch { /* already exited */ } }
   bounded.addEventListener('abort', kill, { once: true })
   if (bounded.aborted) kill()

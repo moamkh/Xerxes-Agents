@@ -1,7 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { expect, test } from 'bun:test'
 
@@ -59,7 +59,7 @@ test('explicit save requests are honored but never persist credentials or unboun
 
 test('workflow-memory note validation resolves project context without hidden state', () => {
   const note = formatWorkflowMemoryNote('Keep this note.', { clock: () => new Date('2026-07-13T00:00:00.000Z'), projectRoot: '/tmp/example' })
-  expect(note).toContain('**Project root:** `/tmp/example`')
+  expect(note).toContain(`**Project root:** \`${resolve('/tmp/example')}\``)
   expect(note).toStartWith('---\nname: workflow: Keep this note.\ndescription: User workflow instruction:')
   expect(() => formatWorkflowMemoryNote('   ')).toThrow('workflow instruction')
 })

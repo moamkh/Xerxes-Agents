@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { expect, test } from 'bun:test'
+import { join, resolve } from 'node:path'
 
 import { DEFAULT_TOOL_CAPABILITIES } from '../src/executors/toolRegistry.js'
 import { ChangeGuardReport, analyzeStatusLines, analyzeWorkspaceChanges, changedWorkspacePaths, formatChangeGuardNotification, parsePorcelainStatus } from '../src/runtime/changeGuard.js'
@@ -60,14 +61,15 @@ test('change guard classifies porcelain rows, notifies only on damage, and uses 
   })
   expect(through).toMatchObject({ severity: 'warning', shouldNotify: false })
 
-  const changed = await changedWorkspacePaths('/repo/xerxes', {
+  const repository = resolve('/repo')
+  const changed = await changedWorkspacePaths(join(repository, 'xerxes'), {
     commandRunner: async args => {
-      if (args[1] === 'rev-parse') return { exitCode: 0, stdout: '/repo\n' }
+      if (args[1] === 'rev-parse') return { exitCode: 0, stdout: `${repository}\n` }
       expect(args).toEqual(['git', 'status', '--porcelain=v1', '--untracked-files=all'])
       return { exitCode: 0, stdout: ' M xerxes/src/kept.ts\n D xerxes/src/gone.ts\n?? xerxes/src/new.ts\n' }
     },
   })
-  expect(changed).toEqual(['/repo/xerxes/src/kept.ts', '/repo/xerxes/src/new.ts'])
+  expect(changed).toEqual([join(repository, 'xerxes/src/kept.ts'), join(repository, 'xerxes/src/new.ts')])
   expect(await changedWorkspacePaths('/repo', { commandRunner: () => ({ exitCode: 1, stdout: '' }) })).toEqual([])
   expect((await analyzeWorkspaceChanges('/workspace', { commandRunner: () => ({ exitCode: 1, stdout: '' }) })).statusAvailable).toBe(false)
   expect(await changedWorkspacePaths('/workspace', { commandRunner: () => { throw new Error('git missing') } })).toEqual([])

@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { protectNewWindowsPath } from '../security/windowsPrivate.js'
 import { dirname, isAbsolute } from 'node:path'
 
 import { firstLine, shellQuote, type CommandResult, type CommandRunner } from './commandRunner.js'
@@ -117,8 +118,9 @@ export async function pinHostKeys(input: { readonly ssh: string; readonly sshKey
   const added = [...new Set(found)].filter(l => !lines.includes(l))
   if (added.length > 0) {
     await mkdir(dirname(input.knownHostsPath), { recursive: true, mode: 0o700 })
-    const temp = `${input.knownHostsPath}.${process.pid}.tmp`
-    await writeFile(temp, `${[...lines, ...added].join('\n')}\n`, { mode: 0o600 })
+    const temp = `${input.knownHostsPath}.${crypto.randomUUID()}.tmp`
+    await writeFile(temp, `${[...lines, ...added].join('\n')}\n`, { mode: 0o600, flag: 'wx' })
+    protectNewWindowsPath(temp)
     await rename(temp, input.knownHostsPath)
   }
   return lookup
@@ -158,6 +160,7 @@ async function previousRemoteSocket(spec: Pick<UserServiceSpec, 'name' | 'label'
 }
 
 function checkSocketPath(path: string, what: string): void {
+  if (process.platform === 'win32' && what === 'The daemon socket' && (/^[a-z]:[\\/][^:\0\r\n]+$/i.test(path) || /^\\\\\.\\pipe\\[\w.-]+$/i.test(path))) return
   if (!isAbsolute(path) || /[\s:\0]/.test(path)) throw new HubLinkError(`${what} must be an absolute path without spaces or colons: ${path}`)
 }
 

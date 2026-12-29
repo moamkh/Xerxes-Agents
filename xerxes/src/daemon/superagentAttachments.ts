@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { protectNewWindowsPath, windowsPrivate } from '../security/windowsPrivate.js'
 import type { Database } from 'bun:sqlite'
 import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -44,7 +45,7 @@ export class SuperagentAttachments {
 
   private checkDirectory(): void {
     const stat = lstatSync(this.directory)
-    if (!stat.isDirectory() || (stat.mode & 0o777) !== 0o700 || stat.uid !== process.getuid?.() || realpathSync(this.directory) !== this.directory) {
+    if (!stat.isDirectory() || (process.platform === 'win32' ? !windowsPrivate(this.directory) : (stat.mode & 0o777) !== 0o700 || stat.uid !== process.getuid?.()) || realpathSync(this.directory) !== this.directory) {
       throw new Error('XERXES needs a private attachment directory (0700).')
     }
   }
@@ -98,7 +99,7 @@ export class SuperagentAttachments {
     try {
       this.checkDirectory()
       const name = id + '.jpg', file = lstatSync(join(this.directory, name))
-      if (file.mtimeMs <= this.now() - PREVIEW_AGE || file.size > MEDIA_IMAGE_BYTES || (file.mode & 0o777) !== 0o600) return null
+      if (file.mtimeMs <= this.now() - PREVIEW_AGE || file.size > MEDIA_IMAGE_BYTES || (process.platform === 'win32' ? !windowsPrivate(join(this.directory, name)) : (file.mode & 0o777) !== 0o600)) return null
       const source = new AnchoredWorkspaceFiles(this.directory), parts = []
       for (let offset = 0; offset < file.size; offset += 65536) parts.push((await source.read(name, offset, 65536)).bytes)
       const image = mediaImage(Buffer.concat(parts))
@@ -131,12 +132,14 @@ export class SuperagentAttachments {
       }
       const images = items.filter(i => i.kind === 'image')
       if (images.length) {
-        mkdirSync(this.directory, { recursive: true, mode: 0o700 })
+        if (mkdirSync(this.directory, { recursive: true, mode: 0o700 })) protectNewWindowsPath(this.directory, true)
+        this.checkDirectory()
         this.prune(images.length)
         for (const item of images) {
           const path = join(this.directory, item.id + '.jpg')
           writeFileSync(path, Buffer.from(item.selected.frames[0]!.image.imageUrl.slice(JPEG_PREFIX.length), 'base64'), { flag: 'wx', mode: 0o600 })
           created.push(path)
+          protectNewWindowsPath(path)
         }
       }
       const insert = this.db.query('INSERT INTO local_attachments (id, message, name, kind, digest) VALUES (?,?,?,?,?)')

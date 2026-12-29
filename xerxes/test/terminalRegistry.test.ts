@@ -22,9 +22,11 @@ const withHistory = (name: string, body: (root: string, history: RunHistory, pat
     try { await body(root, history, path) } finally { history.close() }
   })
 
-test.skipIf(process.platform === 'win32')('inspecting a background command does not consume the output the model has not read', () => inWs(async root => {
+test('inspecting a background command does not consume the output the model has not read', () => inWs(async root => {
   const terminals = new TerminalRegistry(); const bg = new BackgroundCommandManager(undefined, terminals)
-  const started = bg.start({ command: '/bin/sh', args: ['-c', 'echo hello-from-the-shell'], cwd: root })
+  const started = bg.start(process.platform === 'win32'
+    ? { command: process.execPath, args: ['-e', 'console.log("hello-from-the-shell")'], cwd: root }
+    : { command: '/bin/sh', args: ['-c', 'echo hello-from-the-shell'], cwd: root })
   await waitUntil(() => (terminals.inspect(LEGACY_OWNER, started.procId)?.output ?? '').includes('hello-from-the-shell'), 5_000, 10)
   expect(terminals.inspect(LEGACY_OWNER, started.procId)?.output).toContain('hello-from-the-shell')
   expect(terminals.inspect(LEGACY_OWNER, started.procId)?.output).toContain('hello-from-the-shell')
@@ -32,9 +34,11 @@ test.skipIf(process.platform === 'win32')('inspecting a background command does 
   await bg.kill(started.procId, 'SIGKILL')
 }))
 
-test.skipIf(process.platform === 'win32')('a background command is listed while it runs and keeps its exit code afterwards', () => inWs(async root => {
+test('a background command is listed while it runs and keeps its exit code afterwards', () => inWs(async root => {
   const terminals = new TerminalRegistry(); const bg = new BackgroundCommandManager(undefined, terminals)
-  const started = bg.start({ command: '/bin/sh', args: ['-c', 'exit 3'], cwd: root })
+  const started = bg.start(process.platform === 'win32'
+    ? { command: process.execPath, args: ['-e', 'process.exitCode = 3'], cwd: root }
+    : { command: '/bin/sh', args: ['-c', 'exit 3'], cwd: root })
   const find = () => terminals.list(LEGACY_OWNER).find(e => e.id === started.procId)
   const live = find(); expect(live).toMatchObject({ kind: 'background', canKill: true }); expect(live?.pid).toBeGreaterThan(0)
   await waitUntil(() => find()?.running === false, 5_000, 10)
@@ -43,17 +47,21 @@ test.skipIf(process.platform === 'win32')('a background command is listed while 
   expect(finished?.endedAt).toBeGreaterThanOrEqual(finished!.startedAt)
 }))
 
-test.skipIf(process.platform === 'win32')('killing through the registry stops a live background process', () => inWs(async root => {
+test('killing through the registry stops a live background process', () => inWs(async root => {
   const terminals = new TerminalRegistry(); const bg = new BackgroundCommandManager(undefined, terminals)
-  const started = bg.start({ command: '/bin/sh', args: ['-c', 'sleep 30'], cwd: root })
+  const started = bg.start(process.platform === 'win32'
+    ? { command: process.execPath, args: ['-e', 'await Bun.sleep(30000)'], cwd: root }
+    : { command: '/bin/sh', args: ['-c', 'sleep 30'], cwd: root })
   await terminals.kill(LEGACY_OWNER, started.procId, 'SIGKILL')
   await waitUntil(() => terminals.list(LEGACY_OWNER).find(e => e.id === started.procId)?.running === false, 5_000, 10)
   await expect(terminals.kill(LEGACY_OWNER, started.procId)).rejects.toThrow(/already exited/)
 }))
 
-test.skipIf(process.platform === 'win32')('a foreground command is recorded with its output once it finishes', () => inWs(async (_root, paths) => {
+test('a foreground command is recorded with its output once it finishes', () => inWs(async (_root, paths) => {
   const terminals = new TerminalRegistry()
-  await executeCommand({ cmd: '/bin/sh', args: ['-c', 'echo one; echo two'] }, paths, undefined, undefined, terminals, OWNER)
+  await executeCommand(process.platform === 'win32'
+    ? { cmd: process.execPath, args: ['-e', 'console.log("one"); console.log("two")'] }
+    : { cmd: '/bin/sh', args: ['-c', 'echo one; echo two'] }, paths, undefined, undefined, terminals, OWNER)
   const entry = terminals.list(OWNER).at(-1)
   expect(entry).toMatchObject({ kind: 'foreground', running: false, exitCode: 0 })
   expect(terminals.inspect(OWNER, entry!.id)?.output).toContain('two')

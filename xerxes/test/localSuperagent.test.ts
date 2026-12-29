@@ -1,10 +1,11 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { removeTestDirectory } from './support/tempWorkspace.js'
 import { expect, test } from 'bun:test'
 import { generateKeyPairSync, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
 import { EventEmitter } from 'node:events'
 import type { Socket } from 'node:net'
 import { SocketDaemonClient } from './support/daemonHarness.js'
@@ -132,7 +133,7 @@ test('local daemon Superagent opens, auto-selects local profile, runs God Agent 
     expect((opened.workspaces as Array<{ id: string; project_dir: string }>)[0]).toMatchObject({ id: 'local', project_dir: root })
     expect(opened.autopilot).toEqual({ enabled: false, mode: 'auto' }); expect(opened.control).toMatchObject({ paused: false, killed: false })
 
-    await expect(client.call('superagent.config', { profile: 'nonexistent', model: 'foo' })).rejects.toThrow('No provider profile')
+    expect(String(await client.call('superagent.config', { profile: 'nonexistent', model: 'foo' }).then(() => '', (error: unknown) => error))).toContain('No provider profile')
     const cfgRes = await client.call('superagent.config', { profile: 'Gemini', model: 'gemini-2.5-pro', effort: null })
     expect(cfgRes).toEqual({ ok: true, config: { profile: 'Gemini', model: 'gemini-2.5-pro', effort: null } })
     const changed = await client.call('superagent.open', { summary_only: true, screen_preview: true })
@@ -189,7 +190,7 @@ test('local daemon Superagent opens, auto-selects local profile, runs God Agent 
     expect((reopened.messages as unknown[]).length).toBeGreaterThanOrEqual(2)
     expect(parseSuperagentMemory(await client2.call('superagent.list', { kind: 'memory' }))).toHaveLength(1)
   } finally {
-    client2?.close(); await server2.stop(); await rm(root, { recursive: true, force: true })
+    client2?.close(); await server2.stop(); await removeTestDirectory(root)
   }
 })
 
@@ -213,7 +214,7 @@ test('local superagent RPCs refuse hub_auth callers (local clients only)', async
     }
     await expect(client.call('superagent.open', { ...bareParams, hub_auth: signHubAuth(claims, pair.privateKey) })).rejects.toThrow()
   } finally {
-    client?.close(); await server.stop(); await rm(root, { recursive: true, force: true })
+    client?.close(); await server.stop(); await removeTestDirectory(root)
   }
 })
 
@@ -307,7 +308,7 @@ test('local Superagent task.start creates exactly 1 session, executes prompt, an
     expect(allToolOut).toContain('Research Bun SQLite WAL performance'); expect(allToolOut).toContain('Found SQLite WAL benchmarks.')
     expect(allToolOut).not.toContain('not active in its workspace')
   } finally {
-    client?.close(); await server.stop(); await rm(root, { recursive: true, force: true })
+    client?.close(); await server.stop(); await removeTestDirectory(root)
   }
 })
 
@@ -361,7 +362,7 @@ test('a private Auto wake starts a Xerxes task and switches only that session to
     expect(profileStore.active()?.model).toBe('gpt-4o')
     expect(await readFile(profilesPath)).toEqual(before)
   } finally {
-    client.close(); await server.stop(); await rm(root, { recursive: true, force: true })
+    client.close(); await server.stop(); await removeTestDirectory(root)
   }
 })
 
@@ -484,7 +485,7 @@ test('local Superagent supports existing-task start, steer, goal.set, stop, sess
     const switchedModel = await client.call('superagent.config', { profile: 'Gemini', model: 'gemini-2.5-pro' })
     expect(switchedModel).toEqual({ ok: true, config: { profile: 'Gemini', model: 'gemini-2.5-pro', effort: null } })
   } finally {
-    client?.close(); await server.stop(); await rm(root, { recursive: true, force: true })
+    client?.close(); await server.stop(); await removeTestDirectory(root)
   }
 })
 
@@ -592,7 +593,7 @@ test.each(['attached', 'private review', 'guarded stop'] as const)('a Supervisor
     expect(supervisor.notifications.some(n => n.method === 'question_request')).toBe(false)
   } finally {
     if (taskId) interactions.cancelSession(taskId)
-    supervisor.close(); viewer.close(); await server.stop(); await rm(root, { recursive: true, force: true })
+    supervisor.close(); viewer.close(); await server.stop(); await removeTestDirectory(root)
   }
 })
 
@@ -679,7 +680,7 @@ test('local Superagent tracks interacted tasks in superagent.open and streams wo
     const countLater = client.notifications.filter(n => n.method === 'superagent_event' && n.params.kind === 'tasks').length
     expect(countLater).toBe(countAfterIdle)
   } finally {
-    releaseWorker?.(); client?.close(); await server.stop(); await rm(root, { recursive: true, force: true })
+    releaseWorker?.(); client?.close(); await server.stop(); await removeTestDirectory(root)
   }
 })
 
@@ -784,7 +785,7 @@ test('local Superagent task_tail preserves >2000-char replies & supports after, 
     const tasks = reopened.tasks as Array<Record<string, unknown>>; const persisted = tasks.find(t => t.id === workerTaskId); expect(persisted).toBeDefined()
     expect(persisted).toMatchObject({ id: workerTaskId, workspace_id: 'local', status: 'idle', relation: 'started', title: 'Write long benchmark report' })
   } finally {
-    client2?.close(); await server2.stop(); await rm(root, { recursive: true, force: true })
+    client2?.close(); await server2.stop(); await removeTestDirectory(root)
   }
 })
 
@@ -885,7 +886,7 @@ test('task_start supports runtime claude-code/codex/antigravity locally, blocks 
     const methods2 = rpcLog.filter(entry => entry.method !== 'session.active_list').map(entry => entry.method)
     expect(methods2).toEqual(['session.open', 'acp.connect']); expect(toolOutputs.some(out => out.includes('Claude Code CLI is not installed'))).toBe(true)
   } finally {
-    agent.close(); await rm(root, { recursive: true, force: true })
+    agent.close(); await removeTestDirectory(root)
   }
 })
 
@@ -928,7 +929,7 @@ test('superagent.cancel immediately aborts in-flight LLM request via AbortSignal
     const reopened = await client.call('superagent.open', {}); expect(reopened.working).toBe(false)
     expect(reopened.working_since).toBeNull()
   } finally {
-    client?.close(); await server.stop(); await rm(root, { recursive: true, force: true })
+    client?.close(); await server.stop(); await removeTestDirectory(root)
   }
 })
 
@@ -990,7 +991,7 @@ test('propose_risky_action delete works without expected_revision, rejects TOCTO
     const confirmDrift = await client.call('superagent.respond', { confirmation_id: driftCard!.id, decision: 'confirm' })
     expect(confirmDrift.state).not.toBe('confirmed'); expect(existsSync(driftPath)).toBe(true)
   } finally {
-    client?.close(); await server.stop(); await rm(root, { recursive: true, force: true })
+    client?.close(); await server.stop(); await removeTestDirectory(root)
   }
 })
 
@@ -1097,7 +1098,7 @@ test('local Superagent fires job_review auto-wake, reports ACP model in tasks, a
     const persisted = (reopened.tasks as Array<Record<string, unknown>>).find(t => t.id === workerId); expect(persisted).toBeDefined()
     expect(persisted?.title).toBe('Research KV cache compression'); expect(String(persisted?.title)).not.toContain('Pause the goal')
   } finally {
-    client2?.close(); await server2.stop(); await rm(root, { recursive: true, force: true })
+    client2?.close(); await server2.stop(); await removeTestDirectory(root)
   }
 })
 
@@ -1172,7 +1173,7 @@ test('async turn.submit fires zero premature turn_end and delivers real publishE
     await until(() => events.some(e => e.kind === 'message' && (e.message as { text?: string })?.text === 'Reviewed async worker completion.'))
     expect(jobReviewWakes).toHaveLength(1); expect(jobReviewWakes[0]).toContain(jobId)
   } finally {
-    agent.close(); await rm(root, { recursive: true, force: true })
+    agent.close(); await removeTestDirectory(root)
   }
 })
 
@@ -1206,7 +1207,7 @@ test('queued user message submitted during an active turn ends with role user (n
     expect(seenCalls).toHaveLength(2); const turn2Messages = seenCalls[1]!; const lastTurn2Message = turn2Messages.at(-1)
     expect(lastTurn2Message?.role).toBe('user'); expect(String(lastTurn2Message?.content)).toContain('Second queued user prompt')
   } finally {
-    releaseTurn1?.(); agent.close(); await rm(root, { recursive: true, force: true })
+    releaseTurn1?.(); agent.close(); await removeTestDirectory(root)
   }
 })
 
@@ -1308,7 +1309,7 @@ test('real DaemonServer publishes turn_end directly to LocalSuperagent without p
     }
     await expect(client.call('acp.connect', { ...remoteParams, hub_auth: signHubAuth(claims, pair.privateKey) })).rejects.toThrow(/claude-code or codex/i)
   } finally {
-    releaseWorker?.(); client?.close(); await server.stop(); await rm(root, { recursive: true, force: true })
+    releaseWorker?.(); client?.close(); await server.stop(); await removeTestDirectory(root)
   }
 })
 
@@ -1391,7 +1392,7 @@ test('local Superagent wires web_search, web_fetch, public github_read, browser_
     expect(toolOutputs.filter(out => out.includes('"state":"rejected"')).length).toBeGreaterThanOrEqual(3)
     expect(existsSync(join(root, 'notes', 'demo.txt'))).toBe(true)
   } finally {
-    agent.close(); await rm(root, { recursive: true, force: true })
+    agent.close(); await removeTestDirectory(root)
   }
 })
 
@@ -1466,7 +1467,7 @@ test('with Autopilot off autonomous wake turns NEVER auto-dispatch workspace_wri
     await agent.respond({ confirmation_id: run.id, decision: 'cancel' })
     expect(await agent.list({ kind: 'run_preview', confirmation_id: run.id })).toEqual({ ok: false })
   } finally {
-    agent.close(); await rm(root, { recursive: true, force: true })
+    agent.close(); await removeTestDirectory(root)
   }
 })
 
@@ -1493,7 +1494,7 @@ test('local Superagent wires workspace_glob, shell script + cwd workspace_run, a
           content: '', thinking: '',
           toolCalls: [
             { id: 'g1', type: 'function', function: { name: 'workspace_glob', arguments: { workspace_id: 'local', pattern: '**/*.ts' } } },
-            { id: 'r1', type: 'function', function: { name: 'workspace_run', arguments: { workspace_id: 'local', script: 'echo hello | tr a-z A-Z && pwd', cwd: 'pkg/sub', timeout_seconds: 60 } } },
+            { id: 'r1', type: 'function', function: { name: 'workspace_run', arguments: { workspace_id: 'local', script: process.platform === 'win32' ? 'echo HELLO | findstr HELLO && cd' : 'echo hello | tr a-z A-Z && pwd', cwd: 'pkg/sub', timeout_seconds: 60 } } },
             { id: 'r2', type: 'function', function: { name: 'workspace_run', arguments: { workspace_id: 'local', script: 'sudo echo nope' } } },
             { id: 'r3', type: 'function', function: { name: 'workspace_run', arguments: { workspace_id: 'local', script: 'git push origin main' } } },
           ],
@@ -1523,7 +1524,7 @@ test('local Superagent wires workspace_glob, shell script + cwd workspace_run, a
       ),
     )
     expect(toolOutputs.some(out => out.includes('pkg/sub/alpha.ts') && out.includes('pkg/beta.ts'))).toBe(true)
-    expect(toolOutputs.some(out => out.includes('HELLO') && out.includes('pkg/sub'))).toBe(true)
+    expect(toolOutputs.some(out => out.includes('HELLO') && out.replaceAll('\\\\', '/').replaceAll('\\', '/').includes('pkg/sub'))).toBe(true)
     expect(toolOutputs.filter(out => out.includes('"state":"rejected"')).length).toBeGreaterThanOrEqual(2)
   } finally {
     client?.close(); await server.stop()
@@ -1593,7 +1594,7 @@ test('local Superagent wires workspace_glob, shell script + cwd workspace_run, a
     const pendingTools = (opened.confirmations as Array<{ tool: string; state: string }>).filter(c => c.state === 'pending').map(c => c.tool).sort()
     expect(pendingTools).toEqual(['swarm.launch', 'swarm.post'])
   } finally {
-    agent.close(); await rm(root, { recursive: true, force: true })
+    agent.close(); await removeTestDirectory(root)
   }
 })
 
@@ -1681,7 +1682,7 @@ test('supervisorStepLabel formats concise secret-free labels and LocalSuperagent
       { kind: 'tool', tool: 'github_read', state: 'error', text: 'GitHub erfanzar/EasyDeL (issues)' },
     ])
   } finally {
-    agent.close(); await rm(root, { recursive: true, force: true })
+    agent.close(); await removeTestDirectory(root)
   }
 })
 
@@ -1815,7 +1816,7 @@ test('local Superagent supports child Dots, isolated Dot memory, [SILENT_NOOP] w
     const mem2 = await agent2.list({ kind: 'memory' })
     expect((mem2.entries as Array<{ text: string }>).some(e => e.text.includes('Bun instead of Node'))).toBe(true)
   } finally {
-    agent2.close(); await rm(root, { recursive: true, force: true })
+    agent2.close(); await removeTestDirectory(root)
   }
 })
 
@@ -1908,7 +1909,7 @@ test('local Superagent allows live owner local task_start(antigravity), blocks t
     const pendingCards = (reopened.confirmations as Array<{ tool: string; state: string; summary: string }>).filter(c => c.state === 'pending')
     expect(pendingCards.some(c => c.tool === 'task.start' && c.summary.includes('Background wake AGY prompt'))).toBe(true)
   } finally {
-    agent.close(); await rm(root, { recursive: true, force: true })
+    agent.close(); await removeTestDirectory(root)
   }
 })
 
@@ -2019,7 +2020,7 @@ test.each(['continue', 'revise', 'manual wins', 'auto', 'observe', 'changed', 's
     expect((await client.call('superagent.send', review)).ok).toBeFalse()
   } finally {
     if (taskId) interactions.cancelSession(taskId)
-    client.close(); await server.stop(); await rm(root, { recursive: true, force: true })
+    client.close(); await server.stop(); await removeTestDirectory(root)
   }
 })
 
@@ -2137,6 +2138,6 @@ test.each(['manual', 'auto', 'observe', 'first', 'unsure', 'wrong', 'unexpected 
     expect(interactions.pendingQuestionIds()).toEqual([])
   } finally {
     if (taskId) interactions.cancelSession(taskId)
-    client.close(); await server.stop(); await rm(root, { recursive: true, force: true })
+    client.close(); await server.stop(); await removeTestDirectory(root)
   }
 })

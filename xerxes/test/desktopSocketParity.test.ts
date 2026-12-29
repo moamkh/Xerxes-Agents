@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { daemonPaths as runtimePaths } from '../src/daemon/paths.js'
 import { daemonAddress } from '../src/desktop/main/spawn.js'
 import { daemonPaths as gatewayPaths } from '../src/ui/gatewayClient.js'
@@ -20,8 +20,8 @@ afterEach(() => {
 })
 
 test('posix default lands beside the pid file under ~/.xerxes/daemon', () => {
-  const a = daemonAddress(PROJECT)
-  expect(a.socketPath).toBe(join(homedir(), '.xerxes', 'daemon', `${DIGEST}.sock`))
+  const a = daemonAddress(PROJECT, undefined, 'linux')
+  expect(a.socketPath).toBe(join(homedir(), '.xerxes', 'daemon') + '/' + DIGEST + '.sock')
   expect(a.pidPath).toBe(join(homedir(), '.xerxes', 'daemon', `${DIGEST}.pid`))
 })
 
@@ -38,7 +38,8 @@ test('XERXES_HOME and XERXES_DAEMON_SOCKET behave identically on both sides', ()
   process.env.XERXES_HOME = '/tmp/alt-home'; process.env.XERXES_DAEMON_SOCKET = '  /tmp/override.sock  '
   for (const platform of PLATFORMS) expect({ platform, ...daemonAddress(PROJECT, undefined, platform) }).toEqual({ platform, ...gatewayPaths(PROJECT, platform) })
   expect(daemonAddress(PROJECT).socketPath).toBe('/tmp/override.sock')
-  expect(daemonAddress(PROJECT).pidPath).toBe(join('/tmp/alt-home', 'daemon', `global-${createHash('sha256').update('/tmp/alt-home').digest('hex').slice(0, 16)}.pid`))
+  const home = resolve('/tmp/alt-home')
+  expect(daemonAddress(PROJECT).pidPath).toBe(join(home, 'daemon', `global-${createHash('sha256').update(home, 'utf8').digest('hex').slice(0, 16)}.pid`))
 })
 
 test('two projects use the same daemon; different user homes do not', () => {

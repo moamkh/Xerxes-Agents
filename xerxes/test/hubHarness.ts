@@ -1,8 +1,9 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { removeTestDirectory } from './support/tempWorkspace.js'
 import { generateKeyPairSync } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -44,7 +45,7 @@ export function testSigner(): HubSigner {
 
 export async function tempDir(prefix = 'xh-srv-'): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), prefix))
-  registerCleanup(() => rm(dir, { recursive: true, force: true }))
+  registerCleanup(() => removeTestDirectory(dir))
   return dir
 }
 

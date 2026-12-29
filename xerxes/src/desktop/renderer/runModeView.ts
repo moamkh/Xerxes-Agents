@@ -2,15 +2,10 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { isPlainObject, nonNegNum } from '../../client/wireSchema.js'
+import { isMacPlatform } from './platform.js'
 import type { LocalSetupJobView, LocalStatusView, RunModeName, RunModeView } from './types.js'
 
-export function isMacPlatform(): boolean {
-  if (typeof navigator !== 'undefined') {
-    const info = `${navigator.platform ?? ''} ${navigator.userAgent ?? ''}`.trim()
-    if (info) return /Mac|iPhone|iPad|iPod/i.test(info)
-  }
-  return typeof process !== 'undefined' && process.platform === 'darwin'
-}
+export { isMacPlatform } from './platform.js'
 
 export const localMachineLabel = (capitalized = false): string => (isMacPlatform() ? (capitalized ? 'This Mac' : 'this Mac') : (capitalized ? 'This computer' : 'this computer'))
 export const localMachineNoun = (capitalized = false): string => (isMacPlatform() ? 'Mac' : capitalized ? 'Computer' : 'computer')

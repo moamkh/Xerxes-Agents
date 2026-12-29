@@ -4,7 +4,7 @@
 import { expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import { SupervisorOperatorMemory } from '../src/hub/supervisor/abilities/operatorMemory.js'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
@@ -17,6 +17,7 @@ import { DaemonRpc, type DaemonRpcOptions } from '../src/desktop/main/daemon.js'
 import { daemonAddress } from '../src/desktop/main/spawn.js'
 import { PersonalizationStore } from '../src/memory/personalization.js'
 import { InMemoryDaemonClient } from './support/daemonHarness.js'
+import { removeTestDirectory } from './support/tempWorkspace.js'
 
 function fixture(legacy = false) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'personal-test-')))
@@ -48,7 +49,7 @@ function fixture(legacy = false) {
   const close = async () => {
     connections.clear(); client.close(); auth.close()
     expect(existsSync(join(home, 'daemon', 'desktop-personal.key'))).toBe(false)
-    await server.stop(); rmSync(home, { recursive: true, force: true })
+    await server.stop(); await removeTestDirectory(home)
   }
   return { home, host, runtime, project, close, auth, client, connections, turns, suppressed, server }
 }
@@ -315,6 +316,9 @@ test('autonomous computer control can only be flipped with its own single-use De
     // A screen-control proof cannot flip autonomy, and one request cannot change both switches.
     expect(await f.client.call('superagent.computer_use', { autonomous: true, proof: sign('\0superagent.computer_use') })).toMatchObject(refused)
     expect(await f.client.call('superagent.computer_use', { autonomous: true, enabled: true, proof: sign('\0superagent.computer_use.autonomous') })).toMatchObject(refused)
+    const privateWindows = { ok: false, error: 'Select a window from the local Windows Desktop app.' }
+    expect(await f.client.call('superagent.computer_use', { window: 'list' })).toMatchObject(privateWindows)
+    expect(await f.client.call('superagent.computer_use', { window: 'forged', proof: sign('\0superagent.computer_use.window\0list') })).toMatchObject(privateWindows)
     const proof = sign('\0superagent.computer_use.autonomous')
     expect(await f.client.call('superagent.computer_use', { autonomous: true, proof })).toMatchObject(reached)
     expect(await f.client.call('superagent.computer_use', { autonomous: true, proof })).toMatchObject(refused)

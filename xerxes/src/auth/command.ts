@@ -3,7 +3,7 @@
 
 import { CliWriter } from '../runtime/cliStyle.js'
 import { AnthropicOAuthSession, isAnthropicOAuthToken } from './anthropicOAuth.js'
-import { CodexSession, codexClaims, codexCliHome, importCodexCliTokens } from './codexAuth.js'
+import { CODEX_REFRESH_SKEW_SECONDS, CodexSession, codexClaims, codexCliHome, importCodexCliTokens } from './codexAuth.js'
 import { codexRedirectUri, loginWithChatGpt } from './codexLogin.js'
 import { COPILOT_PROVIDER, CopilotSession } from './copilotAuth.js'
 import { KimiCodingOAuthSession } from './kimiCodingOAuth.js'
@@ -15,7 +15,9 @@ import { XaiOAuthSession } from './xaiOAuth.js'
 export const AUTH_HELP = `Usage: xerxes auth <command> [provider] [arguments]
 
 Commands:
-  login codex        sign in to ChatGPT and authorize Codex for this machine
+  login codex        sign in to ChatGPT (Windows reuses an active local login)
+    --browser        open a new browser session, including to change accounts
+    --from-cli       use the active Codex CLI login without opening a browser
   login copilot      sign in to GitHub and authorize Copilot for this machine
   login anthropic [--code <paste>]   sign in with a Claude Pro/Max plan
   login kimi         sign in with the Kimi Code subscription (device code)
@@ -55,6 +57,7 @@ const ALIAS_MAP: Readonly<Record<string, AuthProviderKind>> = {
 }
 
 export interface AuthCommandOptions {
+  readonly platform?: NodeJS.Platform; readonly importCodex?: typeof importCodexCliTokens
   readonly session?: CodexSession; readonly copilotSession?: CopilotSession
   readonly anthropicOAuthSession?: AnthropicOAuthSession; readonly kimiOAuthSession?: KimiCodingOAuthSession
   readonly openrouterOAuthSession?: OpenRouterOAuthSession; readonly xaiOAuthSession?: XaiOAuthSession
@@ -128,9 +131,34 @@ export async function runAuthCommand(argumentsAfterCommand: readonly string[], o
       return 0
     }
     if (provider === 'codex') {
-      w.heading('Sign in to ChatGPT'); w.hint(`A browser window will open. Callback: ${codexRedirectUri()}`); w.line()
-      const { token } = await loginWithChatGpt()
-      await sessions.codex().store(token)
+      const useCli = args.flagsPresent.has('from-cli'), browser = args.flagsPresent.has('browser')
+      if (args.positional.length !== 1 || args.flags.size || [...args.flagsPresent].some(k => k !== 'browser' && k !== 'from-cli') || (browser && useCli)) {
+        throw new AuthCommandError('Usage: xerxes auth login codex [--browser | --from-cli]')
+      }
+      const session = sessions.codex()
+      w.heading('Sign in to ChatGPT')
+      if (!browser && (useCli || (options.platform ?? process.platform) === 'win32')) {
+        const stored = await session.stored()
+        const current = (t: typeof stored) => t?.expiresAt !== undefined && !t.isExpired(CODEX_REFRESH_SKEW_SECONDS) && !!codexClaims(t.accessToken).accountId
+        if (!useCli && stored && current(stored)) {
+          w.status('ok', '', 'Already signed in to Codex.'); w.field('expires', expiryText(stored.expiresAt))
+          w.hint('Use xerxes auth login codex --browser to change accounts.')
+          return 0
+        }
+        const cli = await (options.importCodex ?? importCodexCliTokens)()
+        // The CLI owns its rotating refresh token. Never copy it just to confirm an existing sign-in.
+        if (cli && current(cli) && (useCli || !stored || codexClaims(stored.accessToken).accountId === codexClaims(cli.accessToken).accountId)) {
+          if (useCli) await session.store(cli)
+          w.status('ok', '', useCli ? 'Imported the active Codex CLI session.' : 'Using the active Codex CLI session on this computer.')
+          w.field('expires', expiryText(cli.expiresAt))
+          w.hint('Use xerxes auth login codex --browser for a new ChatGPT sign-in.')
+          return 0
+        }
+        if (useCli) throw new AuthCommandError('No current ChatGPT session in the Codex CLI. Run xerxes auth login codex --browser.')
+      }
+      w.hint(`Complete sign-in in your browser. Callback: ${codexRedirectUri()}`)
+      const { token } = await loginWithChatGpt({ onAuthorizationUrl: url => w.field('open', url) })
+      await session.store(token)
       w.status('ok', '', `Signed in and stored the ${provider} session.`); reportClaims(w, codexClaims(token.accessToken)); return 0
     }
     if (provider === 'copilot') return deviceLogin('Sign in to GitHub Copilot', COPILOT_PROVIDER, 'GitHub', cb => sessions.copilot().login(cb), c => { if (c.enterpriseUrl) w.field('api', c.enterpriseUrl) })

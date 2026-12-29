@@ -22,7 +22,7 @@ import { delimiter, dirname, join, resolve, sep } from 'node:path'
 
 import { parseHermesStream } from './hermesStream.js'
 
-import { ZERO_USAGE, addUsage, isRecord, nonNegativeNumber, optionalString, type CommandResult, type CommandSpec, type HarnessTrace, type ToolCallTrace, type TokenUsage } from './types.js'
+import { ZERO_USAGE, addUsage, benchHomeEnv, isRecord, nonNegativeNumber, optionalString, type CommandResult, type CommandSpec, type HarnessTrace, type ToolCallTrace, type TokenUsage } from './types.js'
 
 export type ProviderApi = 'openai' | 'anthropic'
 
@@ -62,8 +62,7 @@ export function baseChildEnv(homeDir: string, extra: Readonly<Record<string, str
   const path = [bunDir, process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin'].join(delimiter)
   return {
     PATH: path,
-    HOME: homeDir,
-    TMPDIR: process.env.TMPDIR ?? '/tmp',
+    ...benchHomeEnv(homeDir),
     LANG: process.env.LANG ?? 'C.UTF-8',
     TERM: 'dumb',
     NO_COLOR: '1',

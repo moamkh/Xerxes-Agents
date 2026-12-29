@@ -22,8 +22,25 @@ export type SecretProcessSpawner = (binary: string, args: readonly string[]) => 
 /** Receiver source is static: secrets exist only in the stdin JSON payload. */
 export function remoteProfileReceiverSource(): string {
   return String.raw`
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+// This receiver runs standalone on the destination. Restrict the newly created
+// file before writing any secrets, keeping the exclusive handle open throughout.
+async function writePrivate(path, text) {
+  if (process.platform !== 'win32') return writeFile(path, text, { mode: 0o600, flag: 'wx' })
+  const run = (binary, args) => {
+    const proc = Bun.spawnSync([join(process.env.SystemRoot, 'System32', binary), ...args], { windowsHide: true })
+    if (proc.exitCode !== 0) throw new Error('could not restrict profile permissions')
+    return proc.stdout.toString()
+  }
+  const sid = run('whoami.exe', ['/user', '/fo', 'csv', '/nh']).match(/S-1-\d+(?:-\d+)+/i)?.[0]
+  if (!sid) throw new Error('could not identify the profile owner')
+  const handle = await open(path, 'wx', 0o600)
+  try {
+    run('icacls.exe', [path, '/inheritance:r', '/grant:r', '*' + sid + ':F', '*S-1-5-18:F'])
+    await handle.writeFile(text)
+  } finally { await handle.close() }
+}
 const input = await new Response(Bun.stdin.stream()).text()
 if (input.length > 262144) throw new Error('profile payload too large')
 const value = JSON.parse(input)
@@ -47,7 +64,11 @@ if (oauth) {
   const credDir = value.kind === 'codex' ? join(directory, '.codex') : join(directory, 'auth')
   const credFile = value.kind === 'codex' ? join(credDir, 'auth.json') : join(credDir, 'anthropic-oauth.json')
   await mkdir(credDir, { recursive: true, mode: 0o700 })
-  await writeFile(credFile, JSON.stringify(value.kind === 'codex' ? { tokens: value.credential } : value.credential, null, 2) + '\n', { mode: 0o600 })
+  const staged = credFile + '.' + crypto.randomUUID() + '.tmp'
+  try {
+    await writePrivate(staged, JSON.stringify(value.kind === 'codex' ? { tokens: value.credential } : value.credential, null, 2) + '\n')
+    await rename(staged, credFile)
+  } catch (error) { await rm(staged, { force: true }).catch(() => undefined); throw error }
 }
 const home = join(process.env.HOME, '.xerxes')
 await mkdir(home, { recursive: true, mode: 0o700 })
@@ -62,7 +83,7 @@ try {
 const existing = document.profiles[profile.name] && typeof document.profiles[profile.name] === 'object' ? document.profiles[profile.name] : {}
 document.profiles[profile.name] = { ...existing, ...profile, name: profile.name, base_url: profile.base_url, api_key: profile.api_key, model: profile.model, ...(profile.provider === undefined ? {} : { provider: profile.provider }), ...(profile.sampling === undefined ? {} : { sampling: profile.sampling }) }
 try {
-  await writeFile(temp, JSON.stringify(document, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
+  await writePrivate(temp, JSON.stringify(document, null, 2) + '\n')
   await rename(temp, file)
   if (oauth) {
     const root = join(home, 'provider-accounts'), regFile = join(root, 'accounts.json'), regTemp = join(root, '.accounts-sync-' + process.pid + '.tmp')
@@ -75,7 +96,7 @@ try {
     const existingAcct = accounts.find(a => a.id === value.accountId)
     const account = { id: value.accountId, kind: value.kind, label: value.label, profileName: profile.name, createdAt: existingAcct?.createdAt ?? new Date().toISOString() }
     try {
-      await writeFile(regTemp, JSON.stringify({ accounts: [...accounts.filter(r => r.id !== value.accountId), account] }, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
+      await writePrivate(regTemp, JSON.stringify({ accounts: [...accounts.filter(r => r.id !== value.accountId), account] }, null, 2) + '\n')
       await rename(regTemp, regFile)
     } catch (error) { await rm(regTemp, { force: true }).catch(() => undefined); throw error }
   }
@@ -87,7 +108,7 @@ try {
 /** Shared SSH stdin-only secret transfer helper used by profile sync and agy sync. */
 export function runSshSecretScript(
   target: RemoteTarget, script: string, payload: unknown, signal: AbortSignal, label: string, timeoutMs = 30_000,
-  spawnImpl: SecretProcessSpawner = (binary, args) => spawn(binary, [...args], { stdio: ['pipe', 'pipe', 'pipe'] }),
+  spawnImpl: SecretProcessSpawner = (binary, args) => spawn(binary, [...args], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }),
 ): Promise<string> {
   if (signal.aborted) return Promise.reject(new Error(`${label} cancelled`))
   const args = [...sshOptions, '-T', '--', sshDestination(target.target), 'PATH="$HOME/.bun/bin:$HOME/.local/bin:$PATH"; export PATH; exec bun -e ' + quote(script)]

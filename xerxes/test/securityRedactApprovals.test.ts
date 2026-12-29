@@ -1,7 +1,8 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
-import { readFileSync, statSync } from 'node:fs'
+import { expectPrivate as expectPrivateFile } from './support/privatePaths.js'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { expect, test } from 'bun:test'
@@ -127,7 +128,7 @@ test('always approvals persist atomically in the Python-readable snake-case form
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual([{
       tool_name: 'WriteFile', scope: 'always', granted: true, session_id: '', args_hash: '', created_at: '2026-07-13T00:00:00.000Z',
     }])
-    expect(statSync(path).mode & 0o777).toBe(0o600)
+    expectPrivateFile(path)
     expect(new ApprovalStore({ persistencePath: path }).check('WriteFile', 'fresh')).toBeTrue()
   }, 'xerxes-approvals-'))
 
@@ -140,7 +141,7 @@ test('always approvals merge with the on-disk file so concurrent daemons cannot 
     second.add({ toolName: 'Bash', scope: ApprovalScope.ALWAYS, granted: false })
     const readNames = () => (JSON.parse(readFileSync(path, 'utf8')) as Array<{ tool_name: string }>).map(r => r.tool_name).sort()
     expect(readNames()).toEqual(['Bash', 'WriteFile'])
-    expect(statSync(path).mode & 0o777).toBe(0o600)
+    expectPrivateFile(path)
     second.add({ toolName: 'Bash', scope: ApprovalScope.ALWAYS, granted: false })
     expect(readNames()).toEqual(['Bash', 'WriteFile'])
     const fresh = new ApprovalStore({ persistencePath: path })

@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { expect, test } from 'bun:test'
-import { realpath, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, realpath, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -58,8 +58,11 @@ test('LSP diagnostics are version-matched and malformed results are never fresh'
 }))
 test('LSP scopes document reads and rejects unsupported actions and capabilities', () => withHost(async (f, host) => {
   await withTempDir(async outside => {
-    await writeFile(join(outside, 'private.ts'), 'private'); await symlink(join(outside, 'private.ts'), join(f.root, 'escape.ts'))
-    await expect(host.execute(req('diagnostics', 'escape.ts'))).rejects.toThrow('outside workspace'); await expect(host.execute(req('diagnostics', '../private.ts'))).rejects.toThrow('escapes workspace')
+    await writeFile(join(outside, 'private.ts'), 'private')
+    const escape = process.platform === 'win32' ? 'escape/private.ts' : 'escape.ts'
+    if (process.platform === 'win32') await symlink(outside, join(f.root, 'escape'), 'junction')
+    else await symlink(join(outside, 'private.ts'), join(f.root, 'escape.ts'))
+    await expect(host.execute(req('diagnostics', escape))).rejects.toThrow('outside workspace'); await expect(host.execute(req('diagnostics', '../private.ts'))).rejects.toThrow('escapes workspace')
     expect(f.notifications.filter(r => r.method === 'textDocument/didOpen')).toHaveLength(0)
     await expect(host.execute(req('constructor'))).rejects.toThrow('Unsupported'); await expect(host.execute(req('hover'))).rejects.toThrow('does not support')
   }, 'xerxes-lsp-outside-')
@@ -127,7 +130,13 @@ test.each(['cancel', 'close'] as const)('diagnostics wait releases promptly on %
   if (kind === 'cancel') controller.abort(); else await host.close()
   expect(await work).toBeInstanceOf(Error); expect(Date.now() - start).toBeLessThan(1000)
 }))
-test.skipIf(process.platform === 'win32')('named pipes are rejected without waiting for a writer', () => withHost(async (f, host) => {
+if (process.platform !== 'win32') test('named pipes are rejected without waiting for a writer', () => withHost(async (f, host) => {
   expect(Bun.spawnSync(['mkfifo', join(f.root, 'pipe.ts')]).exitCode).toBe(0); const start = Date.now()
   await expect(host.execute(req('diagnostics', 'pipe.ts'))).rejects.toThrow('regular file'); expect(Date.now() - start).toBeLessThan(1000)
+}))
+
+if (process.platform === 'win32') test('Windows directories are rejected as documents before reading', () => withHost(async (f, host) => {
+  await mkdir(join(f.root, 'directory.ts')); const start = Date.now()
+  await expect(host.execute(req('diagnostics', 'directory.ts'))).rejects.toThrow('special file')
+  expect(Date.now() - start).toBeLessThan(1000)
 }))

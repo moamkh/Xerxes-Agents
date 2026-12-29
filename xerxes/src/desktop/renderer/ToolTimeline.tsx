@@ -26,16 +26,16 @@ export interface ToolTimelineStats {
   readonly hasDiffTools: boolean
 }
 
-type TimelineBucket = 'edit' | 'command' | 'read' | 'swarm' | 'spawn' | 'search' | 'web' | 'mcp' | 'skill' | 'agent' | 'other'
+type TimelineBucket = 'edit' | 'command' | 'read' | 'swarm' | 'spawn' | 'search' | 'web' | 'desktop' | 'mcp' | 'skill' | 'agent' | 'other'
 const BUCKET_PRIORITY: Record<TimelineBucket, number> = {
-  edit: 0, command: 1, read: 2, swarm: 3, spawn: 4, search: 5, web: 6, mcp: 7, skill: 8, agent: 9, other: 10,
+  edit: 0, command: 1, read: 2, swarm: 3, spawn: 4, search: 5, web: 6, desktop: 7, mcp: 8, skill: 9, agent: 10, other: 11,
 }
 const EDIT_VERB_RE = /^(edit|edit file|file edit|write|write file|append|append file|patch|apply patch|rewrite)$/
 const READ_VERB_RE = /^(read|read file|outline)$/
 const SPAWN_VERB_RE = /^(spawn[\s_-]?agents|agent|task[\s_-]?create|handoff)$/
 const SPAWN_NAME_RE = /^(spawn_?agents|agent|task_?create|handoff)$/
 const CAT_BUCKET: Partial<Record<string, TimelineBucket>> = {
-  shell: 'command', search: 'search', web: 'web', mcp: 'mcp', skill: 'skill', agent: 'agent',
+  shell: 'command', search: 'search', web: 'web', desktop: 'desktop', mcp: 'mcp', skill: 'skill', agent: 'agent',
 }
 
 function toolLabelOf(verb: string | undefined): string {
@@ -92,6 +92,7 @@ function formatBucketPhrase(bucket: TimelineBucket, n: number): string {
     case 'swarm': return `Immortals · ${n} action${s}`
     case 'spawn': return n === 1 ? 'Started an agent' : `Started ${n} agents`
     case 'search': return `Ran ${n} search${n === 1 ? '' : 'es'}`
+    case 'desktop': return `${n} screen action${s}`
     case 'web': return `${n} web lookup${s}`
     case 'mcp': return `${n} MCP call${s}`
     case 'skill': return `Used ${n} skill${s}`

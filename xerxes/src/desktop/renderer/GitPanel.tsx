@@ -16,6 +16,7 @@ import { pageIsInactive } from './pageVisibility.js'
 import { readStorage, useAliveRef, writeStorage } from './panelPrimitives.js'
 import { reflowContextText } from './ContextInspector.js'
 import { store, type Snapshot } from './store.js'
+import { isMacPlatform, shortcutKeys } from './platform.js'
 
 export type ScmGroupKey = 'conflicts' | 'staged' | 'unstaged' | 'untracked'
 export interface ScmSelection { readonly path: string; readonly group: ScmGroupKey | 'commit'; readonly commit?: { readonly hash: string; readonly short: string; readonly origPath?: string } }
@@ -216,7 +217,7 @@ export function GitPanel({ snap, initialPath = '', onPreviewChange, onSnapshots,
             </>}
             <div className="scm__commit-row">
               {total > 0 && <button type="button" className="btn" title="Review all changes with the agent" aria-label="Review all changes with the agent" onClick={review}><Icon name="agent" size={15} /> Review</button>}
-              <button type="submit" aria-keyshortcuts={primary.kind === 'commit' ? 'Meta+Enter Control+Enter' : undefined} className="btn btn--solid" disabled={primary.kind === 'commit' ? !canCommit : Boolean(scm.busy)} title={primary.kind === 'commit' && repo.counts.conflicts ? 'Resolve merge conflicts first' : primary.kind === 'commit' ? `${primary.title} · ⌘/Ctrl + Enter` : primary.title}><Icon name={primary.kind === 'commit' ? 'check' : primary.kind === 'pull' ? 'arrowDown' : primary.kind === 'publish' ? 'cloud' : primary.kind === 'sync' ? 'retry' : 'arrowUp'} size={13} /> {primary.label}</button>
+              <button type="submit" aria-keyshortcuts={primary.kind === 'commit' ? 'Meta+Enter Control+Enter' : undefined} className="btn btn--solid" disabled={primary.kind === 'commit' ? !canCommit : Boolean(scm.busy)} title={primary.kind === 'commit' && repo.counts.conflicts ? 'Resolve merge conflicts first' : primary.kind === 'commit' ? `${primary.title} · ${isMacPlatform() ? '⌘/Ctrl + Enter' : shortcutKeys('⌘⏎')}` : primary.title}><Icon name={primary.kind === 'commit' ? 'check' : primary.kind === 'pull' ? 'arrowDown' : primary.kind === 'publish' ? 'cloud' : primary.kind === 'sync' ? 'retry' : 'arrowUp'} size={13} /> {primary.label}</button>
             </div>
             {hasBothStagedAndUnstaged && <div className="scm__commit-hint" role="note"><span>{repo.counts.staged} staged · {unstagedTotal} unstaged kept</span><button type="button" className="scm-link" disabled={!canCommit} title={`Stage and commit all ${total} changed files`} onClick={() => void commit(true)}>Commit all ({total})</button></div>}
           </form>}

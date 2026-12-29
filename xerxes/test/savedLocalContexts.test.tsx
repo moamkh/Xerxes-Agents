@@ -90,7 +90,7 @@ describe('SavedLocalContexts and This Mac sidebar navigation from SSH views', ()
       onTogglePin: noop, onSnooze: noop, onToggleShelf: noop, canGoBack: false, canGoForward: false,
       onGoBack: noop, onGoForward: noop, onOpen: noop, sidebarToggle: null, runtimeStatus: null,
     }))
-    expectMarkupContainsAll(html, [`data-project-folder="${P('Xerxes-Agents')}"`, 'AGY ACP compatibility', '<span class="t3-folder__count">1</span>', `Open This Mac · evvan (${P('evvan')})`])
+    expectMarkupContainsAll(html, [`data-project-folder="${P('Xerxes-Agents')}"`, 'AGY ACP compatibility', '<span class="t3-folder__count">1</span>', `Open ${process.platform === 'darwin' ? 'This Mac' : 'This computer'} · evvan (${P('evvan')})`])
     expectMarkupContainsAll(readFileSync(join(import.meta.dir, '..', 'src', 'desktop', 'renderer', 'T3Sidebar.tsx'), 'utf8'), [
       "if (section.kind === 'context' && folderRows.length === 0)",
       'void store.activateContext(section.context.id)',

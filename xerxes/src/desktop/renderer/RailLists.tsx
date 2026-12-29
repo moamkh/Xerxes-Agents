@@ -4,6 +4,7 @@
 import { useState, type ReactElement } from 'react'
 import { agentKindLabel, agentState } from './AgentRoster.js'
 import { T3Icon, type T3IconName } from './T3Icons.js'
+import { finalPathSegment } from './platform.js'
 import type { DiffFile, SessionRow } from './types.js'
 
 const VISIBLE = 6, NEEDS_EYES = new Set(['working', 'waiting', 'failed'])
@@ -97,7 +98,7 @@ export function RailFiles({ files, onOpen }: { files: readonly DiffFile[]; onOpe
   return <section className="railcard" aria-label="Files this task changed">
     <header className="railcard__head"><span className="railcard__title">Touched</span><span className="railcard__meta">{files.length} file{files.length === 1 ? '' : 's'} · +{adds} −{dels}</span></header>
     {shown.map(file => {
-      const segs = file.path.split('/'), name = segs.at(-1) ?? file.path, parent = segs.length > 1 ? segs.at(-2) : undefined
+      const segs = file.path.replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean), name = finalPathSegment(file.path), parent = segs.length > 1 ? segs.at(-2) : undefined
       return <button className="railrow" data-kind="file" key={file.path} onClick={() => onOpen(file.path)} title={`${file.path} — show this file's edits`} aria-label={`${file.path}, ${file.adds} added, ${file.dels} removed — show this file's edits`}>
         <span className="railrow__ico" aria-hidden="true"><T3Icon name="fileText" size={13} /></span>
         <span className="railrow__name railrow__name--path">{parent && <span className="railrow__dir">{parent}/</span>}{name}</span>

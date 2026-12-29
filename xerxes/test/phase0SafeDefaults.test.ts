@@ -176,7 +176,10 @@ class WriteThenTextClient implements LlmClient {
 
 test('the user\'s configured before_tool_call shell hook fires in a one-shot turn', async () => {
   const home = await tempDir('xerxes-hooks-home-'); const workspace = await tempDir('xerxes-hooks-ws-'); const log = join(home, 'hook.json')
-  await writeFile(join(home, 'config.yaml'), `hooks:\n  before_tool_call:\n    - command: "cat > '${log}'"\n`)
+  const command = process.platform === 'win32'
+    ? `powershell.exe -NoLogo -NoProfile -Command "[IO.File]::WriteAllText('${log.replaceAll("'", "''")}', [Console]::In.ReadToEnd())"`
+    : `cat > '${log}'`
+  await writeFile(join(home, 'config.json'), JSON.stringify({ hooks: { before_tool_call: [{ command }] } }))
   const hookRunner = userHookRunnerForCwd({ home, environment: {} })(workspace); const registry = new ToolRegistry()
   registry.register(WRITE_FILE, inputs => `wrote ${inputs.path}`)
   const events = await collect(runTurn({ model: 'gpt-4o', state: createAgentState(), userMessage: 'write', permissionMode: 'accept-all', tools: [WRITE_FILE] }, { llm: new WriteThenTextClient(), hookRunner, toolExecutor: registry }))

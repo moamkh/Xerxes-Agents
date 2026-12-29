@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+import { removeTestDirectory } from './support/tempWorkspace.js'
 import { expect, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -116,7 +117,7 @@ async function harness(sessionKey: string, script: ParentScript): Promise<Harnes
   return {
     background, childRelease, childStarted,
     cleanup: async () => {
-      childRelease.resolve(); background.disposeAll(); await host.manager.shutdown(); await rm(sessionDirectory, { force: true, recursive: true })
+      childRelease.resolve(); background.disposeAll(); await host.manager.shutdown(); await removeTestDirectory(sessionDirectory)
     },
     host,
     onParentRequest: predicate => new Promise(resolve => {
@@ -213,7 +214,7 @@ test('a steer sent while check_command waits reaches the next model round and th
       return { toolCalls: [toolCall('check-1', 'check_command', { proc_id: procId, wait_ms: 60_000 })] }
     }
     if (last === 'check_command') return { content: 'Adjusted to the new instruction.' }
-    return { toolCalls: [toolCall('exec-1', 'exec_command', { cmd: 'sleep', args: ['30'], run_in_background: true })] }
+    return { toolCalls: [toolCall('exec-1', 'exec_command', { cmd: process.execPath, args: ['-e', 'await Bun.sleep(30_000)'], run_in_background: true })] }
   })
   const events: DaemonEvent[] = []
   try {

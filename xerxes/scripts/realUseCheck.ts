@@ -262,7 +262,7 @@ export function createRealUseChecks(): readonly RealUseCheck[] {
         { async copy(r) { copied.push(`${r.source}->${r.destination}`) }, resolveRemotePath: p => p, async stat(r) { return r.path.endsWith('small.txt') ? { size: 4 } : r.path.endsWith('large.bin') ? { size: 20_000 } : undefined } },
         { localRoot: '/host/workspace', remoteRoot: '/sandbox/workspace', maxBytes: 10_000 },
       )
-      require(res[0]?.status === 'copied' && res[1]?.status === 'skipped' && res[1].reason === 'max_bytes_exceeded' && copied.length === 1 && copied[0]?.includes('/host/workspace/small.txt'), 'file sync check failed')
+      require(res[0]?.status === 'copied' && res[1]?.status === 'skipped' && res[1].reason === 'max_bytes_exceeded' && copied.length === 1 && copied[0]?.includes(join('/host/workspace', 'small.txt')), 'file sync check failed')
       return 'file sync copied one 4-byte input and skipped one oversized input through injected ports'
     }),
     check('14', 'Raw-text tool-call parsers cover every native provider family', () => {
@@ -345,7 +345,7 @@ export function createRealUseChecks(): readonly RealUseCheck[] {
       const policy = new ToolPolicy({ allow: ['read_file'] })
       require(policy.evaluate('read_file') === 'allow' && policy.evaluate('write_file') === 'deny' && !checkUrl('http://127.0.0.1/private').allowed, 'policy/URL check failed')
       const resolved = await resolveWithin(dir, '/escape.txt')
-      require(resolved !== '/escape.txt' && resolved.endsWith('/escape.txt'), 'path containment failed')
+      require(resolved !== '/escape.txt' && resolved === join(dir, 'escape.txt'), 'path containment failed')
       const approvalPath = join(dir, 'approvals.json')
       new ApprovalStore({ persistencePath: approvalPath }).add({ toolName: 'rm', scope: ApprovalScope.ALWAYS, granted: true })
       require(new ApprovalStore({ persistencePath: approvalPath }).check('rm', 'any-session') === true, 'persistent approval failed')

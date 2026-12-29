@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { expect, test } from 'bun:test'
+import { join, resolve } from 'node:path'
 import { WorkspaceProviderRegistry, createLocalWorkspaceProvider } from '../src/runtime/workspaceProvider.js'
 
 const noopSpawn = async () => ({ exitCode: 0, stdout: '', stderr: '' })
@@ -37,7 +38,8 @@ test('workspace paths cannot escape the workspace', async () => {
     mkdir: async p => { made.push(p) }, readFile: async p => { reads.push(p); return 'content' },
     writeFile: async p => { writes.push(p) }, spawn: noopSpawn,
   })
-  const conn = await provider.prepare({ id: 'ws', kind: 'local', workingDir: '/tmp/ws-root' })
+  const workingDir = resolve('/tmp/ws-root')
+  const conn = await provider.prepare({ id: 'ws', kind: 'local', workingDir })
   await expect(provider.readFile(conn, '../../../../etc/passwd')).rejects.toThrow('escapes workspace')
   await expect(provider.writeFile(conn, '../../.ssh/authorized_keys', 'k')).rejects.toThrow('escapes workspace')
   await expect(provider.readFile(conn, 'a/../../outside.txt')).rejects.toThrow('escapes workspace')
@@ -45,7 +47,7 @@ test('workspace paths cannot escape the workspace', async () => {
   expect(writes).toEqual([])
   await provider.readFile(conn, 'notes.md')
   await provider.writeFile(conn, 'deep/nested/out.txt', 'x')
-  expect(reads).toEqual(['/tmp/ws-root/notes.md'])
-  expect(writes).toEqual(['/tmp/ws-root/deep/nested/out.txt'])
-  expect(made).toContain('/tmp/ws-root/deep/nested')
+  expect(reads).toEqual([join(workingDir, 'notes.md')])
+  expect(writes).toEqual([join(workingDir, 'deep/nested/out.txt')])
+  expect(made).toContain(join(workingDir, 'deep/nested'))
 })
