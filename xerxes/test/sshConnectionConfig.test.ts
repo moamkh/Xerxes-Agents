@@ -3,17 +3,24 @@
 // Modified for the Windows edition.
 import { expectPrivate } from './support/privatePaths.js'
 import { expect, test } from 'bun:test'
-import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { atomicWriteText } from '../src/core/atomicFs.js'
+import { protectNewWindowsPath } from '../src/security/windowsPrivate.js'
 import { writeSshConnectionConfig } from '../src/security/sshConnectionConfig.js'
 
 test('real SSH preserves aliases and identity references while clearing all configured environment forwarding', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'xr-ssh-env-'))
   try {
     const user = join(directory, 'user config'), system = join(directory, 'system config')
-    await Bun.write(user, 'Host audit\n HostName example.invalid\n User audit-user\n IdentityFile /local/key-reference\n SendEnv PRIVATE_* LANG\n SetEnv PRIVATE_TOKEN=sentinel-credential\nHost unrelated\n User other\n')
-    await Bun.write(system, 'SendEnv LC_*\nSetEnv SYSTEM_TOKEN=another-sentinel\nServerAliveInterval 42\nControlMaster auto\nControlPath /tmp/user-master\nPermitLocalCommand yes\nLocalCommand echo should-not-run\nLocalForward 12345 localhost:23456\nRemoteForward 23456 localhost:34567\nDynamicForward 34567\n')
+    // The Windows runner's temporary directory can grant Authenticated Users
+    // write access. OpenSSH validates each Include separately from the wrapper.
+    const options = { mode: 0o600, beforeWrite: protectNewWindowsPath }
+    await atomicWriteText(user, 'Host audit\n HostName example.invalid\n User audit-user\n IdentityFile /local/key-reference\n SendEnv PRIVATE_* LANG\n SetEnv PRIVATE_TOKEN=sentinel-credential\nHost unrelated\n User other\n', options)
+    await atomicWriteText(system, 'SendEnv LC_*\nSetEnv SYSTEM_TOKEN=another-sentinel\nServerAliveInterval 42\nControlMaster auto\nControlPath /tmp/user-master\nPermitLocalCommand yes\nLocalCommand echo should-not-run\nLocalForward 12345 localhost:23456\nRemoteForward 23456 localhost:34567\nDynamicForward 34567\n', options)
+    expectPrivate(user)
+    expectPrivate(system)
     const config = await writeSshConnectionConfig(directory, [user, system])
     // Test OpenSSH's config semantics, not native allocator instrumentation
     // inherited from a developer's shell. On Ubuntu, preloading libtcmalloc
@@ -24,7 +31,7 @@ test('real SSH preserves aliases and identity references while clearing all conf
     let output = ''
     const before = await Bun.file(config).text()
     for (let attempt = 0; attempt < 20; attempt++) {
-      const child = Bun.spawn(['ssh', '-G', '-F', config, 'audit'], { env, stdout: 'pipe', stderr: 'pipe' })
+      const child = Bun.spawn(['ssh', '-G', '-F', config, 'audit'], { env, stdout: 'pipe', stderr: 'pipe', windowsHide: true })
       const [text, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
       expect({ exitCode, stderr }).toMatchObject({ exitCode: 0 })
       expect(text).toMatch(/^hostname example.invalid$/m)
