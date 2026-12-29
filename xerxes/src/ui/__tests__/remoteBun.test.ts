@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { remoteBunInstallScript } from '../lib/remoteBun.js'
 import { cachedWhich } from './support/opentuiHarness.js'
+import { exposeWindowsExtractor } from './support/windowsRemoteFixture.js'
 import { storedZip } from './support/zipArchive.js'
 
 const BASE_TOOLS = ['sh', 'grep', 'cut', 'sed', 'mktemp', 'rm', 'mkdir', 'mv', 'chmod', 'cat', 'cp', 'basename', 'ldd'] as const
@@ -20,6 +21,7 @@ const shellPath = (path: string): string => process.platform === 'win32'
   : path
 const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`
 const exposeTool = async (directory: string, name: string): Promise<void> => {
+  if (process.platform === 'win32' && (name === 'unzip' || name === 'bsdtar')) return exposeWindowsExtractor(directory, name)
   if (process.platform === 'win32' && name === 'shasum') name = 'sha256sum'
   const source = process.platform === 'win32'
     ? join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'usr', 'bin', name + '.exe')
@@ -131,8 +133,8 @@ describe('remoteBunInstallScript', () => {
 
   it.concurrent('unpacks with bsdtar when unzip is missing', () => withBunEnv(async env => {
     const installBsdtar = async () => {
-      if (cachedWhich('bsdtar')) return env.tools(['bsdtar'])
-      const unzip = process.platform === 'win32' ? '/usr/bin/unzip' : cachedWhich('unzip')
+      if (process.platform === 'win32' || cachedWhich('bsdtar')) return env.tools(['bsdtar'])
+      const unzip = cachedWhich('unzip')
       if (!unzip) throw new Error('this test needs bsdtar or unzip on the host')
       await env.executable('bsdtar', `archive=''; dir=''\nwhile [ $# -gt 0 ]; do case "$1" in -xf) archive=$2; shift 2 ;; -C) dir=$2; shift 2 ;; *) shift ;; esac; done\nexec ${shellQuote(shellPath(unzip))} -oq "$archive" -d "$dir"\n`)
     }

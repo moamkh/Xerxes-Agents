@@ -2,13 +2,13 @@
 // Licensed under the Apache License, Version 2.0.
 // Modified for the Windows edition.
 import { describe, expect, it } from 'vitest'
-import { mkdtemp, mkdir, chmod, rm, stat, utimes } from 'node:fs/promises'
+import { mkdir, chmod, rm, stat, utimes } from 'node:fs/promises'
 import { existsSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { remoteBootstrapScript } from '../lib/remoteBootstrap.js'
 import { remoteBunInstallScript } from '../lib/remoteBun.js'
+import { exposeWindowsExtractor, makeRemoteFixture } from './support/windowsRemoteFixture.js'
 import { storedZip } from './support/zipArchive.js'
 
 const SH = process.platform === 'win32' ? join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'usr', 'bin', 'sh.exe') : '/bin/sh'
@@ -94,7 +94,7 @@ async function waitForFile(path: string, timeoutMs = process.platform === 'win32
 }
 
 async function setupFixture() {
-  const root = await mkdtemp(join(tmpdir(), 'xerxes-setup-lock-'))
+  const root = await makeRemoteFixture('xerxes-setup-lock-')
   const bin = join(root, 'bin'), home = join(root, 'home'), project = join(root, 'workspace')
   const runtime = join(home, '.xerxes/remote-runtime'), revision = 'c'.repeat(40)
   await Promise.all([mkdir(bin), mkdir(runtime, { recursive: true }), mkdir(project)])
@@ -163,7 +163,7 @@ describe('remoteBootstrapScript', () => {
   // per stage. Keep the lock and cancellation cases on the shorter deadline.
   const releaseOptions = process.platform === 'win32' ? { timeout: 60000 } : {}
   it.concurrent('installs missing remote Xerxes, skips unchanged builds, updates and preserves previous releases', releaseOptions, async () => {
-    const root = await mkdtemp(join(tmpdir(), 'xerxes-bootstrap-'))
+    const root = await makeRemoteFixture('xerxes-bootstrap-')
     const bin = join(root, 'bin'), home = join(root, 'home'), project = join(root, "project's $(touch nope)")
     await Promise.all([mkdir(bin), mkdir(home), mkdir(project)])
     const revision = join(root, 'revision'), calls = join(root, 'calls')
@@ -217,6 +217,7 @@ if [ "$1" != install ] && [ "$1" != run ] && [ "\${2:-}" != --help ]; then print
         Bun.write(join(releases, 'SHASUMS256.txt'), `${digest}  ${asset}.zip\n`),
         writeExec(bin, 'curl', 'while [ "$1" != -o ]; do url=$1; shift; done; cp "$RELEASES/$(basename "$url")" "$2"\n'),
       ])
+      if (process.platform === 'win32') await exposeWindowsExtractor(bin, 'unzip')
       const installed = await run({ RELEASES: shellPath(releases) })
       expect(installed.code).toBe(0)
       expect(installed.output).toContain('installing/updating Bun')
@@ -225,7 +226,7 @@ if [ "$1" != install ] && [ "$1" != run ] && [ "\${2:-}" != --help ]; then print
   })
 
   it.concurrent('prunes releases nothing uses, keeping the current, the previous and any a running process started from', releaseOptions, async () => {
-    const root = await mkdtemp(join(tmpdir(), 'xerxes-prune-'))
+    const root = await makeRemoteFixture('xerxes-prune-')
     const bin = join(root, 'bin'), home = join(root, 'home'), project = join(root, 'project')
     await Promise.all([mkdir(bin), mkdir(home), mkdir(project)])
     const revisionFile = join(root, 'revision')
@@ -275,7 +276,7 @@ if [ "$1" != install ] && [ "$1" != run ] && [ "\${2:-}" != --help ]; then print
   })
 
   it.concurrent("installs the client's own release tag, and main only when that tag does not exist", async () => {
-    const root = await mkdtemp(join(tmpdir(), 'xerxes-pinned-'))
+    const root = await makeRemoteFixture('xerxes-pinned-')
     const bin = join(root, 'bin'), home = join(root, 'home'), project = join(root, 'project')
     await Promise.all([mkdir(bin), mkdir(home), mkdir(project)])
     const tagged = 'd'.repeat(40), peeled = 'e'.repeat(40), main = 'f'.repeat(40)
