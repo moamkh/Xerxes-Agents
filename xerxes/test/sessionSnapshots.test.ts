@@ -3,7 +3,7 @@
 // Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { SnapshotManager } from '../src/session/snapshots.js'
 import { withTempDir } from './support/tempWorkspace.js'
@@ -54,19 +54,39 @@ test('concurrent managers serialize snapshots through one shadow repository', ()
 }, true))
 
 test('separate processes serialize first snapshot initialization', () => withWs(async ({ dir, ws, shadow }) => {
-  const realGit = Bun.which('git')!, bin = join(dir, 'bin'), gate = join(dir, 'init-gate')
-  mkdirSync(bin); mkdirSync(gate); wr(join(ws, 'a.txt'), 'shared content')
-  const gitWrapper = join(bin, 'git')
-  wr(gitWrapper, `#!${process.execPath}\nimport { closeSync, openSync, readdirSync } from 'node:fs'\nimport { join } from 'node:path'\nconst args = process.argv.slice(2)\nif (args[0] === 'init') { closeSync(openSync(join(process.env.SNAPSHOT_INIT_GATE!, String(process.pid)), 'w')); const d = Date.now() + 150; while (readdirSync(process.env.SNAPSHOT_INIT_GATE!).length < 2 && Date.now() < d) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2) }\nprocess.exit(Bun.spawnSync([process.env.REAL_GIT!, ...args], { cwd: process.cwd(), env: process.env, stdout: 'inherit', stderr: 'inherit' }).exitCode)\n`)
-  chmodSync(gitWrapper, 0o755)
+  const gate = join(dir, 'init-gate')
+  mkdirSync(gate); wr(join(ws, 'a.txt'), 'shared content')
+  // Coordinate real Git workers without relying on a POSIX executable wrapper or replacing PATH.
   const worker = join(dir, 'worker.ts')
-  wr(worker, `import { SnapshotManager } from ${JSON.stringify(join(import.meta.dir, '../src/session/snapshots.ts'))}\nawait new SnapshotManager(process.argv[2]!, { shadowRoot: process.argv[3]! }).snapshot(process.argv[4]!)\n`)
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}`, REAL_GIT: realGit, SNAPSHOT_INIT_GATE: gate }
-  const results = await Promise.all(['process-one', 'process-two'].map(async l => {
-    const c = Bun.spawn([process.execPath, worker, ws, shadow, l], { env, stdout: 'pipe', stderr: 'pipe' })
-    return { exitCode: await c.exited, stderr: await new Response(c.stderr).text() }
+  wr(worker, `
+    import { SnapshotManager } from ${JSON.stringify(join(import.meta.dir, '../src/session/snapshots.ts'))}
+    import { existsSync, readdirSync, writeFileSync } from 'node:fs'
+    import { join } from 'node:path'
+    const manager = new SnapshotManager(process.argv[2]!, { shadowRoot: process.argv[3]! })
+    const gate = process.argv[5]!
+    const mark = (stage: string) => writeFileSync(join(gate, stage + '-' + process.pid), '', { flag: 'wx' })
+    const ensure = manager.ensureRepository.bind(manager)
+    manager.ensureRepository = async () => {
+      if (!existsSync(join(manager.shadowDirectory, '.git'))) {
+        mark('init')
+        await Bun.sleep(150)
+      }
+      return ensure()
+    }
+    mark('ready')
+    const deadline = Date.now() + 5000
+    while (readdirSync(gate).filter(name => name.startsWith('ready-')).length < 2) {
+      if (Date.now() > deadline) throw new Error('Second snapshot worker did not start')
+      await Bun.sleep(5)
+    }
+    await manager.snapshot(process.argv[4]!)
+  `)
+  const results = await Promise.all(['process-one', 'process-two'].map(async label => {
+    const child = Bun.spawn([process.execPath, worker, ws, shadow, label, gate], { windowsHide: true, stdout: 'ignore', stderr: 'pipe' })
+    return { exitCode: await child.exited, stderr: await new Response(child.stderr).text() }
   }))
   expect(results).toEqual([{ exitCode: 0, stderr: '' }, { exitCode: 0, stderr: '' }])
+  expect(readdirSync(gate).filter(name => name.startsWith('init-'))).toHaveLength(1)
   expect(new SnapshotManager(ws, { shadowRoot: shadow }).list()).toHaveLength(2)
 }, true))
 

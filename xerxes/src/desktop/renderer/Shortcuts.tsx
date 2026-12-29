@@ -7,9 +7,9 @@ import { Icon } from './Icon.js'
 import { shortcutKeys } from './platform.js'
 
 const GROUPS: readonly { readonly title: string; readonly items: readonly { readonly keys: string; readonly label: string }[] }[] = ([
-  ['Tasks', [['⌘N', 'New task'], ['⌥⌘N', 'New task, choosing preset, worktree and model'], ['⇧⌘N', 'New window'], ['⇧⌘O', 'Open another workspace in a new window'], ['⌘W', 'Close the shown workspace view, or the window'], ['⌘E', 'Export this transcript as Markdown']]],
-  ['Finding things', [['⌘K', 'Command palette'], ['⌘;', 'Open side question'], ['⌘J', 'Toggle bottom terminal drawer (also Ctrl+`)'], ['⌘\\', 'Toggle right panel'], ['⌥S', 'Toggle Immortals Board'], ['⌘Z', 'Undo recent sidebar settle, snooze or pin'], ['⌘F', 'Find in this conversation'], ['⇧⌘F', 'Search the messages of every task'], ['⌘,', 'Settings'], ['⌘/', 'Keyboard shortcuts']]],
-  ['While a task runs', [['⏎', 'Send, or queue as steering while the agent acts'], ['⇧⏎', 'Newline'], ['⌘⇧D', 'Dictate into the draft (Esc to discard)'], ['Esc', 'Close what is open'], ['Esc Esc', 'Stop the running task and its agents']]],
+  ['Tasks', [['Ctrl+N', 'New task'], ['Ctrl+Alt+N', 'New task, choosing preset, worktree and model'], ['Ctrl+Shift+N', 'New window'], ['Ctrl+Shift+O', 'Open another workspace in a new window'], ['Ctrl+W', 'Close the shown workspace view, or the window'], ['Ctrl+E', 'Export this transcript as Markdown']]],
+  ['Finding things', [['Ctrl+K', 'Command palette'], ['Ctrl+;', 'Open side question'], ['Ctrl+J', 'Toggle bottom terminal drawer (also Ctrl+`)'], ['Ctrl+\\', 'Toggle right panel'], ['Alt+S', 'Toggle Immortals Board'], ['Ctrl+Z', 'Undo recent sidebar settle, snooze or pin'], ['Ctrl+F', 'Find in this conversation'], ['Ctrl+Shift+F', 'Search the messages of every task'], ['Ctrl+,', 'Settings'], ['Ctrl+/', 'Keyboard shortcuts']]],
+  ['While a task runs', [['Enter', 'Send, or queue as steering while the agent acts'], ['Shift+Enter', 'Newline'], ['Ctrl+Shift+D', 'Dictate into the draft (Esc to discard)'], ['Esc', 'Close what is open'], ['Esc Esc', 'Stop the running task and its agents']]],
   ['When the agent asks', [['1–9', 'Choose the numbered action shown on the request']]],
 ] as const).map(([title, items]) => ({ title, items: items.map(([keys, label]) => ({ keys, label })) }))
 
@@ -19,7 +19,7 @@ export function matchingShortcuts(query: string) {
     ...group,
     items: group.items.filter(item => {
       const keys = shortcutKeys(item.keys).toLowerCase()
-      if (needle.includes('+')) return keys === needle.replaceAll(' ', '').replace(/^(cmd|command)\+/, 'ctrl+').replace(/^option\+/, 'alt+') || item.label.toLowerCase().includes(needle)
+      if (needle.includes('+')) return keys === needle.replaceAll(' ', '') || item.label.toLowerCase().includes(needle)
       const terms = [group.title, item.label, item.keys, keys].join(' ').toLowerCase()
       return words.every(word => terms.includes(word))
     }),

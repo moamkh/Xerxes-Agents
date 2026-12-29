@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 // Modified for the Windows edition.
 
+import { protectNewWindowsPath } from '../security/windowsPrivate.js'
 import { chmod, lstat, open, readFile, rename, rm } from 'node:fs/promises'
 import { createConnection, createServer, type Socket } from 'node:net'
 import { hostname } from 'node:os'
@@ -131,7 +132,7 @@ async function writePid(paths: HubPaths, record: HubPidRecord): Promise<void> {
   const tmp = `${paths.pidPath}.${crypto.randomUUID()}.tmp`
   try {
     const file = await open(tmp, 'wx', 0o600)
-    try { await file.writeFile(`${JSON.stringify(record)}\n`); await file.sync() } finally { await file.close() }
+    try { protectNewWindowsPath(tmp); await file.writeFile(`${JSON.stringify(record)}\n`); await file.sync() } finally { await file.close() }
     await rename(tmp, paths.pidPath)
   } finally { await rm(tmp, { force: true }) }
 }
@@ -231,6 +232,7 @@ export async function runHub(options: HubRunOptions = {}): Promise<HubHandle> {
 async function spawnDetached(request: HubSpawnRequest): Promise<{ readonly pid: number }> {
   const log = await open(request.logPath, 'ax', 0o600)
   try {
+    protectNewWindowsPath(request.logPath)
     const child = Bun.spawn([...request.argv], { env: request.environment, stdin: 'ignore', stdout: log.fd, stderr: log.fd, detached: true, windowsHide: true })
     child.unref(); return { pid: child.pid }
   } finally { await log.close() }

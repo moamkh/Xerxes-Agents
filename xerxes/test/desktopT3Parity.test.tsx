@@ -245,7 +245,7 @@ describe('T3 Code Shell, Sidebar V2, Breadcrumb Header & Panels', () => {
       models: [{ id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', provider: 'Anthropic' }, { id: 'claude-opus-4-6', label: 'Claude Opus 4.6', provider: 'Anthropic' }],
     })
     const html = render(createElement(T3ModelPicker, { snap, defaultOpen: true }))
-    expectMarkupContainsAll(html, ['data-t3-model-trigger="true"', 'data-t3-model-picker="true"', 'data-brand-provider="xerxes"', 'aria-label="Favorites"', 'placeholder="Search models…"', 'class="t3-mpop__scope"', process.platform === 'darwin' ? '⌘1' : 'Ctrl+1', 'Thinking level', 'Extra high', 'High', 'Max', 'Claude Sonnet 4.6', 'Full access'])
+    expectMarkupContainsAll(html, ['data-t3-model-trigger="true"', 'data-t3-model-picker="true"', 'data-brand-provider="xerxes"', 'aria-label="Favorites"', 'placeholder="Search models…"', 'class="t3-mpop__scope"', 'Ctrl+1', 'Thinking level', 'Extra high', 'High', 'Max', 'Claude Sonnet 4.6', 'Full access'])
     expectNoHex(html)
     const [pickerSrc, storeSrc, atelier] = await Promise.all(['T3ModelPicker.tsx', 'store.ts', 'atelier.css'].map(f => Bun.file(new URL(`../src/desktop/renderer/${f}`, import.meta.url)).text()))
     expect(pickerSrc).toContain('store.loadReasoningLevels')

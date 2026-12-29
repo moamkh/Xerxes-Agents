@@ -75,10 +75,7 @@ Don't hardcode a single font. Choose fonts to match the project's mood. Monospac
 
 | Font | Personality | Platform |
 |------|-------------|----------|
-| Menlo | Clean, neutral, Apple-native | macOS |
-| Monaco | Retro terminal, compact | macOS |
 | Courier New | Classic typewriter, wide | Cross-platform |
-| SF Mono | Modern, tight spacing | macOS |
 | Consolas | Windows native, clean | Windows |
 | JetBrains Mono | Developer, ligature-ready | Install |
 | Fira Code | Geometric, modern | Install |
@@ -88,7 +85,7 @@ Don't hardcode a single font. Choose fonts to match the project's mood. Monospac
 **Font detection at init**: probe available fonts and fall back gracefully:
 
 ```python
-import platform
+import os
 
 def find_font(preferences):
     """Try fonts in order, return first that exists."""
@@ -97,35 +94,13 @@ def find_font(preferences):
             return path
     raise FileNotFoundError(f"No monospace font found. Tried: {[p for _,p in preferences]}")
 
-FONT_PREFS_MACOS = [
-    ("Menlo", "/System/Library/Fonts/Menlo.ttc"),
-    ("Monaco", "/System/Library/Fonts/Monaco.ttf"),
-    ("SF Mono", "/System/Library/Fonts/SFNSMono.ttf"),
-    ("Courier", "/System/Library/Fonts/Courier.ttc"),
-]
-FONT_PREFS_LINUX = [
-    ("DejaVu Sans Mono", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"),
-    ("Liberation Mono", "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf"),
-    ("Noto Sans Mono", "/usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf"),
-    ("Ubuntu Mono", "/usr/share/fonts/truetype/ubuntu/UbuntuMono-R.ttf"),
-]
-FONT_PREFS_WINDOWS = [
+FONT_PREFS = [
     ("Consolas", r"C:\Windows\Fonts\consola.ttf"),
     ("Courier New", r"C:\Windows\Fonts\cour.ttf"),
     ("Lucida Console", r"C:\Windows\Fonts\lucon.ttf"),
     ("Cascadia Code", os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\Windows\Fonts\CascadiaCode.ttf")),
     ("Cascadia Mono", os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\Windows\Fonts\CascadiaMono.ttf")),
 ]
-
-def _get_font_prefs():
-    s = platform.system()
-    if s == "Darwin":
-        return FONT_PREFS_MACOS
-    elif s == "Windows":
-        return FONT_PREFS_WINDOWS
-    return FONT_PREFS_LINUX
-
-FONT_PREFS = _get_font_prefs()
 ```
 
 **Multi-font rendering**: use different fonts for different layers (e.g., monospace for background, a bolder variant for overlay text). Each GridLayer owns its own font:

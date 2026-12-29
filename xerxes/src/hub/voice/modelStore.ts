@@ -1,9 +1,12 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
+import { ensurePrivateHubDirectory } from '../paths.js'
+import { protectNewWindowsPath } from '../../security/windowsPrivate.js'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { chmod, lstat, mkdir, open, rename, unlink } from 'node:fs/promises'
+import { lstat, open, rename, unlink } from 'node:fs/promises'
 import type { BunFile } from 'bun'
 import { dirname, join } from 'node:path'
 import { VOICE_MODELS, VOICE_MODEL_TIERS, resolveVoiceModelFile, type ResolvedVoiceModelFile, type VoiceModel, type VoiceModelId, type VoiceModelTier } from '../../client/voiceModelManifest.js'
@@ -209,7 +212,7 @@ export class HubVoiceModelStore {
     let parent = join(this.options.stateDir, 'voice-models')
     for (const seg of ['', ...`${r.model.repo}/${r.model.revision}/${dirname(r.file.path)}`.split('/').filter(p => p !== '.')]) {
       if (seg) parent = join(parent, seg)
-      await mkdir(parent, { recursive: true, mode: 0o700 }); await chmod(parent, 0o700)
+      await ensurePrivateHubDirectory(parent)
     }
     const tmp = `${path}.${crypto.randomUUID()}.tmp`
     let handle: Awaited<ReturnType<typeof open>> | undefined
@@ -223,6 +226,7 @@ export class HubVoiceModelStore {
       const res = await this.fetchPinned(url, signal)
       if (!res.ok || !res.body) { void res.body?.cancel().catch(() => undefined); throw unavail('Model download was refused by the upstream server.', `upstream status ${res.status}`) }
       handle = await open(tmp, 'wx', 0o600)
+      protectNewWindowsPath(tmp)
       let size = 0
       const digest = await hashStream(res.body, signal, async chunk => {
         if ((size += chunk.byteLength) > r.file.size) throw unavail('Model size exceeded the pinned manifest.', 'size exceeded')

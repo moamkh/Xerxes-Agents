@@ -36,10 +36,13 @@ export function hubPaths(environment: Record<string, string | undefined> = proce
   }
 }
 
+/** Secure directories created by this call. Never take ownership of an existing Windows path. */
+export async function ensurePrivateHubDirectory(directory: string): Promise<void> {
+  const created = await mkdir(directory, { recursive: true, mode: 0o700 })
+  if (process.platform !== 'win32') await chmod(directory, 0o700)
+  else if (created) protectNewWindowsPath(directory, true)
+}
+
 export async function ensureHubDirectories(paths: HubPaths = hubPaths()): Promise<void> {
-  for (const directory of [paths.stateDir, paths.logsDir]) {
-    const created = await mkdir(directory, { recursive: true, mode: 0o700 })
-    if (process.platform !== 'win32') await chmod(directory, 0o700)
-    else if (created) protectNewWindowsPath(directory, true)
-  }
+  for (const directory of [paths.stateDir, paths.logsDir]) await ensurePrivateHubDirectory(directory)
 }

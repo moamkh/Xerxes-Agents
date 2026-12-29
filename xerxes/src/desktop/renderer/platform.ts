@@ -40,7 +40,7 @@ export function finalPathSegment(path: string): string {
 }
 
 export function shortcutKeys(keys: string): string {
-  let rest = keys.replaceAll('↵', 'Enter').replaceAll('⏎', 'Enter').replaceAll('⌃', 'Ctrl+').replaceAll('⌘', 'Ctrl+').replaceAll('⇧', 'Shift+').replaceAll('⌥', 'Alt+')
+  let rest = keys
   const modifiers: string[] = []
   while (true) {
     const modifier = /^(Ctrl|Alt|Shift)\+/.exec(rest)?.[1]

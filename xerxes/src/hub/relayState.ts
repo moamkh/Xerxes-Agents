@@ -3,11 +3,11 @@
 // Modified for the Windows edition.
 
 import { protectNewWindowsPath } from '../security/windowsPrivate.js'
-import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { chmod, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomBase64url } from '../client/relayCrypto.js'
 import { isRelayRoomId, isRelayRoomKeyB64, normalizeRelayOrigin } from '../client/relayProtocol.js'
-import type { HubPaths } from './paths.js'
+import { ensurePrivateHubDirectory, type HubPaths } from './paths.js'
 
 export const RELAY_CREDENTIALS_FILENAME = 'relay.json'
 const HOST_SECRET_RE = /^[A-Za-z0-9_-]{32,128}$/
@@ -42,7 +42,7 @@ export async function loadRelayCredentials(paths: Pick<HubPaths, 'stateDir'>): P
 export async function saveRelayCredentials(paths: Pick<HubPaths, 'stateDir'>, creds: RelayCredentials): Promise<void> {
   const wire = { version: 1, relay_origin: normalizeRelayOrigin(creds.relayOrigin), room_id: creds.roomId, host_secret: creds.hostSecret, room_key: creds.roomKey, created_at: creds.createdAt }
   parseCredentials(wire, 'relay credentials')
-  await mkdir(paths.stateDir, { recursive: true, mode: 0o700 })
+  await ensurePrivateHubDirectory(paths.stateDir)
   const path = relayCredentialsPath(paths), temp = `${path}.${process.pid}.${Date.now()}.tmp`
   await writeFile(temp, '', { flag: 'wx', mode: 0o600 })
   protectNewWindowsPath(temp)

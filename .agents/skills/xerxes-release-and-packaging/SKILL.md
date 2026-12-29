@@ -42,19 +42,27 @@ Checklist for version bumps, npm tarball staging, portable Windows x64 ZIPs and 
 - Keep pinned Bun (`1.3.14`) aligned across `.github/workflows/bun-ci.yml`, and `xerxes/scripts/releasePackage.ts` (`engines.bun`).
 - Keep all GitHub Actions pinned to 40-char SHAs + `# vN` comments (`nativeWorkflowContract.test.ts`).
 
-## Step 3: Verify, Stage, Pack, Check, Smoke & Dry-Run Publish
+## Step 3. Verify and smoke-test the local package
 
-```bash
-bun run verify && bun run smoke && bun run docs:build && git diff --check
+Run `bun run verify`, `bun run smoke`, `bun run docs:build` and `git diff --check`. Resolve failures before packing.
 
-PKG_DIR=$(mktemp -d)/xerxes-bun-package
-ART_DIR=$(mktemp -d)/xerxes-bun-artifacts
-mkdir -p "$ART_DIR"
-bun run release:prepare -- --output "$PKG_DIR" --expected-version <version>
-(cd "$PKG_DIR" && bun pm pack --filename "$ART_DIR/xerxes-bun.tgz" --ignore-scripts && bun pm pack --dry-run --ignore-scripts)
-bun run release:check -- --package "$PKG_DIR" --archive "$ART_DIR/xerxes-bun.tgz" --expected-version <version>
-bun run release:smoke -- "$ART_DIR/xerxes-bun.tgz"
-bun run release:publish-dry-run -- --package "$PKG_DIR" --archive "$ART_DIR/xerxes-bun.tgz" --expected-version <version>
+```powershell
+$version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+$staging = Join-Path $env:TEMP ("xerxes-pack-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $staging | Out-Null
+$package = Join-Path $staging 'package'
+$archive = Join-Path $staging "xerxes-agents-$version.tgz"
+bun run release:prepare -- --output $package --expected-version $version
+if ($LASTEXITCODE) { throw 'Preparation failed' }
+Push-Location -LiteralPath $package
+try {
+    bun pm pack --filename $archive --ignore-scripts
+    if ($LASTEXITCODE) { throw 'Packing failed' }
+} finally { Pop-Location }
+bun run release:check -- --package $package --archive $archive --expected-version $version
+if ($LASTEXITCODE) { throw 'Package validation failed' }
+bun run release:smoke -- $archive
+if ($LASTEXITCODE) { throw 'Smoke test failed' }
 ```
 
 `releasePackage.ts` verifies format-2 `release-manifest.json` SHA-256 hashes, `0o755` launchers (`bin/{xerxes,xerxes-agents,xerxes-acp}`), tar headers/checksums, and absence of non-redistributable skills (`powerpoint/*` except `SKILL.md`, `creative-ideation`, `research/research-paper-writing/templates`, `training/{axolotl,pytorch-fsdp,unsloth}`). `smokeReleasePackage.ts` installs via `bun add --exact`, asserts `--version`, imports `@opentui/*`, and expects `xerxes-tui: no TTY`.

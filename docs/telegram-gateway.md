@@ -1,17 +1,12 @@
 # Telegram gateway
 
-The native CLI can start a daemon with Telegram settings:
+Set `TELEGRAM_BOT_TOKEN` through your local secret manager for the current PowerShell session. Start the daemon from the Windows checkout.
 
-```sh
-export TELEGRAM_BOT_TOKEN="…"
+```powershell
 bun run xerxes telegram --project-dir .
 ```
 
-Pass `--token` to supply a token for the process without storing it in a command profile:
-
-```sh
-bun run xerxes telegram --token "$TELEGRAM_BOT_TOKEN" --project-dir .
-```
+Keep the token out of command history and project files.
 
 The command loads the native daemon configuration, enables the Telegram channel, and then starts
 the configured daemon control surfaces. Use `--host`, `--port`, `--socket`, and `--pid-file` for

@@ -110,14 +110,9 @@ _pickle.PicklingError: Can't pickle <function <lambda> at 0x...>
 
 **Fix**: Define all scene functions at module top level. Lambdas used inside `_render_vf()` as val_fn/hue_fn are fine because they execute within the worker process — they're not pickled across process boundaries.
 
-### macOS spawn vs Linux fork
+### Windows worker startup
 
-On macOS, `multiprocessing` defaults to `spawn` (full serialization). On Linux, it defaults to `fork` (copy-on-write). This means:
-
-- **macOS**: Feature arrays are serialized per worker (~57KB for 30s video, but scales with duration). Each worker re-imports the entire module.
-- **Linux**: Feature arrays are shared via COW. Workers inherit the parent's memory.
-
-**Impact**: On macOS, module-level code (like `detect_hardware()`) runs in every worker process. If it has side effects (e.g., subprocess calls), those happen N+1 times.
+Windows multiprocessing uses `spawn`. Each worker imports the module again and receives a serialized copy of its inputs. Keep hardware detection, subprocess launches and pool creation inside the main entry point. Use a worker initializer to load large shared inputs once per worker.
 
 ### Per-Worker State Isolation
 
@@ -224,9 +219,9 @@ If the number of frames written to the pipe doesn't match what ffmpeg expects (b
 
 ## Font Issues
 
-### Cell Height (macOS Pillow)
+### Cell height in Pillow
 
-`textbbox()` and `getbbox()` return incorrect heights on some macOS Pillow versions. Use `getmetrics()`:
+`textbbox()` and `getbbox()` return incorrect heights on some Pillow versions. Use `getmetrics()`:
 
 ```python
 ascent, descent = font.getmetrics()
@@ -262,7 +257,6 @@ for c in all_chars:
 
 | Platform | Common Paths |
 |----------|-------------|
-| macOS | `/System/Library/Fonts/Menlo.ttc`, `/System/Library/Fonts/Monaco.ttf` |
 | Linux | `/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf` |
 | Windows | `C:\Windows\Fonts\consola.ttf` (Consolas) |
 

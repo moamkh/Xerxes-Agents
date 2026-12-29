@@ -191,8 +191,8 @@ Output: `✓ Phase 2: Analyzed — [type] project, [N] existing docs, staleness:
 
 ### Check Mode — Inventory Only
 
-1. List all docs with LOC: `wc -l docs/*.md 2>/dev/null | sort -rn`
-2. Get last modified date per file: `stat -f '%Sm' -t '%Y-%m-%d' docs/*.md 2>/dev/null` (macOS) or `stat -c '%y' docs/*.md 2>/dev/null` (Linux)
+1. Count lines per document in PowerShell with `Get-ChildItem docs -Filter *.md | ForEach-Object { [pscustomobject]@{ File = $_.Name; Lines = (Get-Content -LiteralPath $_.FullName).Count } } | Sort-Object Lines -Descending`.
+2. Check modification dates with `Get-ChildItem docs -Filter *.md | Select-Object Name, LastWriteTime`.
 3. Report which standard doc types exist vs missing (informational, not prescriptive)
 4. → Proceed directly to Phase 5 for validation (skip Phase 4)
 

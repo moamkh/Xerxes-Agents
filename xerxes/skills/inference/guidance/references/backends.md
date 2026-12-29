@@ -365,7 +365,7 @@ lm = LlamaCpp("phi-4-mini-instruct.Q4_K_M.gguf")
 - **Latency**: 30-150ms (local inference)
 - **Throughput**: Hardware-dependent (20-150 tokens/sec)
 - **Cost**: Hardware cost only
-- **Best for**: Edge deployment, Apple Silicon, CPU inference
+- **Best for**: Edge deployment, CPU inference
 
 ### Memory Requirements
 
@@ -461,13 +461,6 @@ lm = LlamaCpp(
     model_path="/path/to/model.Q4_K_M.gguf",
     n_batch=512,     # Larger batch = faster prompt processing
     n_gpu_layers=-1
-)
-
-# Use Metal (Apple Silicon)
-lm = LlamaCpp(
-    model_path="/path/to/model.Q4_K_M.gguf",
-    n_gpu_layers=-1,  # Use Metal GPU acceleration
-    use_mmap=True
 )
 ```
 

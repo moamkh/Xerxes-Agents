@@ -48,6 +48,27 @@ describe("native Bun workflow contracts", () => {
     expect(workspace.dependencies).toEqual(manifest.dependencies);
   });
 
+  test("upstream merges cannot silently restore Apple host components or packaging", async () => {
+    const roots = ["assets", "xerxes/scripts", "xerxes/src", "xerxes/skills"];
+    const blocked = /(?:^|\/)(?:packageDesktopMac|machO|macPermissions\w*|macosNotifyStatus|macProbe|mlxConfig|cuaDriver\w*)\.tsx?$|(?:^|\/)apple-reminders\/|\.(?:swift|dmg|icns|dylib)$|^installer\/background\.(?:svg|tiff)$/iu;
+    const matches: string[] = [];
+    for (const root of roots) {
+      const files = new Bun.Glob("**/*").scan({ cwd: resolve(repositoryRoot, root), onlyFiles: true });
+      for await (const path of files) {
+        if (blocked.test(path.replaceAll("\\", "/"))) matches.push(root + "/" + path);
+      }
+    }
+    expect(matches).toEqual([]);
+    for (const path of ["package.json", "xerxes/package.json"]) {
+      const pkg = await Bun.file(resolve(repositoryRoot, path)).json();
+      expect(JSON.stringify(pkg.scripts)).not.toMatch(/packageDesktopMac|hdiutil|notarytool|darwin-|\.dmg\b/iu);
+    }
+    const workflows = new Bun.Glob("*.{yml,yaml}").scan({ cwd: resolve(repositoryRoot, ".github/workflows") });
+    for await (const name of workflows) {
+      expect(await readWorkflow(name)).not.toMatch(/macos-(?:latest|\d+)|darwin-(?:arm64|x64)|\.dmg\b/iu);
+    }
+  });
+
   test("Bun CI validates the root native lifecycle without Python commands", async () => {
     const workflow = await readWorkflow("bun-ci.yml");
 

@@ -2,7 +2,9 @@
 // Licensed under the Apache License, Version 2.0.
 // Modified for the Windows edition.
 
-import { expectPrivate } from './support/privatePaths.js'
+import { expectPrivate, makeFixtureReadable } from './support/privatePaths.js'
+import { withTempDir } from './support/tempWorkspace.js'
+import { HubIdentityStore } from '../src/hub/identity/store.js'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,6 +14,18 @@ import { effectiveScopes } from '../src/security/principal.js'
 import { FINGERPRINT, MINUTE, ORIGIN, authenticate, cleanupAll, errorCode, errorOf, http, makeHarness, must, pairDevice, raw, ticketOf } from './hubIdentityHarness.js'
 
 afterEach(cleanupAll)
+
+test('Hub reopens a private identity database but refuses an existing file with broad grants', () =>
+  withTempDir(async dir => {
+    const path = join(dir, 'hub', 'identity.sqlite')
+    const created = await HubIdentityStore.open(path)
+    created.close()
+    expectPrivate(path)
+    const reopened = await HubIdentityStore.open(path)
+    reopened.close()
+    await makeFixtureReadable(path)
+    await expect(HubIdentityStore.open(path)).rejects.toThrow('must be private')
+  }))
 
 describe('owner bootstrap', () => {
   test('creates exactly one owner and refuses a second', async () => {

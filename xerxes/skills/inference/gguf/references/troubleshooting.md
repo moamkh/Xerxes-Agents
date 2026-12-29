@@ -32,15 +32,13 @@ make GGML_CUDA=1
 **Error**: `ERROR: Failed building wheel for llama-cpp-python`
 
 **Fix**:
-```bash
+```powershell
 # Install build dependencies
 pip install cmake scikit-build-core
 
 # For CUDA support
-CMAKE_ARGS="-DGGML_CUDA=on" pip install llama-cpp-python --force-reinstall --no-cache-dir
-
-# For Metal (macOS)
-CMAKE_ARGS="-DGGML_METAL=on" pip install llama-cpp-python --force-reinstall --no-cache-dir
+$env:CMAKE_ARGS = "-DGGML_CUDA=on"
+pip install llama-cpp-python --force-reinstall --no-cache-dir
 ```
 
 **Error**: `ImportError: libcudart.so.XX: cannot open shared object file`
@@ -342,42 +340,6 @@ client = OpenAI(
 response = client.chat.completions.create(
     model="local",  # Or the actual model name
     messages=[{"role": "user", "content": "Hello"}]
-)
-```
-
-## Apple Silicon Issues
-
-### Metal Not Working
-
-**Problem**: Metal acceleration not enabled
-
-**Check**:
-```bash
-# Verify Metal support
-./llama-cli -m model.gguf --verbose 2>&1 | grep -i metal
-```
-
-**Fix**:
-```bash
-# Rebuild with Metal
-make clean
-make GGML_METAL=1
-
-# Python bindings
-CMAKE_ARGS="-DGGML_METAL=on" pip install llama-cpp-python --force-reinstall
-```
-
-### Incorrect Memory Usage on M1/M2
-
-**Problem**: Model uses too much unified memory
-
-**Fix**:
-```python
-# Offload all layers for Metal
-llm = Llama(
-    model_path="model.gguf",
-    n_gpu_layers=99,    # Offload everything
-    n_threads=1         # Metal handles parallelism
 )
 ```
 

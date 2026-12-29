@@ -24,7 +24,7 @@ Applies to `xerxes/src/{ui,desktop,vscode,client,mobile,hub,slack-broker}/` and 
 
 - Every OpenTUI `.tsx` file MUST declare `/** @jsxImportSource @opentui/react */`. Import `@opentui/core` before `@opentui/react` sequentially (never `Promise.all`).
 - Adding a flag to `OverlayState` (`src/ui/app/overlayStore.ts`) requires entries in `OVERLAY_FLAG_KEYS`, `OVERLAY_BLOCKS_BACKGROUND_HOTKEYS`, and `OVERLAY_CLOSED_VALUES`. Preserve `resetFlowOverlays()` and never let a slash picker erase a transcript permanently.
-- Keep `react`, `react/jsx-*`, `react-reconciler`, `@opentui/core`, `@opentui/react`, and all 8 `@opentui/core-*` packages external in `scripts/buildTui.ts`. Sync welcome copy edits with `scripts/verifyTuiBuild.ts` and `src/ui/__tests__/buildScript.test.ts` (`'Many agents, one terminal.'`, `'START WITH'`, `'createRequire as __cr'`).
+- Keep `react`, `react/jsx-*`, `react-reconciler`, `@opentui/core`, `@opentui/react`, and `@opentui/core-win32-x64` external in `scripts/buildTui.ts`. Sync welcome copy edits with `scripts/verifyTuiBuild.ts` and `src/ui/__tests__/buildScript.test.ts` (`'Many agents, one terminal.'`, `'START WITH'`, `'createRequire as __cr'`).
 
 ## 4. Design System, CSS Cascade, Packaging & SSR Tests
 

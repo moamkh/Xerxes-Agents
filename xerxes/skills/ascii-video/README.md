@@ -252,7 +252,7 @@ Auto-detects CPU count, RAM, platform, ffmpeg. Adapts worker count, resolution, 
 
 **ffmpeg deadlock.** Never `stderr=subprocess.PIPE` on long-running encodes. Buffer fills at ~64KB, process hangs. Redirect stderr to a file.
 
-**Font cell height.** Pillow's `textbbox()` returns wrong height on macOS. Use `font.getmetrics()` for `ascent + descent`.
+**Font cell height.** Pillow's `textbbox()` returns an inaccurate cell height for some fonts. Use `font.getmetrics()` for `ascent + descent`.
 
 **Font compatibility.** Not all Unicode renders in all fonts. Palettes validated at init, blank glyphs silently removed.
 
@@ -261,7 +261,7 @@ Auto-detects CPU count, RAM, platform, ffmpeg. Adapts worker count, resolution, 
 ◆ Python 3.10+
 ◆ NumPy, Pillow, SciPy (audio modes)
 ◆ ffmpeg on PATH
-◆ A monospace font (Menlo, Courier, Monaco, auto-detected)
+◆ A monospace font (Consolas, Courier New, Cascadia Mono, auto-detected)
 ◆ Optional: OpenCV, ElevenLabs API key (TTS mode)
 
 ## File structure

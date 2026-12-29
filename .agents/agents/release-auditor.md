@@ -41,4 +41,4 @@ Audit release readiness, version sync, dependency lockstep, CI integrity, bundle
 
 ## Output Format
 
-Group findings by **Critical**, **Warning**, and **Suggestion** with a **13-Point Version Sync Table** (`file`, `line`, `observed`, `status`), exact `file:line` defect citations, and **Verification Gaps** listing exact Bun release-audit commands (`bun run verify`, `bun run smoke`, `bun run docs:build`, `release:prepare` -> `bun pm pack` -> `release:check` -> `release:smoke` -> `release:publish-dry-run`).
+Group findings by **Critical**, **Warning**, and **Suggestion** with a **13-Point Version Sync Table** (`file`, `line`, `observed`, `status`), exact `file:line` defect citations, and **Verification Gaps** listing exact Bun release-audit commands (`bun run verify`, `bun run smoke`, `bun run docs:build`, `release:prepare` -> `bun pm pack` -> `release:check` -> `release:smoke`).

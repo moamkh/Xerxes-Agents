@@ -4,7 +4,7 @@
 
 import { absoluteProjectPath } from './ports.js'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { homedir, hostname, userInfo } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
@@ -12,7 +12,7 @@ import { version as packageVersion } from '../../package.json' with { type: 'jso
 import type { ProfileStore } from '../bridge/profiles.js'
 import type { CommandRunner } from './commandRunner.js'
 import type { HubLifecycleOptions, HubStatus } from './lifecycle.js'
-import { hubPaths, type HubPaths } from './paths.js'
+import { ensurePrivateHubDirectory, hubPaths, type HubPaths } from './paths.js'
 import type { HubService, HubServiceSupervisorConfig } from './service.js'
 import type { HubSettings } from './settings.js'
 import type { openSshTunnel } from './sshTunnel.js'
@@ -569,7 +569,7 @@ async function cmdLinkTunnel(ctx: CliCtx, rest: readonly string[]): Promise<numb
   const p = parseFlags(rest, new Set(['remote-socket', 'local-socket'])), remoteSocket = p.one('remote-socket'), localSocket = p.one('local-socket')
   if (p.positional.length !== 1 || !remoteSocket || !localSocket) throw new Error('usage: xerxes hub link-tunnel <target> --remote-socket <path> --local-socket <path>')
   const [{ runLinkTunnel, slug }, { spawnCommand }] = await Promise.all([import('./hubLink.js'), import('./commandRunner.js')]), target = p.positional[0]!
-  await mkdir(ctx.paths.stateDir, { recursive: true, mode: 0o700 })
+  await ensurePrivateHubDirectory(ctx.paths.stateDir)
   return runLinkTunnel({ ssh: sshBin(), sshKeygen: Bun.which('ssh-keygen') ?? '/usr/bin/ssh-keygen', target, remoteSocket, localSocket, knownHostsPath: join(ctx.paths.stateDir, 'known_hosts'), statePath: join(ctx.paths.stateDir, `link-${slug(target)}.json`) }, { run: spawnCommand, runAttached: async argv => Bun.spawn([...argv], { stdin: 'ignore', stdout: 'inherit', stderr: 'inherit' }).exited })
 }
 

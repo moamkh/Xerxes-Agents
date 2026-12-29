@@ -63,7 +63,7 @@ function SessionSearchDialog({ snap }: { snap: Snapshot }): ReactElement {
           </button>
         })}
       </div>
-      <div className="palette__foot"><span><kbd>↑↓</kbd> select</span><span><kbd>{shortcutKeys('⏎')}</kbd> open</span><span className="palette__hint" role="status">{statsLine}</span><button type="button" className="palette__close" onClick={() => store.closeSessionSearch()} aria-label="Close search" title="Close (Esc)"><kbd>Esc</kbd><T3Icon name="close" size={14} /></button></div>
+      <div className="palette__foot"><span><kbd>↑↓</kbd> select</span><span><kbd>{shortcutKeys('Enter')}</kbd> open</span><span className="palette__hint" role="status">{statsLine}</span><button type="button" className="palette__close" onClick={() => store.closeSessionSearch()} aria-label="Close search" title="Close (Esc)"><kbd>Esc</kbd><T3Icon name="close" size={14} /></button></div>
     </div>
   </>
 }

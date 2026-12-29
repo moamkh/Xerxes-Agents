@@ -2,7 +2,6 @@
 // Licensed under the Apache License, Version 2.0.
 // Modified for the Windows edition.
 
-import { protectNewWindowsPath } from '../src/security/windowsPrivate.js'
 import { expectPrivate } from './support/privatePaths.js'
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import { createHash } from 'node:crypto'
@@ -34,7 +33,6 @@ function resolveFixture(relative: string): ResolvedVoiceModelFile | undefined {
 
 async function fixtureStore(options: Partial<HubVoiceModelStoreOptions> = {}) {
   const stateDir = await tempDir('xh-models-'), calls: string[] = []
-  if (process.platform === 'win32') protectNewWindowsPath(stateDir, true)
   const store = new HubVoiceModelStore({ stateDir, models, resolveFile: resolveFixture, environment: {}, fetch: async url => { calls.push(url); return new Response(bytes) }, ...options })
   registerCleanup(() => store.close())
   const resolved = store.files('all')[0]!, path = join(stateDir, 'voice-models', resolved.model.repo, resolved.model.revision, resolved.file.path)

@@ -41,7 +41,7 @@ Confirm every file below matches the exact target semver (note: `releasePackage.
    ```bash
    bun test xerxes/test/nativeWorkflowContract.test.ts xerxes/test/containerDistribution.test.ts xerxes/test/installerParity.test.ts xerxes/test/bundledSkillsLint.test.ts xerxes/test/bundledSkillAssets.test.ts
    ```
-   Confirm all GitHub Actions in `.github/workflows/` remain pinned to 40-char SHAs, Bun remains `1.3.12`, and `xerxes/skills/` + `xerxes/src/agents/default/` contain zero symlinks, executable bits (`0o111`), `.py` files, or non-redistributable directories.
+   Confirm all GitHub Actions in `.github/workflows/` remain pinned to 40-char SHAs, Bun remains `1.3.14`, and `xerxes/skills/` + `xerxes/src/agents/default/` contain zero symlinks, executable bits (`0o111`), `.py` files, or non-redistributable directories.
 
 ## 3. Full CI-Parity Verification Gate
 
@@ -54,14 +54,25 @@ git diff --check
 
 ## 4. Stage, Pack, Check & Smoke the Release Tarball
 
-Replace `<ver>` with the target semver (e.g., `0.8.56`) and use temp directories under `/tmp`:
+Run from the root of your Windows checkout.
 
-```bash
-bun run release:prepare -- --output /tmp/xerxes-release-pkg --expected-version <ver>
-(cd /tmp/xerxes-release-pkg && bun pm pack --filename /tmp/xerxes-agents-<ver>.tgz --ignore-scripts && bun pm pack --dry-run --ignore-scripts)
-bun run release:check -- --package /tmp/xerxes-release-pkg --archive /tmp/xerxes-agents-<ver>.tgz --expected-version <ver>
-bun run release:smoke -- /tmp/xerxes-agents-<ver>.tgz
-bun run release:publish-dry-run -- --package /tmp/xerxes-release-pkg --archive /tmp/xerxes-agents-<ver>.tgz --expected-version <ver>
+```powershell
+$version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+$staging = Join-Path $env:TEMP ("xerxes-pack-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $staging | Out-Null
+$package = Join-Path $staging 'package'
+$archive = Join-Path $staging "xerxes-agents-$version.tgz"
+bun run release:prepare -- --output $package --expected-version $version
+if ($LASTEXITCODE) { throw 'Preparation failed' }
+Push-Location -LiteralPath $package
+try {
+    bun pm pack --filename $archive --ignore-scripts
+    if ($LASTEXITCODE) { throw 'Packing failed' }
+} finally { Pop-Location }
+bun run release:check -- --package $package --archive $archive --expected-version $version
+if ($LASTEXITCODE) { throw 'Package validation failed' }
+bun run release:smoke -- $archive
+if ($LASTEXITCODE) { throw 'Smoke test failed' }
 ```
 
 Verify `release:prepare` writes `release-manifest.json` with SHA-256 digests and excludes blocked non-redistributable skills, `release:check` passes tar checksum + mode validation, and `release:smoke` installs cleanly into a temp project and outputs `--version` plus `xerxes-tui: no TTY`.
@@ -76,5 +87,5 @@ Verify `release:prepare` writes `release-manifest.json` with SHA-256 digests and
 Present a concise readiness report with:
 - Version-sync checklist (13/13 items: match vs drift).
 - Verification gate results (`verify`, `smoke`, `docs:build`, `git diff --check`).
-- Tarball pipeline results (`prepare`, `pack`, `check`, `smoke`, `publish-dry-run`).
+- Tarball pipeline results (`prepare`, `pack`, `check`, `smoke`).
 - Blocking gaps before tagging/publishing.

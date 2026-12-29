@@ -2,9 +2,10 @@
 // Licensed under the Apache License, Version 2.0.
 // Modified for the Windows edition.
 
-import { protectNewWindowsPath, windowsPrivate } from '../../security/windowsPrivate.js'
+import { ensurePrivateHubDirectory } from '../paths.js'
+import { windowsPrivate } from '../../security/windowsPrivate.js'
 import { constants } from 'node:fs'
-import { lstat, mkdir, open, unlink } from 'node:fs/promises'
+import { lstat, open, unlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { isMissing, isOwned, isPrivateFile, writePrivateJson } from './appStore.js'
 import { SlackTransportError, type SlackIdentity } from './types.js'
@@ -19,11 +20,11 @@ export class SlackCredentialStore {
     this.#stateDir = resolve(stateDir); this.#directory = join(this.#stateDir, 'slack-credentials')
   }
   async #path(account: SlackIdentity, create: boolean): Promise<string | undefined> {
-    if (create) await mkdir(this.#stateDir, { recursive: true, mode: 0o700 })
+    if (create) await ensurePrivateHubDirectory(this.#stateDir)
     try {
       const state = await lstat(this.#stateDir)
       if (!state.isDirectory() || (process.platform === 'win32' ? !windowsPrivate(this.#stateDir, true) : !isOwned(state) || (state.mode & 0o022) !== 0)) throw new SlackTransportError('storage_error')
-      if (create && await mkdir(this.#directory, { recursive: true, mode: 0o700 })) protectNewWindowsPath(this.#directory, true)
+      if (create) await ensurePrivateHubDirectory(this.#directory)
       const dir = await lstat(this.#directory)
       if (!dir.isDirectory() || (process.platform === 'win32' ? !windowsPrivate(this.#directory) : !isOwned(dir) || (dir.mode & 0o777) !== 0o700)) throw new SlackTransportError('storage_error')
       return join(this.#directory, `${account.teamId}-${account.userId}.json`)

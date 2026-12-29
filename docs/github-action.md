@@ -69,14 +69,15 @@ xerxes --output-format stream-json "tally the test files" \
   unattended in CI.
   - **In `auto` (the default):** it writes new files and runs sandboxed
     commands. Anything that would ask, such as editing a checked-out file, is
-    refused and printed on stderr. On Linux runners the sandbox needs
-    bubblewrap (`apt-get install bubblewrap`); without it commands are refused.
+    refused and printed on stderr. On Windows the sandbox needs Docker Desktop in Linux container mode
+    and the pinned image in the local cache. If unavailable, sandboxed commands
+    are refused. Use a configured self-hosted Windows runner for those commands.
   - **For a job that must edit the checkout:** set
     `XERXES_PERMISSION_MODE=accept-all`.
   - **For a human gate:** put it in the workflow, not in the turn.
-- The PR template installs from the published `@xsimurgh/xerxes-agents` npm package. To
-  track a source checkout instead, replace the install step with
-  `bun install --frozen-lockfile && bun run xerxes …` against your clone.
+- Use a separate, trusted checkout of this fork for the runtime. Run
+  `bun install --frozen-lockfile` there and launch the CLI from that checkout.
+  Keep provider secrets out of untrusted pull request jobs.
 - Hooks from `~/.xerxes/config.yaml` also run in CI (`~` is the runner user),
   so `PreToolUse`/`PostToolUse` policies apply to automated turns the same
   way they apply locally.

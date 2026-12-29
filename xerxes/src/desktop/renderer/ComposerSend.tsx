@@ -35,7 +35,7 @@ export function ComposerSend({ vibes, active, ready, hasContent, voice, onSend, 
     </button>
   }
   const recording = voice === 'recording' || voice === 'live'
-  const title = recording ? `Finish dictation and send (${shortcutKeys('⏎')})` : active ? `Queue for next step (${shortcutKeys('⏎')} · ${shortcutKeys('⌘⏎')} to steer now)` : `Send (${shortcutKeys('⏎')} · ${shortcutKeys('⇧⏎')} newline)`
+  const title = recording ? `Finish dictation and send (${shortcutKeys('Enter')})` : active ? `Queue for next step (${shortcutKeys('Enter')} · ${shortcutKeys('Ctrl+Enter')} to steer now)` : `Send (${shortcutKeys('Enter')} · ${shortcutKeys('Shift+Enter')} newline)`
   return <button type="button" className="composer__send" title={title} aria-label={active ? 'Queue message' : sendLabel} disabled={!ready || (!recording && (voice !== 'idle' || !hasContent))} onClick={onSend}>
     {vibes ? <T3Icon name="arrowUp" size={16} /> : <Icon name="arrowUp" size={16} />}
   </button>

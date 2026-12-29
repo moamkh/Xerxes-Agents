@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 // Modified for the Windows edition.
 
+import { protectNewWindowsPath } from '../src/security/windowsPrivate.js'
 import { expectPrivate, makeFixtureReadable } from './support/privatePaths.js'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { chmod, lstat, mkdtemp, readFile, readdir, rm, symlink, unlink, writeFile } from 'node:fs/promises'
@@ -19,6 +20,7 @@ afterEach(async () => { await Promise.all(dirs.splice(0).map(d => rm(d, { recurs
 
 async function fixture(options: Partial<Omit<HubSlackTransportOptions, 'stateDir' | 'fetch'>> = {}) {
   const stateDir = await mkdtemp(join(tmpdir(), 'xerxes-slack-')); dirs.push(stateDir)
+  protectNewWindowsPath(stateDir, true)
   const calls: { url: URL; init: RequestInit }[] = [], queue: { method: string; respond: () => Response | Promise<Response> }[] = []
   const transport = new HubSlackTransport({ stateDir, oauth, ...options, fetch: async (url, init) => {
     calls.push({ url: new URL(url), init }); const next = queue.shift()

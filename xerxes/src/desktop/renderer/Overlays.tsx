@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 // Modified for the Windows edition.
 
-/** Overlay surfaces: settings modal, ⌘K command palette, and composer popovers. */
+/** Overlay surfaces: settings modal, Ctrl+K command palette, and composer popovers. */
 
 import { createPortal } from 'react-dom'
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode, type RefObject, type SetStateAction } from 'react'
@@ -85,7 +85,7 @@ const AboutRows = (): ReactElement => (
     <SettingsRow title="Third-party trademarks" subtitle={THIRD_PARTY_TRADEMARK_NOTICE} />
   </div>
 )
-const PickerKeyHints = (): ReactElement => <span className="keyhints"><span><kbd>↑↓</kbd> select</span><span><kbd>{shortcutKeys('⏎')}</kbd> use</span><span><kbd>Esc</kbd> close</span></span>
+const PickerKeyHints = (): ReactElement => <span className="keyhints"><span><kbd>↑↓</kbd> select</span><span><kbd>{shortcutKeys('Enter')}</kbd> use</span><span><kbd>Esc</kbd> close</span></span>
 const ChoiceRowBody = ({ name, desc, current }: { name: string; desc?: string; current: boolean }): ReactElement => (
   <><span className={`dot ${current ? 'dot--live' : 'dot--idle'}`} /><span className="mrow__name">{name}</span><span className="mrow__tags">{desc ? <span className="mrow__desc">{desc}</span> : null}{current ? <span className="tag tag--fast"><Icon name="check" size={11} /> current</span> : null}</span></>
 )
@@ -141,7 +141,7 @@ export function matchingSettingsTabs(query: string): typeof SETTINGS_TABS {
   })
 }
 
-/** Key handler for SettingsModal: closes on Escape or ⌘,/Ctrl+, when Settings is the top modal. */
+/** Key handler for SettingsModal: closes on Escape or Ctrl+, when Settings is the top modal. */
 export function handleSettingsModalKey(
   event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'defaultPrevented' | 'preventDefault' | 'stopPropagation' | 'stopImmediatePropagation'>,
   close: () => void,
@@ -527,7 +527,7 @@ function StyleField(): ReactElement {
   return (
     <ControlRow id="style-label" label="Style" className="settings-row-control style-field" note={vscode
       ? `${STYLE_NOTES[style]}. Saved as Xerxes: Style in VS Code settings; high-contrast themes keep VS Code's colours.`
-      : `${STYLE_NOTES[style]}. Colour themes and backgrounds work in both styles (${shortcutKeys('⌘K')}).`}>
+      : `${STYLE_NOTES[style]}. Colour themes and backgrounds work in both styles (${shortcutKeys('Ctrl+K')}).`}>
       <ChipChoice variant="segments" ariaLabelledBy="style-label" label="Style" value={style} onChange={next => { chooseStyle(next); setStyle(next) }}
         options={STYLES.map(value => ({ value, label: STYLE_LABELS[value], hint: STYLE_NOTES[value] }))} />
     </ControlRow>
@@ -1075,7 +1075,7 @@ function PermissionsCard({ snap }: { snap: Snapshot }): ReactElement {
         {snap.permissionError && <p role="alert" className="studio-error">{snap.permissionError}</p>}
       </SettingsSection>
       <SettingsSection title="Approval shortcuts" description="Use these keys while a request is showing.">
-        <div className="rowlist settings-group"><div className="row"><div className="row__s keyhints"><span><kbd>1</kbd> or <kbd>{'Ctrl'}</kbd><kbd>{shortcutKeys('⏎')}</kbd> Allow once</span><span><kbd>2</kbd> Allow for this session</span><span><kbd>3</kbd> Deny</span></div></div></div>
+        <div className="rowlist settings-group"><div className="row"><div className="row__s keyhints"><span><kbd>1</kbd> or <kbd>{'Ctrl'}</kbd><kbd>{shortcutKeys('Enter')}</kbd> Allow once</span><span><kbd>2</kbd> Allow for this session</span><span><kbd>3</kbd> Deny</span></div></div></div>
       </SettingsSection>
     </>
   )
@@ -1252,7 +1252,7 @@ export function ReasoningPicker({ snap, onClose }: { snap: Snapshot; onClose: ()
   )
 }
 
-// ── Command palette (⌘K) ────────────────────────────────────────────────
+// ── Command palette (Ctrl+K) ────────────────────────────────────────────────
 
 interface PaletteAction { readonly id: string; readonly icon?: IconName; readonly label: string; readonly hint?: string; readonly prefill?: string; readonly run: () => void }
 const VSCODE_PANEL_ACTIONS: ReadonlyArray<readonly ['activity' | 'subagents' | 'swarm' | 'extensions' | 'agents' | 'schedules' | 'outputs' | 'snapshots' | 'usage', IconName, string, string]> = [
@@ -1280,7 +1280,7 @@ function CommandPaletteOpen({ snap }: { snap: Snapshot }): ReactElement {
       { id: 'compact', label: '/compact · Compact this task now', run: () => void store.submit('/compact') },
       ...STYLES.filter(s => s !== currentStyle).map(next => ({ id: `style:${next}`, icon: 'half' as const, label: `Switch to ${STYLE_LABELS[next]} style`, run: () => chooseStyle(next) })),
       ...([['light', 'Use the light theme'], ['dark', 'Use the dark theme'], ['system', 'Follow the system theme']] as const).filter(([c]) => c !== themeChoice).map(([c, label]) => ({ id: `theme:${c}`, icon: 'half' as const, label, run: () => setThemeChoice(c) })),
-      { id: 'settings', icon: 'settings', label: 'Settings…', hint: shortcutKeys('⌘,'), run: () => store.openSettings() },
+      { id: 'settings', icon: 'settings', label: 'Settings…', hint: shortcutKeys('Ctrl+,'), run: () => store.openSettings() },
       { id: 'models-settings', icon: 'spark', label: 'Models & Providers settings…', run: () => store.openSettings('models') },
       { id: 'intelligence-settings', icon: 'spark', label: 'Agent intelligence settings…', run: () => store.openSettings('intelligence') },
       { id: 'permissions', icon: 'shield', label: 'Permissions settings…', run: () => store.openSettings('permissions') },
@@ -1332,10 +1332,10 @@ function CommandPaletteOpen({ snap }: { snap: Snapshot }): ReactElement {
               <span className="prow__ico">{action.icon && <Icon name={action.icon} size={14} />}</span><span className="command-palette__label">{action.label}</span>{action.hint ? <span className="prow__kbd">{action.hint}</span> : null}
             </button>
           ))}
-          {filtered.length === 0 && <div className="modelpop__status" role="status">{needle.startsWith('/') ? <>No match. Press {shortcutKeys('⏎')} to send “{needle}” to the runtime.</> : 'No matching command.'}</div>}
+          {filtered.length === 0 && <div className="modelpop__status" role="status">{needle.startsWith('/') ? <>No match. Press {shortcutKeys('Enter')} to send “{needle}” to the runtime.</> : 'No matching command.'}</div>}
         </div>
         <div className="palette__foot">
-          <span><kbd>↑↓</kbd> select</span><span><kbd>{shortcutKeys('⏎')}</kbd> run</span>
+          <span><kbd>↑↓</kbd> select</span><span><kbd>{shortcutKeys('Enter')}</kbd> run</span>
           <span className="palette__hint">{needle.startsWith('/') ? 'Enter sends this command' : 'Type / for runtime commands'}</span>
           <button type="button" className="palette__close" aria-label="Close command palette" title="Close (Esc)" onClick={() => store.closePalette()}><kbd>Esc</kbd><T3Icon name="close" size={14} /></button>
         </div>

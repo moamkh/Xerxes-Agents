@@ -824,7 +824,7 @@ daemon, one-shot runs, `--resume` and `xerxes acp` read it at start.
   (`bunx --no-install`, `cargo --offline`).
 - **Commands:** `exec_command` runs only inside the no-network sandbox (see the safety floor below),
   in every permission mode, so inputs are read-only too. `unsandboxed: true` is refused, and with
-  no sandbox available (no bubblewrap on Linux, or a folder over 2,000 files) commands are refused.
+  no Docker Desktop Linux engine or cached sandbox image, commands are refused.
   Terminals (`pty_open`) are off.
 - **Remote MCP servers** over HTTP are refused; a loopback one still needs `allowPrivateNetwork`.
 - **Tested:** `test/localOnly.test.ts` starts the real one-shot CLI and daemon with this setting,

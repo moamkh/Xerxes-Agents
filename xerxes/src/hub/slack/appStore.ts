@@ -5,7 +5,8 @@
 import { protectNewWindowsPath, windowsPrivate } from '../../security/windowsPrivate.js'
 import { randomUUID } from 'node:crypto'
 import { lstatSync, readFileSync, type Stats } from 'node:fs'
-import { mkdir, open, rename, unlink } from 'node:fs/promises'
+import { ensurePrivateHubDirectory } from '../paths.js'
+import { open, rename, unlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { record } from './wire.js'
 
@@ -44,7 +45,7 @@ export function loadSlackApp(stateDir: string): SavedSlackApp | undefined {
 export async function saveSlackApp(stateDir: string, app: SavedSlackApp): Promise<void> {
   if (!slackClientValue(app.clientId) || !slackClientValue(app.clientSecret)) throw new Error('Invalid Slack app credentials.')
   const dir = resolve(stateDir), target = pathOf(dir)
-  await mkdir(dir, { recursive: true, mode: 0o700 })
+  await ensurePrivateHubDirectory(dir)
   await writePrivateJson(dir, target, { version: 1, client_id: app.clientId, client_secret: app.clientSecret }, 'slack-app.')
   cache.delete(target)
 }

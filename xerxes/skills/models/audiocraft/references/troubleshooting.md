@@ -23,13 +23,7 @@ python -c "from audiocraft.models import MusicGen; print('OK')"
 **Error**: `RuntimeError: ffmpeg not found`
 
 **Solutions**:
-```bash
-# Ubuntu/Debian
-sudo apt-get install ffmpeg
-
-# macOS
-brew install ffmpeg
-
+```powershell
 # Windows (using conda)
 conda install -c conda-forge ffmpeg
 

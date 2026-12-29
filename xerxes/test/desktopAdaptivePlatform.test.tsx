@@ -87,12 +87,12 @@ describe('adaptive desktop platform', () => {
   })
 
   test('normalizes shortcuts to Windows combinations', () => {
-    expect(shortcutKeys('⌘⇧D')).toBe('Ctrl+Shift+D')
-    expect(shortcutKeys('⌥⌘N')).toBe('Ctrl+Alt+N')
-    expect(shortcutKeys('⌃⇧↵')).toBe('Ctrl+Shift+Enter')
-    expect(shortcutKeys('⇧⌥F')).toBe('Shift+Alt+F')
-    expect(shortcutKeys('⏎')).toBe('Enter')
-    expect(shortcutKeys('⌘⌃K')).toBe('Ctrl+K')
+    expect(shortcutKeys('Shift+Ctrl+D')).toBe('Ctrl+Shift+D')
+    expect(shortcutKeys('Alt+Ctrl+N')).toBe('Ctrl+Alt+N')
+    expect(shortcutKeys('Ctrl+Shift+Enter')).toBe('Ctrl+Shift+Enter')
+    expect(shortcutKeys('Shift+Alt+F')).toBe('Shift+Alt+F')
+    expect(shortcutKeys('Enter')).toBe('Enter')
+    expect(shortcutKeys('Ctrl+Ctrl+K')).toBe('Ctrl+K')
   })
 
   test('uses computer labels for Windows provider rows and personalization', () => {

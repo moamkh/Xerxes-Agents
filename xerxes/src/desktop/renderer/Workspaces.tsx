@@ -80,7 +80,7 @@ export function PlanTab({ snap }: { snap: Snapshot }): ReactElement {
   if (!plan) {
     return snap.todos != null
       ? <Shell title="Plan & to-dos" {...(detail ? { detail } : {})}><div className="plan plan--tab"><TodoList items={snap.todos} /></div></Shell>
-      : <Shell title="Plan & to-dos"><TabEmpty icon="pause" hideMark={false} heading={snap.planMode ? 'Planning in progress' : 'No plan yet'} body={snap.planMode ? 'Plan mode is on. The agent explores and proposes a checklist here before editing files. Steer it from the composer.' : `Turn on Plan mode in the composer (Shift+Tab or ${shortcutKeys('⌘K')} → Plan mode), and the checklist the agent proposes appears here for review.`} /></Shell>
+      : <Shell title="Plan & to-dos"><TabEmpty icon="pause" hideMark={false} heading={snap.planMode ? 'Planning in progress' : 'No plan yet'} body={snap.planMode ? 'Plan mode is on. The agent explores and proposes a checklist here before editing files. Steer it from the composer.' : `Turn on Plan mode in the composer (Shift+Tab or ${shortcutKeys('Ctrl+K')} → Plan mode), and the checklist the agent proposes appears here for review.`} /></Shell>
   }
   return <Shell title="Plan & to-dos" {...(detail ? { detail } : {})}>
     <div className="plan plan--tab">

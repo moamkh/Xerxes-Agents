@@ -16,7 +16,7 @@ Before planning, find out what you actually have and whether it is free.
 
 - TPU: list the slices and their accelerator type and topology from the cloud CLI, and on a host ask the runtime how many local chips it sees. Note chips per host, number of hosts, and which hosts answer over SSH.
 - GPU: list devices, memory and current utilization (for example `nvidia-smi --query-gpu=index,name,memory.used,memory.total,utilization.gpu --format=csv`).
-- CPU: cores and memory (`nproc` or `sysctl -n hw.ncpu`, and free memory).
+- Check logical processors with `[Environment]::ProcessorCount` and available memory with `Get-CimInstance Win32_OperatingSystem | Select-Object FreePhysicalMemory` in PowerShell.
 - Busy check: a device already used by another process is not available. Never kill a process you did not start to free a device; report it and work around it.
 
 Write the inventory into the goal artifact as a table: device, count, unit size, free or busy, how to reach it.

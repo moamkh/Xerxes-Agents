@@ -151,7 +151,7 @@ describe('Track B — Antigravity ACP Swarm, Alt+S, Links, Artifacts & Subagents
     bridge.push('turn_end', { session_id: 'sess-agy-1' })
   })
 
-  test('2. Alt+S (code KeyS, macOS Option+S ß-safe) shortcut matcher and Shortcuts reference entry', async () => {
+  test('2. Alt+S (physical KeyS) shortcut matcher and Shortcuts reference entry', async () => {
     expect(isImmortalsShortcutEvent({ altKey: true, metaKey: false, ctrlKey: false, shiftKey: false, code: 'KeyS' })).toBe(true)
     for (const ev of [
       { altKey: true, metaKey: true, ctrlKey: false, shiftKey: false, code: 'KeyS' },
@@ -165,7 +165,7 @@ describe('Track B — Antigravity ACP Swarm, Alt+S, Links, Artifacts & Subagents
     expect(render(createElement(GlobalKeys, { snap, closeSurface: null }))).toBe('')
     expect(render(createElement(GlobalKeys, { snap, closeSurface: null, toggleSwarm: noop }))).toBe('')
     expect(typeof Shortcuts).toBe('function')
-    expectMarkupContainsAll(await Bun.file(new URL('../src/desktop/renderer/Shortcuts.tsx', import.meta.url)).text(), ['⌥S', 'Toggle Immortals Board'])
+    expectMarkupContainsAll(await Bun.file(new URL('../src/desktop/renderer/Shortcuts.tsx', import.meta.url)).text(), ['Alt+S', 'Toggle Immortals Board'])
   })
 
   test('3. Immortals entry points are visible on Antigravity ACP & swarm-capable ACP, hidden on idle Claude Code', () => {

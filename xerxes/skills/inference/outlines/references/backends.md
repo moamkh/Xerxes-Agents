@@ -44,12 +44,6 @@ model = outlines.models.transformers(
     "microsoft/Phi-3-mini-4k-instruct",
     device="cpu"
 )
-
-# Use Apple Silicon MPS
-model = outlines.models.transformers(
-    "microsoft/Phi-3-mini-4k-instruct",
-    device="mps"
-)
 ```
 
 ### Advanced Configuration
@@ -257,19 +251,6 @@ model = outlines.models.llamacpp("phi-4-mini-instruct.Q4_K_M.gguf")
 model = outlines.models.llamacpp("qwen2.5-7b-instruct.Q4_K_M.gguf")
 ```
 
-### Apple Silicon Optimization
-
-```python
-# Optimized for M1/M2/M3 Macs
-model = outlines.models.llamacpp(
-    "./models/llama-3.1-8b.Q4_K_M.gguf",
-    n_ctx=4096,
-    n_gpu_layers=-1,  # Use Metal GPU acceleration
-    use_mmap=True,    # Efficient memory mapping
-    n_threads=8       # Use performance cores
-)
-```
-
 ## vLLM (Production)
 
 ### Basic Setup
@@ -441,7 +422,7 @@ model = outlines.models.openai("gpt-3.5-turbo")
 - **Latency**: 30-150ms (single request)
 - **Throughput**: 20-150 tokens/sec (depends on quantization)
 - **Memory**: 0.5-2GB per 1B parameters (Q4-Q8)
-- **Best for**: CPU inference, Apple Silicon, edge deployment, low memory
+- **Best for**: CPU inference, edge deployment, low memory
 
 **vLLM:**
 - **Latency**: 30-100ms (single request)
@@ -519,7 +500,7 @@ model = outlines.models.llamacpp(
     n_batch=512       # Larger batch = faster
 )
 
-# Optimize for CPU (Apple Silicon)
+# Optimize for CPU
 model = outlines.models.llamacpp(
     "./models/model.Q4_K_M.gguf",
     n_ctx=4096,

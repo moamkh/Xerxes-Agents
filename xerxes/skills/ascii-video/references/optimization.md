@@ -28,20 +28,11 @@ def detect_hardware():
     else:
         workers = max(1, cpu_count)
 
-    # Memory detection (platform-specific)
+    # Use available Windows memory when psutil is installed.
     try:
-        if platform.system() == "Darwin":
-            import subprocess
-            mem_bytes = int(subprocess.check_output(["sysctl", "-n", "hw.memsize"]).strip())
-        elif platform.system() == "Linux":
-            with open("/proc/meminfo") as f:
-                for line in f:
-                    if line.startswith("MemTotal"):
-                        mem_bytes = int(line.split()[1]) * 1024
-                        break
-        else:
-            mem_bytes = 8 * 1024**3  # assume 8GB on unknown
-    except Exception:
+        import psutil
+        mem_bytes = psutil.virtual_memory().available
+    except ImportError:
         mem_bytes = 8 * 1024**3
 
     mem_gb = mem_bytes / (1024**3)
@@ -50,7 +41,7 @@ def detect_hardware():
     # Cap workers if memory is tight
     mem_per_worker_mb = 150
     max_workers_by_mem = int(mem_gb * 1024 * 0.6 / mem_per_worker_mb)  # use 60% of RAM
-    workers = min(workers, max_workers_by_mem)
+    workers = max(1, min(workers, max_workers_by_mem))
 
     # ffmpeg availability and codec support
     has_ffmpeg = shutil.which("ffmpeg") is not None

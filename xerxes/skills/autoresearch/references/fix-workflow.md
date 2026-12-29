@@ -557,7 +557,7 @@ When errors appear only in CI (not locally):
 | `env var not found` | Secret not in CI environment | Add secret to CI settings, reference via `${{ secrets.NAME }}` |
 | Permission denied | Missing IAM role / workflow permissions | Add `permissions:` block to workflow YAML |
 | Timeout | Slow test / missing cache | Add caching step, increase timeout, parallelize jobs |
-| Works locally, fails in CI | OS difference (macOS vs Linux) | Test in Docker matching CI OS; check path case sensitivity |
+| Works locally, fails in CI | Different Windows environments | Match the CI toolchain and check paths, permissions and line endings |
 | Flaky test in CI | Race condition or timing | Add retry logic, fix async handling, isolate test state |
 | Cache poisoning | Stale cache from broken state | Clear CI cache, add cache key version bump |
 

@@ -1,6 +1,7 @@
 # Xerxes PR Review — GitHub Actions template (Claude Code Action parity)
 #
-# Copy this file to .github/workflows/xerxes-review.yml in your repository.
+# Upstream reference only. This example uses the upstream Linux npm package.
+# For the Windows build see docs/github-action.md and .github/workflows/bun-ci.yml.
 # It reviews every pull request with a headless Xerxes turn and posts the
 # result as a PR comment. Everything is plain GitHub Actions plus the
 # published Bun package — no custom action repository required.

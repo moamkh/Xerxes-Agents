@@ -54,7 +54,9 @@ git diff --cc
 
 After resolving each conflict, stage that resolved path with `git add -- <path>` and inspect the staged merge with `git diff --cached`.
 
-Preserve the Windows-only direction of this fork. In particular, do not restore or re-enable macOS build, packaging, artifact, or CI targets while resolving conflicts. If the review is not acceptable, abandon the uncommitted merge with:
+Preserve the Windows-only direction of this fork. In particular, do not restore or re-enable macOS build, packaging, artifact, or CI targets while resolving conflicts. Run `bun test ./xerxes/test/nativeWorkflowContract.test.ts` to flag restored Apple components, installer assets, package scripts or CI targets before the full build. Inspect new code manually too. The test only recognizes known patterns.
+
+To abandon an uncommitted merge, run the following command.
 
 ```powershell
 git merge --abort

@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 // Modified for the Windows edition.
 
+import { protectNewWindowsPath } from '../src/security/windowsPrivate.js'
 import { removeTestDirectory } from './support/tempWorkspace.js'
 import { generateKeyPairSync } from 'node:crypto'
 import { mkdtemp } from 'node:fs/promises'
@@ -47,6 +48,7 @@ export function testSigner(): HubSigner {
 export async function tempDir(prefix = 'xh-srv-'): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), prefix))
   registerCleanup(() => removeTestDirectory(dir))
+  protectNewWindowsPath(dir, true)
   return dir
 }
 

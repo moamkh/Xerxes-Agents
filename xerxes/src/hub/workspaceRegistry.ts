@@ -2,11 +2,12 @@
 // Licensed under the Apache License, Version 2.0.
 // Modified for the Windows edition.
 
-import { chmod, lstat, mkdir, open, readFile, rename, rm } from 'node:fs/promises'
+import { protectNewWindowsPath } from '../security/windowsPrivate.js'
+import { chmod, lstat, open, readFile, rename, rm } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { isSshTarget } from '../daemon/sshTarget.js'
 import { withFileLock } from '../session/daemonTranscript.js'
-import { hubPaths } from './paths.js'
+import { ensurePrivateHubDirectory, hubPaths } from './paths.js'
 
 export type HubWorkspaceEndpoint =
   | { readonly kind: 'local'; readonly socketPath?: string }
@@ -334,8 +335,7 @@ export class WorkspaceRegistry {
 
   private async mutate(expected: number, change: (snapshot: HubWorkspaceRegistrySnapshot) => readonly HubWorkspace[]): Promise<HubWorkspaceRegistrySnapshot> {
     revision(expected)
-    await mkdir(dirname(this.path), { recursive: true, mode: 0o700 })
-    await chmod(dirname(this.path), 0o700)
+    await ensurePrivateHubDirectory(dirname(this.path))
     const lock = `${this.path}.lock`
     return withFileLock(lock, async () => {
       await chmod(lock, 0o600)
@@ -350,7 +350,7 @@ export class WorkspaceRegistry {
       const temporary = `${this.path}.${crypto.randomUUID()}.tmp`
       try {
         const file = await open(temporary, 'wx', 0o600)
-        try { await file.writeFile(content, 'utf8'); await file.sync() } finally { await file.close() }
+        try { protectNewWindowsPath(temporary); await file.writeFile(content, 'utf8'); await file.sync() } finally { await file.close() }
         await rename(temporary, this.path)
       } finally { await rm(temporary, { force: true }) }
       return next

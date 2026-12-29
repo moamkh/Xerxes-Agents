@@ -1,4 +1,4 @@
-# Xerxes Agents for VS Code
+# Xerxes Agents for VS Code on Windows x64
 
 Xerxes is a multi-agent coding runtime. This extension is a Xerxes chat in the VS Code sidebar: tasks with their agents, workflows, goals, approvals and questions, working on the folder you have open. Files open in the editor, changes in VS Code's diff, and Git in Source Control.
 
@@ -18,7 +18,7 @@ Your tasks, settings and providers are shared with the Xerxes desktop app and th
 
 | Command | What it does |
 | --- | --- |
-| **Xerxes: Send Selection to Xerxes** (`⌘⌥X` / `Ctrl+Alt+X`, or right-click) | Adds the selected code, with its file and lines, to the message box. |
+| **Xerxes: Send Selection to Xerxes** (`Ctrl+Alt+X`, or right-click) | Adds the selected code, with its file and lines, to the message box. |
 | **Xerxes: New Task** | Starts a new task. |
 | **Xerxes: Task History** | Switches to an earlier task in this folder. |
 | **Xerxes: Search Message History** | Searches every task's messages. |

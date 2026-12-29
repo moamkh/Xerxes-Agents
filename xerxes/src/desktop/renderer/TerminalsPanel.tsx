@@ -87,7 +87,7 @@ export function TerminalCard({ row, online, settings = false }: { row: TerminalR
       {row.canWrite && running && <form className="findwrap" onSubmit={e => { e.preventDefault(); if (draft.trim()) void control('write') }}>
         {settings && <label htmlFor={`${id}-input`}>Terminal input</label>}
         <input className="side__search findwrap__input" value={draft} aria-label="Terminal input" disabled={!online || pending !== null} spellCheck={false} {...(settings ? { id: `${id}-input` } : { placeholder: 'Send a line to this terminal…' })} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setDraft('') }} />
-        <button type="submit" className="btn btn--solid" disabled={!draft.trim() || !online || pending !== null}>{pending === 'write' ? 'Sending…' : `Send ${shortcutKeys('⏎')}`}</button>
+        <button type="submit" className="btn btn--solid" disabled={!draft.trim() || !online || pending !== null}>{pending === 'write' ? 'Sending…' : `Send ${shortcutKeys('Enter')}`}</button>
       </form>}
       <details className="terminal-row__diagnostics"><summary>Process details</summary><p>{row.kind}{row.pid ? ` · PID ${row.pid}` : ''}</p><p>{row.id}</p></details>
     </div>}

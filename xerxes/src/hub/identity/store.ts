@@ -1,8 +1,11 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
+import { protectNewWindowsPath, windowsPrivate } from '../../security/windowsPrivate.js'
+import { ensurePrivateHubDirectory } from '../paths.js'
 import type { Database, SQLQueryBindings, Statement } from 'bun:sqlite'
-import { chmod, mkdir, writeFile } from 'node:fs/promises'
+import { chmod, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
 import type { HubGrant } from '../../security/principal.js'
@@ -104,9 +107,16 @@ export class HubIdentityStore {
   }
 
   static async open(path: string): Promise<HubIdentityStore> {
-    await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-    await writeFile(path, '', { flag: 'a', mode: 0o600 })
-    await chmod(path, 0o600)
+    await ensurePrivateHubDirectory(dirname(path))
+    try {
+      await writeFile(path, '', { flag: 'wx', mode: 0o600 })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      if (process.platform === 'win32' && !windowsPrivate(path)) throw new Error('Hub identity database must be private to the current Windows user.')
+      if (process.platform !== 'win32') await chmod(path, 0o600)
+      return new HubIdentityStore(path)
+    }
+    protectNewWindowsPath(path)
     return new HubIdentityStore(path)
   }
 

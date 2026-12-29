@@ -39,6 +39,7 @@ async function writePrivate(path, text) {
   const handle = await open(path, 'wx', 0o600)
   try {
     run('icacls.exe', [path, '/inheritance:r', '/grant:r', '*' + sid + ':F', '*S-1-5-18:F'])
+    run('icacls.exe', [path, '/setowner', '*' + sid])
     await handle.writeFile(text)
   } finally { await handle.close() }
 }

@@ -3,13 +3,13 @@
 // Modified for the Windows edition.
 
 import { protectNewWindowsPath } from '../security/windowsPrivate.js'
-import { mkdir, readFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { atomicWriteJson } from '../core/atomicFs.js'
 
 import { normalizeRelayOrigin } from '../client/relayProtocol.js'
 import { normalizeOrigin } from './identity/core.js'
-import type { HubPaths } from './paths.js'
+import { ensurePrivateHubDirectory, type HubPaths } from './paths.js'
 
 export interface HubSettings { readonly publicOrigin?: string; readonly relayOrigin?: string; readonly host?: string; readonly port?: number }
 export class HubSettingsError extends Error {
@@ -65,7 +65,7 @@ export async function saveHubSettings(paths: Pick<HubPaths, 'stateDir'>, setting
     ...(settings.port === undefined ? {} : { port: settings.port }),
   }
   validate(wire, 'Hub settings')
-  await mkdir(paths.stateDir, { recursive: true, mode: 0o700 })
+  await ensurePrivateHubDirectory(paths.stateDir)
   await atomicWriteJson(hubSettingsPath(paths), wire, { mode: 0o600, beforeWrite: protectNewWindowsPath })
 }
 

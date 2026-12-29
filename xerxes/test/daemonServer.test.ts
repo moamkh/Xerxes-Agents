@@ -739,35 +739,37 @@ test("daemon /usage and usage.report cover the session and every imported profil
     runtime: new InMemoryDaemonRuntime(undefined, { currentProjectDirectory: directory, model: "protocol-model", sessionDirectory: join(directory, "sessions") })
   });
   const client = SocketTestClient.inMemory(server);
-  const previousEnvironment = { ...process.env };
-  process.env.XERXES_CLAUDE_USAGE_URL = "http://127.0.0.1:1/unreachable";
-  process.env.XERXES_CODEX_USAGE_URL = "http://127.0.0.1:1/unreachable";
-  process.env.XERXES_KIMI_USAGE_URL = "http://127.0.0.1:1/unreachable";
-  process.env.XERXES_ZAI_USAGE_URL = "http://127.0.0.1:1/unreachable";
-  process.env.XERXES_HOME = join(directory, "home"); process.env.CODEX_HOME = join(directory, "codex"); delete process.env.ANTHROPIC_AUTH_TOKEN
-  delete process.env.ANTHROPIC_OAUTH_TOKEN;
-  process.env.XERXES_CLAUDE_CODE_LOGIN = "off";
+  // Preserve Bun's case-insensitive Windows environment for the following suites.
+  const endpoint = "http://127.0.0.1:1/unreachable";
   try {
-    await client.rpc("initialize", { session_key: "usage-slash", project_dir: directory }); await client.next(eventFrame("init_done"))
-    await client.next(eventFrame("status_update")); const report = (await client.rpc("usage.report")).result as Record<string, unknown>
-    expect(report).toMatchObject({ ok: true, session: { model: "protocol-model", turn_count: 0 } });
-    const profiles = report.profiles as Array<Record<string, unknown>>;
-    expect(profiles.map((entry) => [entry.profile, entry.status])).toEqual([["zai", "error"], ["local", "unsupported"]]);
-    expect(profiles[0]).toMatchObject({ source: "zai", windows: [] }); expect(String(profiles[0]!.message)).not.toBe("")
-    expect(report.models).toBeUndefined();
+    await withEnv({
+      XERXES_CLAUDE_USAGE_URL: endpoint, XERXES_CODEX_USAGE_URL: endpoint,
+      XERXES_KIMI_USAGE_URL: endpoint, XERXES_ZAI_USAGE_URL: endpoint,
+      XERXES_HOME: join(directory, "home"), CODEX_HOME: join(directory, "codex"),
+      ANTHROPIC_AUTH_TOKEN: undefined, ANTHROPIC_OAUTH_TOKEN: undefined,
+      XERXES_CLAUDE_CODE_LOGIN: "off",
+    }, async () => {
+      await client.rpc("initialize", { session_key: "usage-slash", project_dir: directory }); await client.next(eventFrame("init_done"))
+      await client.next(eventFrame("status_update")); const report = (await client.rpc("usage.report")).result as Record<string, unknown>
+      expect(report).toMatchObject({ ok: true, session: { model: "protocol-model", turn_count: 0 } });
+      const profiles = report.profiles as Array<Record<string, unknown>>;
+      expect(profiles.map((entry) => [entry.profile, entry.status])).toEqual([["zai", "error"], ["local", "unsupported"]]);
+      expect(profiles[0]).toMatchObject({ source: "zai", windows: [] }); expect(String(profiles[0]!.message)).not.toBe("")
+      expect(report.models).toBeUndefined();
 
-    openModelUsageLedger(join(directory, "usage", "model-usage.sqlite"));
-    recordModelUsage({ model: "glm-4.6", profile: "zai", inputTokens: 1_000, outputTokens: 200 });
-    recordModelUsage({ model: "glm-4.6", profile: "zai", inputTokens: 500, outputTokens: 100 });
-    const withModels = (await client.rpc("usage.report")).result as Record<string, unknown>; expect(typeof withModels.models_since).toBe("number")
-    expect(withModels.models).toMatchObject([{ model: "glm-4.6", profile: "zai", calls: 2, input_tokens: 1_500, output_tokens: 300 }]); closeModelUsageLedger()
-    expect((await client.rpc("slash", { command: "/usage" })).result).toMatchObject({ ok: true });
-    const notification = (await client.next(eventFrame("notification"))).params?.payload as | Record<string, unknown> | undefined;
-    expect(notification?.category).toBe("slash"); const body = String(notification?.body); expect(body).toContain("Session · protocol-model")
-    expect(body).toContain("Turns"); expect(body).toContain("Plans & keys"); expect(body).toContain("zai · Z.ai"); expect(body).toContain("local · ollama")
-    expect(body).toContain("No usage limits published");
+      openModelUsageLedger(join(directory, "usage", "model-usage.sqlite"));
+      recordModelUsage({ model: "glm-4.6", profile: "zai", inputTokens: 1_000, outputTokens: 200 });
+      recordModelUsage({ model: "glm-4.6", profile: "zai", inputTokens: 500, outputTokens: 100 });
+      const withModels = (await client.rpc("usage.report")).result as Record<string, unknown>; expect(typeof withModels.models_since).toBe("number")
+      expect(withModels.models).toMatchObject([{ model: "glm-4.6", profile: "zai", calls: 2, input_tokens: 1_500, output_tokens: 300 }]); closeModelUsageLedger()
+      expect((await client.rpc("slash", { command: "/usage" })).result).toMatchObject({ ok: true });
+      const notification = (await client.next(eventFrame("notification"))).params?.payload as | Record<string, unknown> | undefined;
+      expect(notification?.category).toBe("slash"); const body = String(notification?.body); expect(body).toContain("Session · protocol-model")
+      expect(body).toContain("Turns"); expect(body).toContain("Plans & keys"); expect(body).toContain("zai · Z.ai"); expect(body).toContain("local · ollama")
+      expect(body).toContain("No usage limits published");
+    })
   } finally {
-    process.env = previousEnvironment; await client.close(); await server.stop(); await rm(directory, { force: true, recursive: true })
+    await client.close(); await server.stop(); await rm(directory, { force: true, recursive: true })
   }
 });
 

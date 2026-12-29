@@ -76,7 +76,6 @@ nvidia-smi dmon
 
 | Setup | Speed | Notes |
 |-------|-------|-------|
-| Apple M3 Max | 50 tok/s | Metal acceleration |
 | AMD 7950X (16c) | 35 tok/s | OpenBLAS |
 | Intel i9-13900K | 30 tok/s | AVX2 |
 

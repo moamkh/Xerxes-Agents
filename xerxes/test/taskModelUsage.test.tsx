@@ -111,7 +111,7 @@ test('the split counts tokens by where they ran and never invents a price', () =
 })
 
 test('Hybrid shows the split in the composer and the full breakdown in Usage', () => {
-  const here = process.platform === 'darwin' ? 'this Mac' : 'this computer'
+  const here = 'this computer'
   const task = { models: hybridTask.models!, advisor: hybridTask.advisor! }
   const chip = renderToStaticMarkup(createElement(ModelSplitChipView, { task, hybrid: true, onOpen: () => {} }))
   for (const s of [`97% on ${here}`, 'data-where="local"', 'data-where="cloud"', 'Advisor · claude-code/default (cloud)']) expect(chip).toContain(s)

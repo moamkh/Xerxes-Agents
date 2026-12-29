@@ -1,23 +1,14 @@
-# Xerxes documentation
+# Xerxes for Windows
 
 Xerxes is a Bun-native TypeScript agent runtime built around one global v35 JSON-RPC daemon. It serves the OpenTUI terminal client, Electron desktop app, VS Code extension, Mobile Web PWA, Hub, and external ACP bridges from shared typed contracts.
 
-Install `@xsimurgh/xerxes-agents` globally with Bun 1.3.12 or newer (the npm package named `xerxes` is unrelated):
-
-```sh
-bun add --global @xsimurgh/xerxes-agents
-xerxes doctor
-```
-
-Or run it once without installing globally:
-
-```sh
-bunx @xsimurgh/xerxes-agents
-```
-
 ## Quick start from source
 
-```sh
+Use Git for Windows and Bun 1.3.14 or newer on Windows x64. The upstream npm package follows a separate release channel.
+
+```powershell
+git clone --branch windows https://github.com/moamkh/Xerxes-Agents.git
+Set-Location Xerxes-Agents
 bun install --frozen-lockfile
 bun run check
 bun run test

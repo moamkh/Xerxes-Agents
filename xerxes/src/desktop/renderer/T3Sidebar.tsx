@@ -541,7 +541,7 @@ export function T3Sidebar({
           {runtimeStatus}
           <span className="t3-side__foot-utils" role="group" aria-label="App">
             <button type="button" className="t3-foot-link t3-foot-link--icon" disabled={!online} title="Usage & provider plans" aria-label="Usage" onClick={() => onOpen('usage')}><T3Icon name="barChart" size={14} /></button>
-            <button type="button" className="t3-foot-link t3-foot-link--icon vibes-foot__settings" title={`Settings (${shortcutKeys('⌘,')})`} aria-label="Settings" onClick={() => store.openSettings()}><T3Icon name="settingsGear" size={14} /></button>
+            <button type="button" className="t3-foot-link t3-foot-link--icon vibes-foot__settings" title={`Settings (${shortcutKeys('Ctrl+,')})`} aria-label="Settings" onClick={() => store.openSettings()}><T3Icon name="settingsGear" size={14} /></button>
           </span>
         </div>
       </footer>
