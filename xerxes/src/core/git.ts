@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 export const GIT_NULL_DEVICE = typeof process !== 'undefined' && process.platform === 'win32' ? 'NUL' : '/dev/null'
 export const GIT_NO_HOOKS_ARGS = ['-c', `core.hooksPath=${GIT_NULL_DEVICE}`] as const

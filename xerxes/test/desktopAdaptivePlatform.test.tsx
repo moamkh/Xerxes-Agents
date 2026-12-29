@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ProfileSnapshot } from '../src/client/personalization.js'
 import { PersonalizationImport } from '../src/desktop/renderer/PersonalizationImport.js'
-import { finalPathSegment, isMacPlatform, isWindowsPlatform, shortcutKeys } from '../src/desktop/renderer/platform.js'
+import { finalPathSegment, isWindowsPlatform, shortcutKeys } from '../src/desktop/renderer/platform.js'
 import { RailFiles } from '../src/desktop/renderer/RailLists.js'
 import { localMachineLabel } from '../src/desktop/renderer/runModeView.js'
 import { ScreenControlView } from '../src/desktop/renderer/ScreenControlSetting.js'
@@ -35,15 +35,12 @@ describe('adaptive desktop platform', () => {
   test('uses one OS source in priority order and falls back for SSR or a generic UA', () => {
     setProcessPlatform('win32')
     setNavigator('Win32', 'Mozilla/5.0 (Macintosh)', 'macOS')
-    expect(isMacPlatform()).toBe(true)
     expect(isWindowsPlatform()).toBe(false)
 
     setNavigator('Win32', 'Mozilla/5.0 (Macintosh)')
-    expect(isMacPlatform()).toBe(false)
     expect(isWindowsPlatform()).toBe(true)
 
     setNavigator('', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
-    expect(isMacPlatform()).toBe(true)
 
     setNavigator('', 'Bun/1.3.12')
     expect(isWindowsPlatform()).toBe(true)
@@ -51,12 +48,11 @@ describe('adaptive desktop platform', () => {
 
     Reflect.deleteProperty(globalThis, 'navigator')
     setProcessPlatform('darwin')
-    expect(isMacPlatform()).toBe(true)
-    expect(localMachineLabel()).toBe('this Mac')
+    expect(isWindowsPlatform()).toBe(false)
+    expect(localMachineLabel()).toBe('this computer')
 
     setNavigator('Linux x86_64', 'Bun/1.3.12')
     setProcessPlatform('win32')
-    expect(isMacPlatform()).toBe(false)
     expect(isWindowsPlatform()).toBe(false)
   })
 
@@ -67,11 +63,11 @@ describe('adaptive desktop platform', () => {
 
     setNavigator('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
     expect(THIS_MAC).toBe('This Mac')
-    expect(hostDisplayName(THIS_MAC)).toBe('This Mac')
+    expect(hostDisplayName(THIS_MAC)).toBe('This computer')
     expect(hostDisplayName('devbox')).toBe('devbox')
   })
 
-  test('displays final segments for Windows, UNC and mac paths without changing the path', () => {
+  test('displays final segments for Windows, UNC and remote paths without changing the path', () => {
     expect(finalPathSegment('C:\\work\\project\\src\\')).toBe('src')
     expect(finalPathSegment('C:\\')).toBe('C:')
     expect(finalPathSegment('\\\\server\\share\\project\\')).toBe('project')
@@ -79,25 +75,24 @@ describe('adaptive desktop platform', () => {
     expect(finalPathSegment('/Users/alice/project/')).toBe('project')
     expect(finalPathSegment('/System/Library')).toBe('Library')
 
-    const windowsPath = 'C:\\work\\project\\src\\App.tsx', macPath = '/Users/alice/project/lib/util.ts'
+    const windowsPath = 'C:\\work\\project\\src\\App.tsx', remotePath = '/Users/alice/project/lib/util.ts'
     const html = renderToStaticMarkup(<RailFiles files={[
       { path: windowsPath, adds: 1, dels: 0, isNew: false },
-      { path: macPath, adds: 0, dels: 1, isNew: false },
+      { path: remotePath, adds: 0, dels: 1, isNew: false },
     ] as never} onOpen={() => {}} />)
     expect(html).toContain('>src/</span>App.tsx')
     expect(html).toContain('>lib/</span>util.ts')
     expect(html).toContain(`title="${windowsPath}`)
-    expect(html).toContain(`title="${macPath}`)
+    expect(html).toContain(`title="${remotePath}`)
   })
 
-  test('keeps Mac glyphs and emits clean Windows combinations', () => {
-    expect(shortcutKeys('⌃⇧↵', true)).toBe('⌃⇧↵')
-    expect(shortcutKeys('⌘⇧D', false)).toBe('Ctrl+Shift+D')
-    expect(shortcutKeys('⌥⌘N', false)).toBe('Ctrl+Alt+N')
-    expect(shortcutKeys('⌃⇧↵', false)).toBe('Ctrl+Shift+Enter')
-    expect(shortcutKeys('⇧⌥F', false)).toBe('Shift+Alt+F')
-    expect(shortcutKeys('⏎', false)).toBe('Enter')
-    expect(shortcutKeys('⌘⌃K', false)).toBe('Ctrl+K')
+  test('normalizes shortcuts to Windows combinations', () => {
+    expect(shortcutKeys('⌘⇧D')).toBe('Ctrl+Shift+D')
+    expect(shortcutKeys('⌥⌘N')).toBe('Ctrl+Alt+N')
+    expect(shortcutKeys('⌃⇧↵')).toBe('Ctrl+Shift+Enter')
+    expect(shortcutKeys('⇧⌥F')).toBe('Shift+Alt+F')
+    expect(shortcutKeys('⏎')).toBe('Enter')
+    expect(shortcutKeys('⌘⌃K')).toBe('Ctrl+K')
   })
 
   test('uses computer labels for Windows provider rows and personalization', () => {
@@ -115,7 +110,7 @@ describe('adaptive desktop platform', () => {
     expect(html).not.toContain('this Mac')
   })
 
-  test('explains shared-window Windows input without macOS permission setup and preserves Mac help', () => {
+  test('explains shared-window Windows input without obsolete permission prompts', () => {
     setNavigator('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')
     const windows = renderToStaticMarkup(<ScreenControlView state={{ enabled: false, available: false, autonomous: false }} busy={false} onChange={() => {}} />)
     expect(windows).toContain('Native computer use is not available in this Windows runtime')
@@ -130,11 +125,5 @@ describe('adaptive desktop platform', () => {
     expect(windows).not.toContain('Screen Recording')
     expect(windows).not.toContain('Notes and TextEdit')
 
-    setNavigator('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
-    const mac = renderToStaticMarkup(<ScreenControlView state={{ enabled: false, available: true, autonomous: false }} busy={false} onChange={() => {}} />)
-    expect(mac).toContain('macOS Screen Recording and Accessibility')
-    expect(mac).toContain('System Settings')
-    expect(mac).toContain('Notes and TextEdit')
-    expect(mac).not.toContain('require a shared window')
   })
 })

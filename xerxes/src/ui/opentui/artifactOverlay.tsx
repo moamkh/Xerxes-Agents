@@ -1,7 +1,9 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 /** @jsxImportSource @opentui/react */
-import { MacOSScrollAccel, type ScrollBoxRenderable } from '@opentui/core'
+import { type ScrollBoxRenderable } from '@opentui/core'
+import { createWheelAcceleration } from '../lib/wheelAcceleration.js'
 import { useKeyboard, usePaste, useTerminalDimensions } from '@opentui/react'
 import { useStore } from '@nanostores/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -130,7 +132,7 @@ export function ArtifactOverlay({ copyFn, initialQuery, t }: ArtifactOverlayProp
   const selectedIndex = !filtered.length ? -1 : Math.max(0, filtered.findIndex(r => r.id === selectedId))
   const activeSummary = selectedIndex >= 0 ? filtered[selectedIndex] : undefined
   const activeId = activeSummary?.id ?? ''
-  const scrollAccel = useMemo(() => new MacOSScrollAccel({ A: 0.75, maxMultiplier: 5, tau: 3.2 }), [])
+  const scrollAccel = useMemo(createWheelAcceleration, [])
 
   useEffect(() => {
     let current = true

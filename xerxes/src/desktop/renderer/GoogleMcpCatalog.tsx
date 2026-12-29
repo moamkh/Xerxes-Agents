@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react'
 import { isPlainObject } from '../../client/wireSchema.js'
@@ -7,7 +8,6 @@ import { desktopError } from './desktopRpc.js'
 import { isVscodeHost } from './host.js'
 import { isWindowsPlatform } from './platform.js'
 import { SettingsActionRow, SettingsSection } from './panelPrimitives.js'
-import { isMacPlatform } from './runModeView.js'
 import { store, type Snapshot } from './store.js'
 
 type Service = 'gmail' | 'calendar'
@@ -25,7 +25,7 @@ const SERVICES = [
   { id: 'gmail', label: 'Gmail', description: 'Read mail and compose messages', scopes: ['gmail.readonly', 'gmail.compose'] },
   { id: 'calendar', label: 'Google Calendar', description: 'Read and manage events on your primary calendar only', scopes: ['calendar.events.owned'] },
 ] as const
-const LOCAL_ONLY = 'Google connections are available only in the local macOS or Windows Desktop app. Remote workspaces and VS Code are not supported.'
+const LOCAL_ONLY = 'Google connections are available only in the local Windows Desktop app. Remote workspaces and VS Code are not supported.'
 // Override shared single-line row subtitles locally, including form labels and scopes.
 const WRAPPED_TEXT: CSSProperties = { whiteSpace: 'normal', overflow: 'visible', textOverflow: 'clip', overflowWrap: 'anywhere', display: 'block', maxHeight: 'none', WebkitLineClamp: 'unset' }
 
@@ -130,7 +130,7 @@ export function GoogleMcpCatalog({ snap }: { snap: Snapshot }): ReactElement {
   const [status, setStatus] = useState<GoogleMcpStatus | null>(null)
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const operation = useRef<AbortController | null>(null)
-  const allowed = googleMcpAllowed(snap, isMacPlatform() || isWindowsPlatform(), isVscodeHost())
+  const allowed = googleMcpAllowed(snap, isWindowsPlatform(), isVscodeHost())
   const unavailable = !allowed ? (snap.storageScope === '' && snap.connection !== 'online' ? 'Connect to the local workspace daemon to manage Google connections.' : LOCAL_ONLY) : ''
   const run = async (action: GoogleAction): Promise<void> => {
     if (!allowed || (operation.current && !operation.current.signal.aborted)) return
@@ -143,7 +143,7 @@ export function GoogleMcpCatalog({ snap }: { snap: Snapshot }): ReactElement {
     setBusy(true); setError('')
     const check = () => {
       const current = store.getSnapshot()
-      if (!googleMcpAllowed(current, isMacPlatform() || isWindowsPlatform(), isVscodeHost()) || current.sessionKey !== snap.sessionKey) throw new Error(LOCAL_ONLY)
+      if (!googleMcpAllowed(current, isWindowsPlatform(), isVscodeHost()) || current.sessionKey !== snap.sessionKey) throw new Error(LOCAL_ONLY)
     }
     try {
       await runGoogleMcpAction(async params => {

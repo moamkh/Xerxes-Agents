@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { describe, expect, test } from 'bun:test'
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -266,13 +267,13 @@ describe('discoverExternalAcpAgents priority order & custom config validation', 
       const tilde = join(home, 'bin', 'agy.exe')
       expect(resolveExecutablePath('~/bin/agy.exe', { env: { USERPROFILE: home }, binaryExists: p => p === tilde })).toBe(tilde)
 
-      const homebrewAgy = join('/opt/homebrew/bin', 'agy'), localClaude = join('/usr/local/bin', 'claude')
-      const homebrewOnly = discoverExternalAcpAgents({
+      const externalAgy = join('/external/bin', 'agy'), localClaude = join('/usr/local/bin', 'claude')
+      const outsidePath = discoverExternalAcpAgents({
         env: { USERPROFILE: home, Path: '' }, homeDir: home,
-        binaryExists: p => p === homebrewAgy || p === localClaude, readConfigText: () => undefined,
+        binaryExists: p => p === externalAgy || p === localClaude, readConfigText: () => undefined,
       })
-      expect(homebrewOnly.find(agent => agent.id === 'claude-code')?.available).toBe(false)
-      expect(homebrewOnly.find(agent => agent.id === 'antigravity')?.available).toBe(false)
+      expect(outsidePath.find(agent => agent.id === 'claude-code')?.available).toBe(false)
+      expect(outsidePath.find(agent => agent.id === 'antigravity')?.available).toBe(false)
       return
     }
     const executable = join('/usr/bin', 'agy')
@@ -1033,7 +1034,7 @@ describe('Codex ACP compatibility', () => {
 
   test('discovers the managed adapter outside PATH without superseding explicit commands or global installs', () => {
     const home = join(tmpdir(), 'Account With Spaces')
-    const data = process.platform === 'darwin' ? join(home, 'Library', 'Application Support', 'Zed') : join(home, '.local', 'share', 'zed')
+    const data = join(home, '.local', 'share', 'zed')
     const adapter = join(data, 'external_agents', 'registry', 'npx', 'codex-acp', 'node_modules', '@agentclientprotocol', 'codex-acp', 'dist', 'index.js')
     const bin = join(home, '.local', 'bin')
     const installed = new Set([join(bin, 'codex'), join(bin, 'bun')])
@@ -1042,12 +1043,7 @@ describe('Codex ACP compatibility', () => {
     }).find(item => item.id === 'codex')
     expect(discover()?.transport).toBe('codex-exec-json')
     installed.add(adapter)
-    if (process.platform === 'darwin') {
-      installed.add('/opt/homebrew/bin/codex')
-      expect(discover({ PATH: '/opt/homebrew/bin:/usr/bin' })?.env?.CODEX_PATH).toBe(join(bin, 'codex'))
-      installed.delete('/opt/homebrew/bin/codex')
-    }
-    if (process.platform === 'darwin' || process.platform === 'linux') {
+    if (process.platform === 'linux') {
       expect(discover()).toMatchObject({ transport: 'acp', args: [adapter], env: { CODEX_PATH: join(bin, 'codex') } })
       expect(discover({ CODEX_PATH: '/opt/custom/codex' })?.env).toBeUndefined()
       installed.delete(join(bin, 'codex'))

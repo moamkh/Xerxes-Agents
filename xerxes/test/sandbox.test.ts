@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { realpath } from 'node:fs/promises'
 
@@ -75,7 +76,7 @@ test('local sandbox selects the first available platform runner and reports enfo
 test('local sandbox fails closed when no platform runner is available', async () => {
   const router = new SandboxRouter({
     config: { mode: SandboxMode.STRICT, sandboxedTools: ['exec_command'], backendType: 'local' },
-    localSandboxHost: { platform: 'darwin', async probe() { return unavailProbe(['runner unavailable']) }, async execute() { throw new Error('must not execute without an available runner') } },
+    localSandboxHost: { platform: 'win32', async probe() { return unavailProbe(['runner unavailable']) }, async execute() { throw new Error('must not execute without an available runner') } },
   })
   await expect(router.executeInSandbox(subReq('exec_command', { cmd: 'pwd' }))).rejects.toBeInstanceOf(LocalSandboxUnavailableError)
   expect(router.backend?.getCapabilities?.()).toMatchObject({ backend: 'local', available: false, enforcement: 'none', failClosed: true })

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expectPrivate } from './support/privatePaths.js'
 import { afterEach, describe, expect, test } from 'bun:test'
@@ -172,9 +173,10 @@ describe('E2EE Cloudflare Worker relay: full end-to-end integration', () => {
   test('supports Relay-only hub setup (no Tailscale), Dual mode (Tailscale + Relay together), hub relay CLI, and smart hub pair', async () => {
     const relayOnlyDir = await tempDir('xh-setup-relay-only-'), relayOnlyPaths = hubPaths({ XERXES_HOME: relayOnlyDir }), relayOnlyCalls: string[][] = [], relayOnlyLines: string[] = []
     const relayOnlyResult = await runHubSetup(
-      { paths: relayOnlyPaths, environment: { USER: 'alice' }, executable: '/opt/bun', scriptPath: '/opt/xerxes/cli.js', relayOrigin: RELAY_ORIGIN, service: false },
-      { platform: 'darwin', home: relayOnlyDir, tailscale: 'tailscale', run: async argv => (relayOnlyCalls.push([...argv]), { code: 0, stdout: '', stderr: '', timedOut: false }), sleep: async () => undefined, fetchHealth: async () => true, out: l => relayOnlyLines.push(l), err: l => relayOnlyLines.push(l) },
+      { paths: relayOnlyPaths, environment: { USER: 'alice' }, executable: '/opt/bun', scriptPath: 'C:/Program Files/Xerxes/cli.js', relayOrigin: RELAY_ORIGIN },
+      { platform: 'win32', home: relayOnlyDir, tailscale: 'tailscale', run: async argv => (relayOnlyCalls.push([...argv]), { code: 0, stdout: '', stderr: '', timedOut: false }), sleep: async () => undefined, fetchHealth: async () => true, out: l => relayOnlyLines.push(l), err: l => relayOnlyLines.push(l) },
     )
+    expect(relayOnlyLines.some(line => line.includes("PowerShell and keep it open: & '/opt/bun' 'C:/Program Files/Xerxes/cli.js' 'hub' 'run'"))).toBe(true)
     expect(relayOnlyCalls.some(a => a[0] === 'tailscale')).toBe(false); expect(relayOnlyResult.origin).toBe(RELAY_ORIGIN); expect(relayOnlyResult.relayOrigin).toBe(RELAY_ORIGIN)
     expect(relayOnlyLines.some(l => l.includes(`${RELAY_ORIGIN}/pair#r1.`))).toBe(true)
     expect((await loadHubSettings(relayOnlyPaths)).relayOrigin).toBe(RELAY_ORIGIN); expect((await loadHubSettings(relayOnlyPaths)).publicOrigin).toBeUndefined()

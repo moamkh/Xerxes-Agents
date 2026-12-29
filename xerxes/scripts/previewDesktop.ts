@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 /** Isolated native renderer verification. No daemon, credentials, or real sessions. */
 import {resolve,join} from 'node:path'
@@ -8,9 +9,7 @@ import {mkdtemp} from 'node:fs/promises'
 import {themeStylesheet} from '../src/desktop/tokens.js'
 import {mkdir,copyFile,writeFile} from 'node:fs/promises'
 const root=resolve(import.meta.dir, '../..'),out=await mkdtemp(join(tmpdir(),'xerxes-desktop-qa-'))
-const electronExecutable=process.platform==='darwin'
-  ?join(root,'node_modules','electron','dist','Electron.app','Contents','MacOS','Electron')
-  :join(root,'node_modules','electron','dist',process.platform==='win32'?'electron.exe':'electron')
+const electronExecutable=join(root,'node_modules','electron','dist','electron.exe')
 await mkdir(out,{recursive:true})
 const verifyVoice = Bun.argv.includes('--verify-live-voice')
 const result=await Bun.build({entrypoints:[join(root,'xerxes','test','fixtures','desktop','preview.tsx')],outdir:out,target:'browser',format:'esm',

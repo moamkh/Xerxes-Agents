@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { existsSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
@@ -11,11 +12,11 @@ import { errorMessage } from '../core/parse.js'
 import type { TerminalHandle, TerminalRegistry } from '../runtime/terminalRegistry.js'
 import { WorkspacePathResolver } from '../tools/pathSafety.js'
 
-const TIOCSCTTY: Partial<Record<NodeJS.Platform, number>> = { darwin: 0x20007461, freebsd: 0x20007461, openbsd: 0x20007461, linux: 0x540e }
+const TIOCSCTTY: Partial<Record<NodeJS.Platform, number>> = { freebsd: 0x20007461, openbsd: 0x20007461, linux: 0x540e }
 let perlPath: string | null | undefined
 
 function controllingTerminalHelper(): string | null {
-  if (perlPath === undefined) perlPath = ['/usr/bin/perl', '/bin/perl', '/usr/local/bin/perl', '/opt/homebrew/bin/perl'].find(p => existsSync(p)) ?? null
+  if (perlPath === undefined) perlPath = ['/usr/bin/perl', '/bin/perl', '/usr/local/bin/perl'].find(p => existsSync(p)) ?? null
   return perlPath
 }
 
@@ -102,7 +103,7 @@ export class PtySessionManager {
     } catch (error) {
       mirror?.close(null)
       if (error instanceof Error && error.message.includes('PTY not supported')) {
-        throw new Error('Interactive PTY sessions are unavailable in this Bun runtime on this platform. Use a non-interactive command, or run Xerxes in WSL2 or on a supported Linux/macOS host.')
+        throw new Error('Interactive PTY sessions are unavailable in this Bun runtime on this platform. Use a non-interactive command, or connect to a remote shell.')
       }
       throw error
     }

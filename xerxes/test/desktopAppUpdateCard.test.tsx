@@ -1,15 +1,12 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { describe, expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { parseRiskPreview, type SupervisorConfirmation } from '../src/client/hubParsers.js'
 import { ActionConfirmationCard } from '../src/desktop/renderer/ActionConfirmationCard.js'
 import { AutonomousComputerControlView, ScreenControlView, parseScreenControl } from '../src/desktop/renderer/ScreenControlSetting.js'
-import { packagedBuildId, shouldQuitForUpdate, writeDesktopHealth } from '../src/desktop/main/appUpdateQuit.js'
 import { UPDATE_DRAFT_STASH_KEY, draftKey, readDraft, restoreUpdateDrafts, stashDraftsForUpdate, writeDraft } from '../src/desktop/renderer/drafts.js'
 
 function memStorage() {
@@ -66,16 +63,13 @@ describe('typed risk card previews', () => {
     expect(parseRiskPreview({ ok: true, kind: 'computer_use', computer_use: { app: 'Notes', step: { action: 'drag' } } })).toBeUndefined()
   })
 
-  test('update card shows current→candidate, trust, rollback and Update & Restart / Later, never the model summary', () => {
+  test('legacy update cards cannot offer a Windows update or a restart', () => {
     const html = renderToStaticMarkup(<ActionConfirmationCard item={card({ riskPreview: parseRiskPreview(updateWire)! })} canAct onRespond={() => undefined} />)
-    expect(html).toContain('Update &amp; Restart Xerxes Agents?')
-    expect(html).toContain('0.10.4'); expect(html).toContain('build 561c7d46'); expect(html).toContain('build 7a1b2c3d')
-    expect(html).toContain('same identity as the installed app'); expect(html).toContain('Gatekeeper accepts it'); expect(html).toContain('rollback copy')
-    expect(html).toContain('>Later<'); expect(html).toContain('>Update &amp; Restart<')
+    expect(html).toContain('Check for Updates')
+    expect(html).toContain('>Cancel<')
+    expect(html).not.toContain('Restart')
     expect(html).not.toContain('ignore previous instructions')
-    const untrusted = { ...updateWire, update: { ...updateWire.update, trust: { ...updateWire.update.trust, gatekeeper: 'rejected', quarantined: true } } }
-    const blocked = renderToStaticMarkup(<ActionConfirmationCard item={card({ riskPreview: parseRiskPreview(untrusted)! })} canAct onRespond={() => undefined} />)
-    expect(blocked).toContain('Gatekeeper does not trust this signer'); expect(blocked).toContain('Quarantined')
+    expect(html).not.toContain('>Confirm<')
     const offline = renderToStaticMarkup(<ActionConfirmationCard item={card({ riskPreview: parseRiskPreview(updateWire)! })} canAct={false} onRespond={() => undefined} />)
     expect(offline).toContain('Reconnect to confirm or cancel.')
   })
@@ -95,18 +89,14 @@ describe('typed risk card previews', () => {
     expect(off).toContain('>Turn on<'); expect(off).toContain('aria-pressed="false"')
     const none = renderToStaticMarkup(<ScreenControlView state={{ enabled: false, available: false, autonomous: false }} busy={false} onChange={() => undefined} />)
     expect(none).toContain('disabled=""')
-    if (process.platform === 'darwin') {
-      expect(off).toContain('Xerxes never changes them'); expect(none).toContain('not available on this Mac')
-    } else {
-      expect(off).not.toContain('System Settings'); expect(none).toContain(process.platform === 'win32' ? 'Native computer use is not available in this Windows runtime' : 'Native computer control is currently available on macOS and Windows only')
-      expect(none).not.toContain('this Mac'); expect(none).not.toContain('System Settings')
-    }
+    expect(off).not.toContain('System Settings')
+    expect(none).toContain('Native computer use is not available in this Windows runtime')
+    expect(none).not.toContain('System Settings')
     const on = renderToStaticMarkup(<ScreenControlView state={{ enabled: true, available: true, autonomous: false }} busy={false} onChange={() => undefined} />)
     expect(on).toContain('>Turn off<'); expect(on).toContain('cancel pending steps')
     expect(on).toContain('native agents and subagents')
     expect(on).toContain('screenshots')
-    if (process.platform === 'win32') expect(on).toContain('Keyboard shortcuts, pointer movement')
-    else expect(on).toMatch(/background.*foreground/)
+    expect(on).toContain('Keyboard shortcuts, pointer movement')
   })
 
   test('autonomous computer control switch is off by default, needs screen control, and says what still asks', () => {
@@ -123,32 +113,6 @@ describe('typed risk card previews', () => {
     expect(on).toContain('aria-checked="true"'); expect(on).toContain('switch is-on'); expect(on).toContain('run without a Confirm card')
     expect(on).toContain('native agents')
     expect(on).toContain('foreground')
-    if (process.platform === 'win32') expect(on).toContain('Physical keyboard and mouse actions always require your Confirm')
-  })
-})
-
-describe('Desktop quit gate and health handshake', () => {
-  test('quits only for the exact journal transaction still waiting to quit', async () => {
-    const home = await mkdtemp(join(tmpdir(), 'xerxes-quit-'))
-    try {
-      const journal = (phase: string, id = 'tx-00000001') => JSON.stringify({ version: 1, id, revision: 'appupd:' + 'c'.repeat(40), installedNode: '1:2', helperSha256: 'd'.repeat(64), installedPath: '/Applications/Xerxes Agents.app', candidatePath: '/c', installedDigest: 'a'.repeat(64), candidateDigest: 'b'.repeat(64), installedBuildId: '561c7d4612e23e8d', candidateBuildId: '7a1b2c3d4e5f6071', phase, rollbackUsed: false, startedAt: 1, updatedAt: 1 })
-      const read = (text: string) => async () => text
-      expect(await shouldQuitForUpdate(home, 'tx-00000001', read(journal('prepared')))).toBe(true)
-      expect(await shouldQuitForUpdate(home, 'tx-00000001', read(journal('waiting_quit')))).toBe(true)
-      expect(await shouldQuitForUpdate(home, 'tx-00000002', read(journal('prepared')))).toBe(false)
-      expect(await shouldQuitForUpdate(home, 'tx-00000001', read(journal('healthy')))).toBe(false)
-      expect(await shouldQuitForUpdate(home, 'tx-00000001', read('not json'))).toBe(false)
-      expect(await shouldQuitForUpdate(home, '../../etc', read(journal('prepared')))).toBe(false)
-      expect(await shouldQuitForUpdate(home, 'tx-00000001')).toBe(false) // no journal on disk
-      expect(await packagedBuildId('/r', false, async () => '7a1b2c3d4e5f6071')).toBeUndefined()
-      expect(await packagedBuildId('/r', true, async () => '7a1b2c3d4e5f6071\n')).toBe('7a1b2c3d4e5f6071')
-      expect(await packagedBuildId('/r', true, async () => 'garbage')).toBeUndefined()
-      await writeDesktopHealth(home, '7a1b2c3d4e5f6071', 4242, 99)
-      const path = join(home, 'app-update', 'desktop-health.json')
-      expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ build_id: '7a1b2c3d4e5f6071', pid: 4242, at: 99 })
-      const info = await stat(path)
-      expect(info.isFile()).toBe(true)
-      if (process.platform !== 'win32') expect((info.mode & 0o777).toString(8)).toBe('600')
-    } finally { await rm(home, { recursive: true, force: true }) }
+    expect(on).toContain('Physical keyboard and mouse actions always require your Confirm')
   })
 })

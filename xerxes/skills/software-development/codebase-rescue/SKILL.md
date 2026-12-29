@@ -3,9 +3,10 @@ name: codebase-rescue
 description: Take over a messy inherited codebase (no tests, tangled modules, broken parts, sloppy types) and restructure or rebuild it incrementally without breaking what works. Use when the user says a codebase is a mess, legacy, unmaintainable, or needs a rescue, rebuild, re-architecture, or cleanup across many files.
 version: 1.0.0
 author: Xerxes Agent
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [legacy-code, refactor, architecture, rescue, rewrite, characterization-tests, strangler-fig]
 ---
+<!-- Modified for the Windows edition. -->
 
 # Codebase Rescue
 

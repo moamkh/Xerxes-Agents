@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { describe, expect, test } from 'bun:test'
 import { chmod, cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
@@ -9,7 +10,6 @@ import {
   RELEASE_PACKAGE_MINIMUM_BUN_VERSION,
   RELEASE_PACKAGE_NAME,
   RELEASE_REQUIRED_TUI_DEPENDENCIES,
-  dryRunReleasePublish,
   parseReleasePackageCommand,
   prepareReleasePackage,
   validateReleasePackage,
@@ -75,16 +75,17 @@ describe('native release package staging', () => {
 
     const metadata = JSON.parse(await readFile(join(packageDirectory, 'package.json'), 'utf8')) as Record<string, unknown>
     expect(metadata).toMatchObject({
+      os: ['win32'], cpu: ['x64'],
       bin: { xerxes: './bin/xerxes', 'xerxes-acp': './bin/xerxes-acp', 'xerxes-agents': './bin/xerxes-agents' },
-      bugs: { url: 'https://github.com/erfanzar/Xerxes-Agents/issues' },
+      bugs: { url: 'https://github.com/moamkh/Xerxes-Agents/issues' },
       description: 'Bun-native coding agent with OpenTUI, persistent sessions, policy-controlled tools, MCP, and live multi-agent orchestration.',
       dependencies: { '@opentui/core': '0.4.3', '@opentui/react': '0.4.3', react: '^19.2.4' },
       engines: { bun: `>=${RELEASE_PACKAGE_MINIMUM_BUN_VERSION}` },
       files: ['bin', 'skills', 'ui', 'LICENSE', 'README.md', 'release-manifest.json'],
-      homepage: 'https://github.com/erfanzar/Xerxes-Agents#readme',
+      homepage: 'https://github.com/moamkh/Xerxes-Agents#readme',
       keywords: ['ai', 'agent', 'coding-agent', 'multi-agent', 'developer-tools', 'llm', 'cli', 'bun', 'typescript', 'terminal', 'tui', 'opentui', 'mcp'],
-      name: RELEASE_PACKAGE_NAME, private: false, publishConfig: { access: 'public' },
-      repository: { type: 'git', url: 'git+https://github.com/erfanzar/Xerxes-Agents.git' },
+      name: RELEASE_PACKAGE_NAME, private: true,
+      repository: { type: 'git', url: 'git+https://github.com/moamkh/Xerxes-Agents.git' },
       type: 'module', version: '1.2.3',
     })
     expect(Object.keys(metadata.dependencies as Record<string, string>)).toEqual([...RELEASE_REQUIRED_TUI_DEPENDENCIES])
@@ -123,13 +124,14 @@ describe('native release package staging', () => {
     await expect(validateReleasePackage({ archivePath, packageDirectory })).resolves.toMatchObject({ version: '1.2.3' })
   }))
 
-  test('safely dry-runs Bun publish for an exactly validated release archive', () => withReleaseFixture(async (repositoryRoot, packageDirectory) => {
-    const archivePath = join(repositoryRoot, 'xerxes-publish-dry-run.tgz')
+  test('Windows packages remain private and the packaging CLI rejects publishing', () => withReleaseFixture(async (repositoryRoot, packageDirectory) => {
     await prepareReleasePackage({ outputDirectory: packageDirectory, repositoryRoot })
-    await packReleaseDirectory(packageDirectory, archivePath)
-    const report = await dryRunReleasePublish({ archivePath, expectedVersion: 'v1.2.3', packageDirectory })
-    expect(report).toMatchObject({ packageDirectory, version: '1.2.3' })
-    expect(report.output).toContain(`${RELEASE_PACKAGE_NAME}@1.2.3`)
+    const metadata = await Bun.file(join(packageDirectory, 'package.json')).json()
+    expect(metadata.name).toBe('@moamkh/xerxes-agents-windows')
+    expect(metadata.private).toBe(true)
+    expect(metadata.publishConfig).toBeUndefined()
+    expect(() => parseReleasePackageCommand(['publish'])).toThrow('Unknown release package command')
+    expect(() => parseReleasePackageCommand(['publish-dry-run'])).toThrow('Unknown release package command')
   }))
 
   test('rejects packed archives with tampered, missing, or unexpected files', () => withReleaseFixture(async (repositoryRoot, packageDirectory) => {
@@ -179,8 +181,5 @@ describe('native release package staging', () => {
     expect(parseReleasePackageCommand(['prepare', '--output', '/tmp/release', '--expected-version', 'v1.2.3']))
       .toEqual({ archivePath: undefined, expectedVersion: 'v1.2.3', kind: 'prepare', outputDirectory: '/tmp/release', packageDirectory: undefined })
     expect(() => parseReleasePackageCommand(['check', '--package', '/tmp/release', '--output', '/tmp/other'])).toThrow('only accepts')
-    expect(parseReleasePackageCommand(['publish-dry-run', '--package', '/tmp/release', '--archive', '/tmp/xerxes-agents.tgz']))
-      .toEqual({ archivePath: '/tmp/xerxes-agents.tgz', expectedVersion: undefined, kind: 'publish-dry-run', outputDirectory: undefined, packageDirectory: '/tmp/release' })
-    expect(() => parseReleasePackageCommand(['publish-dry-run', '--package', '/tmp/release'])).toThrow('requires --archive')
   })
 })

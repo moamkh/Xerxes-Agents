@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 /** Seeded window backdrop palette derivation and DOM application (gradient, image, transparent, none). */
 
@@ -12,7 +13,7 @@ export const DEFAULT_CHAT_OPACITY = 70
 export const DEFAULT_PANEL_OPACITY = 75
 export const DEFAULT_BLUR = 75
 
-export const transparencySupported = (): boolean => typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent)
+export const transparencySupported = (): boolean => false
 
 export type Backdrop =
   | { readonly kind: 'none' }
@@ -131,7 +132,7 @@ export function deriveTheme(backdrop: Exclude<Backdrop, { kind: 'none' } | { kin
       '--x-card': alpha(surface(dark ? 0.62 : 0.92), cards),
       '--x-selected': alpha(mixRgb(screen, dark ? [255, 255, 255] : [0, 0, 0], 0.08), Math.max(cards, 0.9)),
       '--x-chip': alpha(surface(dark ? 0.66 : 0.9), cards),
-      '--mac-toolbar': alpha(surface(dark ? 0.78 : 0.86), panels),
+      '--window-toolbar': alpha(surface(dark ? 0.78 : 0.86), panels),
       '--glass-navigation': alpha(surface(dark ? 0.76 : 0.86), panels),
       '--glass-overlay': alpha(surface(dark ? 0.68 : 0.94), 0.94),
       '--glass-blur': blurVal, '--x-chat-blur': blurVal, '--x-chat-r': `${r}px`, '--x-panel-r': `${r}px`,
@@ -169,7 +170,6 @@ export function applyBackdrop(backdrop: Backdrop, root: HTMLElement = document.d
   PAINTED.clear()
   root.style.removeProperty('--x-backdrop-paint')
   root.removeAttribute('data-backdrop-colors')
-  if (typeof window !== 'undefined') window.xerxes?.setWindowBlur?.(!(backdrop.kind === 'transparent' && backdrop.systemBlur === false))
   const paint = (tokens: Readonly<Record<string, string>>): void => { for (const [k, v] of Object.entries(tokens)) { root.style.setProperty(k, v); PAINTED.add(k) } }
 
   if (root.getAttribute?.('data-host') === 'vscode' && root.hasAttribute?.('data-high-contrast')) {

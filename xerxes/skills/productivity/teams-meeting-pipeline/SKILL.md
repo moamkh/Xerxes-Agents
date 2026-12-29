@@ -3,10 +3,11 @@ name: teams-meeting-pipeline
 description: Teams meeting summaries, job replay, Graph subscriptions.
 version: 1.0.0
 author: Nous Research (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [teams, microsoft-graph, meetings, productivity, operations]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/productivity/teams-meeting-pipeline/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # Teams Meeting Pipeline
 

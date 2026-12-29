@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -9,7 +10,7 @@ import { checkHubTarget, checkRelayOrigin, parseHubOrigin } from '../hubShared.j
 import type { HubCockpitStorage, StoredHub } from './hubCockpit.js'
 import { readCachedSync, removeCached, removeCachedSync, writeAtomic, writeAtomicSync } from './jsonStore.js'
 
-/** Platform async encryption (macOS keychain must stay async so startup never blocks). */
+/** Keep credential encryption asynchronous at startup. */
 export interface SecretBox {
   available(): Promise<boolean>
   encrypt(text: string): Promise<Uint8Array>

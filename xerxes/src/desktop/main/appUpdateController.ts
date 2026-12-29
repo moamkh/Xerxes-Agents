@@ -1,14 +1,15 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 /** App-wide GitHub release check + user-consented self-update controller. */
 
-import { execFile, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { basename, dirname, join } from 'node:path'
 
 import { app, ipcMain, shell, webContents } from 'electron'
 
-import { appBundleOf, checkForAppUpdate, installAppUpdate, type AvailableRelease } from './appUpdate.js'
+import { checkForAppUpdate, RELEASES_PAGE, type AvailableRelease } from './appUpdate.js'
 import { readCached, writeAtomic } from './jsonStore.js'
 import { installWindowsAppUpdate } from './windowsAppUpdate.js'
 
@@ -51,12 +52,8 @@ export function startAppUpdates(options: AppUpdatesOptions): { readonly check: (
     if (!app.isPackaged) return { installable: false, reason: 'This is a development build; update it from source.' }
     if (!release.asset) return { installable: false, reason: 'This release has no installer for this computer.' }
     const executable = app.getPath('exe')
-    if (process.platform === 'win32') {
-      if (process.arch !== 'x64') return { installable: false, reason: 'Automatic Windows updates are available only for x64.' }
-      if (basename(executable) !== 'Xerxes Agents.exe') return { installable: false, reason: 'The app is not running from a recognized Windows package.' }
-      return { installable: true }
-    }
-    if (!appBundleOf(executable)) return { installable: false, reason: 'The app is not running from an app bundle.' }
+    if (process.platform !== 'win32' || process.arch !== 'x64') return { installable: false, reason: 'Automatic updates require Windows x64.' }
+    if (basename(executable) !== 'Xerxes Agents.exe') return { installable: false, reason: 'The app is not running from a recognized Windows package.' }
     return { installable: true }
   }
   const check = async (manual: boolean): Promise<AppUpdateState> => {
@@ -84,32 +81,20 @@ export function startAppUpdates(options: AppUpdatesOptions): { readonly check: (
         if (now - lastBroadcast < 250 && received < total) return
         lastBroadcast = now; set({ phase: 'downloading', release, received, total })
       }
-      if (process.platform === 'win32') {
-        await installWindowsAppUpdate({
-          asset, installRoot: dirname(app.getPath('exe')), currentVersion: options.version, releaseVersion: release.version, releaseTag: release.tag, pid: process.pid,
-          ports: {
-            fetch: (u, i) => fetch(u, i),
-            spawnDetached: argv => new Promise<void>((resolve, reject) => {
-              const child = spawn(argv[0]!, argv.slice(1), {
-                cwd: dirname(dirname(app.getPath('exe'))), detached: true, stdio: 'ignore', windowsHide: true,
-              })
-              child.once('error', reject)
-              child.once('spawn', () => { child.unref(); resolve() })
-            }),
-          },
-          onProgress,
-        })
-      } else {
-        await installAppUpdate({
-          asset, appBundle: appBundleOf(app.getPath('exe'))!, pid: process.pid,
-          ports: {
-            fetch: (u, i) => fetch(u, i),
-            run: argv => new Promise((res, rej) => execFile(argv[0]!, argv.slice(1), { maxBuffer: 4 * 1024 * 1024 }, (err, out, serr) => err ? rej(new Error(String(serr || err.message).trim())) : res(String(out)))),
-            spawnDetached: argv => spawn(argv[0]!, argv.slice(1), { detached: true, stdio: 'ignore' }).unref(),
-          },
-          onProgress,
-        })
-      }
+      await installWindowsAppUpdate({
+        asset, installRoot: dirname(app.getPath('exe')), currentVersion: options.version, releaseVersion: release.version, releaseTag: release.tag, pid: process.pid,
+        ports: {
+          fetch: (u, i) => fetch(u, i),
+          spawnDetached: argv => new Promise<void>((resolve, reject) => {
+            const child = spawn(argv[0]!, argv.slice(1), {
+              cwd: dirname(dirname(app.getPath('exe'))), detached: true, stdio: 'ignore', windowsHide: true,
+            })
+            child.once('error', reject)
+            child.once('spawn', () => { child.unref(); resolve() })
+          }),
+        },
+        onProgress,
+      })
       set({ phase: 'restarting', release }); setTimeout(() => app.quit(), 400)
     } catch (error) {
       installing = false; set({ phase: 'error', release, message: error instanceof Error ? error.message : String(error) })
@@ -128,8 +113,8 @@ export function startAppUpdates(options: AppUpdatesOptions): { readonly check: (
         if (state.phase === 'available') dismissed = state.release.version
         if (!installing) set({ phase: 'idle' }); return state
       case 'open-release': {
-        const url = 'release' in state && state.release ? state.release.pageUrl : 'https://github.com/erfanzar/Xerxes-Agents/releases/latest'
-        if (/^https:\/\/github\.com\//.test(url)) await shell.openExternal(url)
+        const url = 'release' in state && state.release ? state.release.pageUrl : RELEASES_PAGE
+        if (url === RELEASES_PAGE || url.startsWith(`${RELEASES_PAGE}/tag/`)) await shell.openExternal(url)
         return state
       }
       default: throw new Error('Unknown app update action')

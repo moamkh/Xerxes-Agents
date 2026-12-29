@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { appendFileSync } from 'node:fs'
@@ -61,7 +62,7 @@ describe('createLocalServer', () => {
     const f = fake(); f.binary = undefined
     const error = await createLocalServer(f.ports, { stateDir: dir }).start(start).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(ServerError); expect((error as ServerError).code).toBe('BINARY_NOT_FOUND')
-    expect((error as ServerError).message).toContain('brew install llama.cpp'); expect((error as ServerError).message).toContain('github.com/ggml-org/llama.cpp/releases'); expect(f.spawned).toEqual([])
+    expect((error as ServerError).message).toContain('Install the Windows build'); expect((error as ServerError).message).toContain('github.com/ggml-org/llama.cpp/releases'); expect(f.spawned).toEqual([])
     const missing = await createLocalServer(f.ports, { stateDir: dir, binaryPath: '/nowhere/llama-server' }).start(start).catch((e: unknown) => e)
     expect((missing as ServerError).message).toContain('/nowhere/llama-server')
   })

@@ -5,6 +5,7 @@ version: 1.0
 author: Xerxes-Agents
 tags: [xerxes, tui, desktop, vscode, mobile, hub, ui]
 ---
+<!-- Modified for the Windows edition. -->
 
 # Xerxes Client Surfaces & Hub Development
 
@@ -36,7 +37,7 @@ Workflow for OpenTUI, Electron Desktop, VS Code, Mobile PWA, shared `src/client/
 ## Pitfalls
 
 - **Zero DOM test libs**: All React `.test.tsx` tests across Desktop, VS Code, and Mobile use `react-dom/server` (`renderToStaticMarkup`) and pure reducers — no jsdom/happy-dom.
-- **Running macOS `.app`**: Set `XERXES_DESKTOP_PACKAGE_DIR` when packaging Desktop while an installed `.app` is running.
+- When Desktop is running, build to a separate directory with `XERXES_DESKTOP_PACKAGE_DIR` to avoid locked files.
 
 ## Verification commands
 

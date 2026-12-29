@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { randomUUID } from 'node:crypto'
 import { lstat, readFile, realpath, stat, writeFile } from 'node:fs/promises'
@@ -911,9 +912,7 @@ export class DaemonAcpBridgeHost {
     for (const existingId of [...this.loginFlows.keys()]) this.cancelAgyLogin(existingId)
 
     const rawEnv: Record<string, string | undefined> = { ...(await this.buildRuntimeEnv('antigravity')) }
-    if (process.platform !== 'darwin' || rawEnv.SSH_CONNECTION || rawEnv.SSH_TTY || rawEnv.SSH_CLIENT) {
-      rawEnv.DISPLAY = undefined; rawEnv.WAYLAND_DISPLAY = undefined; rawEnv.BROWSER = undefined
-    }
+    rawEnv.DISPLAY = undefined; rawEnv.WAYLAND_DISPLAY = undefined; rawEnv.BROWSER = undefined
     const baseArgs = agyAgent?.args?.length ? [...agyAgent.args] : ['acp']
     const args = baseArgs.includes('--login') ? baseArgs : [...baseArgs, '--login']
     let child: AcpSpawnedLoginProcess

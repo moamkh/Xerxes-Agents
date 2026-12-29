@@ -3,10 +3,11 @@ name: design-md
 description: Author, validate, and export Google's DESIGN.md design-token spec files.
 version: 1.0.0
 author: Nous Research (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [design, design-system, tokens, ui, accessibility, wcag]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/creative/design-md/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # DESIGN.md Skill
 

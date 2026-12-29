@@ -6,6 +6,7 @@ author: 0xbyt4, Xerxes Agent
 dependencies: []
 tags: [ASCII, Art, Banners, Creative, Unicode, Text-Art, pyfiglet, figlet, cowsay, boxes]
 ---
+<!-- Modified for the Windows edition. -->
 
 # ASCII Art Skill
 
@@ -89,7 +90,6 @@ Classic tool that wraps text in a speech bubble with an ASCII character.
 
 ```bash
 sudo apt install cowsay -y    # Debian/Ubuntu
-# brew install cowsay         # macOS
 ```
 
 ### Usage
@@ -133,7 +133,6 @@ Draw decorative ASCII art borders/frames around any text. 70+ built-in designs.
 
 ```bash
 sudo apt install boxes -y    # Debian/Ubuntu
-# brew install boxes         # macOS
 ```
 
 ### Usage
@@ -168,7 +167,6 @@ Like pyfiglet but with ANSI color effects and visual filters. Great for terminal
 
 ```bash
 sudo apt install toilet toilet-fonts -y    # Debian/Ubuntu
-# brew install toilet                      # macOS
 ```
 
 ### Usage

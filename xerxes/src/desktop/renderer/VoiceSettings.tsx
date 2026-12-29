@@ -1,16 +1,15 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { useCallback, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { Icon } from './Icon.js'
 import { WakeStatus } from './LiveVoice.js'
 import { SHORTCUTS, type ShortcutState } from '../artemis.js'
 import { defaultNames, dictionaryText, wordLimit, wordRows, type WordRow } from './speechText.js'
-import { PHONON_VOICES, WAKE_REPLY_VOICES } from '../main/phononManifest.js'
-import { chooseSpeaker, selectedSpeaker } from './phononSpeech.js'
 import type { SpeechModelState } from '../main/speechModel.js'
 import { desktopError } from './desktopRpc.js'
 import { Dictation, voiceHint, type VoicePhase } from './Dictation.js'
-import { isMacPlatform, isWindowsPlatform, shortcutKeys } from './platform.js'
+import { isWindowsPlatform } from './platform.js'
 import { preferencesKey, readVoicePreferences, saveVoicePreferences, voiceChange, type VoicePreferences } from './voiceInput.js'
 
 const languages: Record<string, string> = {
@@ -69,52 +68,6 @@ export function SpeechModelRow({ state, onAction }: { state: SpeechModelState | 
   </div>
 }
 
-const groups = ['Female', 'Male', 'Characters'] as const
-const accent = (group: string) => group === 'Characters' ? 'Character' : group.split(' · ')[0]
-
-function SpeakerPicker(): ReactElement {
-  const [saved, setSaved] = useState(selectedSpeaker)
-  const current = PHONON_VOICES.find(v => v.id === saved)!
-  const [group, setGroup] = useState(() => groups.find(g => current.group.endsWith(g)) ?? 'Male')
-  const [busy, setBusy] = useState(''), [playing, setPlaying] = useState(false), [error, setError] = useState('')
-  const audio = useRef<AudioContext | null>(null)
-  useEffect(() => () => { void audio.current?.close(); audio.current = null }, [])
-  const pick = async (choice: string, preview: boolean) => {
-    const voice = window.xerxes.voice
-    setBusy(choice); setError('')
-    try {
-      if (!voice) throw new Error('Desktop speech unavailable.')
-      if (!preview) { await chooseSpeaker(choice, voice); setSaved(choice); return }
-      const context = audio.current = new AudioContext()
-      await context.resume()
-      const pcm = await voice('speaker-preview', { id: choice })
-      if (!(pcm instanceof Float32Array) || !pcm.length || audio.current !== context) throw new Error('Preview unavailable.')
-      const buffer = context.createBuffer(1, pcm.length, 24000)
-      buffer.getChannelData(0).set(pcm)
-      const source = context.createBufferSource(); source.buffer = buffer; source.connect(context.destination)
-      setPlaying(true)
-      await new Promise<void>(resolve => { source.onended = () => resolve(); source.start() })
-    } catch { setError(choice) }
-    finally { void audio.current?.close(); audio.current = null; setBusy(''); setPlaying(false) }
-  }
-  return <>
-    <div className="voice-choice">
-      <div role="status">Current voice <strong>{current.name} · {accent(current.group)}</strong></div>
-      <div className="seg" role="group" aria-label="Voice category">{groups.map(g => <button key={g} type="button" className={group === g ? 'is-on' : ''} aria-pressed={group === g} disabled={!!busy} onClick={() => setGroup(g)}>{g}</button>)}</div>
-    </div>
-    <div className="voice-grid">{PHONON_VOICES.filter(v => v.group.endsWith(group)).map(v =>
-      <div className={`voice-tile${v.id === saved ? ' is-selected' : ''}`} key={v.id}>
-        <button type="button" className="voice-select" aria-pressed={v.id === saved} disabled={!!busy} onClick={() => { if (v.id !== saved) void pick(v.id, false) }}>
-          <span>{v.name} {v.id === saved && <Icon name="check" size={13} />}</span>
-          <small>{accent(v.group)}</small>
-        </button>
-        <button type="button" className="voice-play" aria-label={`Preview ${v.name}`} title={`Preview ${v.name}`} disabled={!!busy} onClick={() => void pick(v.id, true)}><Icon name="play" size={15} /></button>
-        {busy === v.id && <small role="status">{playing ? 'Playing…' : 'Downloading and checking…'}</small>}
-        {error === v.id && <small role="alert">Couldn’t load voice. Check your connection or end the call and retry.</small>}
-      </div>)}</div>
-  </>
-}
-
 function WordTable({ dictionary, save }: { dictionary: string; save: (text: string) => void }) {
   const [rows, setRows] = useState(() => wordRows(dictionary))
   const [page, setPage] = useState(0)
@@ -164,22 +117,22 @@ function ArtemisShortcut(): ReactElement | null {
   return <div className="rowlist settings-group">
     <FieldRow id="artemis-shortcut" title="Ask Artemis from any app" hint={binding.error ?? 'Or use File → Ask Artemis. The shortcut opens a text box, not the microphone.'}>
       <select id="artemis-shortcut" value={binding.active} disabled={saving} onChange={event => void read(event.target.value)}>
-        {SHORTCUTS.map(key => <option value={key} key={key}>{key === 'off' ? 'Off' : key.replace('CmdOrCtrl', isMacPlatform() ? '⌘' : 'Ctrl').replace('Alt', isMacPlatform() ? 'Option' : 'Alt').replaceAll('+', ' + ')}</option>)}
+        {SHORTCUTS.map(key => <option value={key} key={key}>{key === 'off' ? 'Off' : key.replace('CmdOrCtrl', 'Ctrl').replaceAll('+', ' + ')}</option>)}
       </select>
     </FieldRow>
   </div>
 }
 
 export function VoiceSettings(): ReactElement {
-  const mac = isMacPlatform(), windows = isWindowsPlatform()
+  const windows = isWindowsPlatform()
   const wakeStatus = useContext(WakeStatus)
-  const lastEngine = useRef<VoicePreferences['engine']>(mac ? 'apple' : windows ? 'windows' : 'provider')
-  const [prefs, setPrefs] = useState(readVoicePreferences), [options, setOptions] = useState<{ apple: boolean; parakeet: boolean; host: string; model: string; windows?: WindowsVoiceOptions } | null>(null)
+  const lastEngine = useRef<VoicePreferences['engine']>(windows ? 'windows' : 'provider')
+  const [prefs, setPrefs] = useState(readVoicePreferences), [options, setOptions] = useState<{ parakeet: boolean; host: string; model: string; windows?: WindowsVoiceOptions } | null>(null)
   const [model, setModel] = useState<SpeechModelState | null>(null)
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]), [preview, setPreview] = useState(''), [failed, setFailed] = useState(false), [phase, setPhase] = useState<VoicePhase>('idle')
-  const recording = phase === 'recording' || phase === 'live', apple = prefs.engine === 'apple', windowsEngine = prefs.engine === 'windows'
+  const recording = phase === 'recording' || phase === 'live', windowsEngine = prefs.engine === 'windows'
   const off = prefs.engine === 'off', parakeet = prefs.engine === 'parakeet'
-  const wakeAvailable = mac ? options?.apple === true : windows ? options?.windows?.recognition === true : false
+  const wakeAvailable = windows && options?.windows?.recognition === true
   const update = (patch: Partial<VoicePreferences>) => { const next = { ...readVoicePreferences(), ...patch }; try { saveVoicePreferences(next); setPrefs(next); setFailed(false); setPreview('') } catch { setFailed(true) } }
   useEffect(() => {
     const refresh = (event: Event) => {
@@ -191,13 +144,13 @@ export function VoiceSettings(): ReactElement {
   useEffect(() => {
     let active = true
     void window.xerxes.voice?.('options').then(r => {
-      if (!active || !r || typeof r !== 'object' || !('apple' in r) || !('host' in r) || !('model' in r)) return
+      if (!active || !r || typeof r !== 'object' || !('host' in r) || !('model' in r)) return
       const installed = 'windows' in r ? windowsVoiceOptions(r.windows) : null
       setOptions({
-        apple: r.apple === true, parakeet: 'parakeet' in r && r.parakeet === true, host: String(r.host), model: String(r.model),
+        parakeet: 'parakeet' in r && r.parakeet === true, host: String(r.host), model: String(r.model),
         ...(installed ? { windows: installed } : {}),
       })
-    }).catch(() => { if (active) setOptions({ apple: false, parakeet: false, host: '', model: '' }) })
+    }).catch(() => { if (active) setOptions({ parakeet: false, host: '', model: '' }) })
     return () => { active = false }
   }, [])
   const modelAction = useCallback((action: ModelAction) => {
@@ -218,33 +171,31 @@ export function VoiceSettings(): ReactElement {
     return () => { active = false; media.removeEventListener('devicechange', refresh) }
   }, [off, recording])
   const engineHint = off ? 'Dictation and its shortcut are disabled.'
-    : apple ? (!mac ? 'Apple Speech is available only on macOS. Choose Parakeet or the configured provider.' : options && !options.apple ? 'Requires macOS 26 or later and a build with Apple Speech.' : 'See live text as you speak. Audio stays on this Mac. Apple may download a language model on first use.')
     : windowsEngine ? (options?.windows?.error ?? (options && options.windows?.recognition === false ? 'Install a speech recognition language in Windows Settings → Time & language → Speech, then restart Xerxes.' : 'Audio stays on this PC. Windows recognizes the recording after you stop.'))
     : parakeet ? (options && !options.parakeet ? 'This build does not include the Parakeet speech engine.' : 'English only. See live text as you speak. Audio stays on this device.')
     : options?.host ? 'Recordings go to ' + options.host + ' after you stop. Model · ' + options.model
     : 'Set XERXES_DICTATION_BASE_URL and XERXES_DICTATION_API_KEY in the desktop environment and relaunch.'
   return <div className="voice-settings">
     <nav className="voice-jumps" aria-label="Voice sections">
-      {Object.entries(sections).filter(([name]) => mac || windows || name !== 'wake').map(([name, title]) => <button key={name} type="button" aria-controls={`voice-heading-${name}`} onClick={() => {
+      {Object.entries(sections).filter(([name]) => windows || name !== 'wake').map(([name, title]) => <button key={name} type="button" aria-controls={`voice-heading-${name}`} onClick={() => {
         const heading = document.getElementById(`voice-heading-${name}`)
         heading?.focus({ preventScroll: true })
         heading?.scrollIntoView({ block: 'start' })
       }}>{title}</button>)}
     </nav>
-    <Section name="live" hint="Choose Live voice in Superagent to start a call.">
+    <Section name="live" hint="Choose Live voice in Superagent to start a call. Replies use your default Windows voice when available.">
       <ArtemisShortcut />
-      <SpeakerPicker />
       {windows && options?.windows && <div className="row"><div className="row__main"><div className="row__t">Windows Speech voices</div><p className="row__s" role="status">{options.windows.synthesis
-        ? `${options.windows.voices.length} installed. Used for live replies when the selected Phonon voice is unavailable.`
+        ? `${options.windows.voices.length} installed. Live replies use the Windows default.`
         : options.windows.error ?? 'No installed voice. Install a speech language with voice support in Windows Settings → Time & language → Speech.'}</p></div></div>}
     </Section>
-    {(mac || windows) && <Section name="wake" hint={`Say the name on its own, with or without “Hey”. Wake detection stays on this ${mac ? 'Mac' : 'PC'}.`}>
+    {windows && <Section name="wake" hint={`Say the name on its own, with or without “Hey”. Wake detection stays on this PC.`}>
       <div className="rowlist settings-group">
-      <FieldRow id="voice-wake" title="Listen for a wake word" hint={wakeStatus === 'Storage error' ? 'Mute could not be saved. Wake is paused until you quit. Turn it off here before restarting.' : wakeStatus === 'Mic error' ? windows ? 'Allow microphone access in Settings → Privacy & security → Microphone. Background wake requires Windows to report access as granted.' : 'Check microphone access and on-device English Speech.' : wakeStatus === 'Headset only' ? 'Paused so your Bluetooth headphones keep full audio quality. Connect another microphone to resume.' : 'While Xerxes is in front, unless you enable background wake.'}>
-        <div className="voice-wake-control"><span role="status">{options && !wakeAvailable ? mac ? 'Needs macOS 26' : 'Install Windows Speech' : !prefs.wake ? 'Off' : wakeStatus}</span>
-          <Toggle id="voice-wake" on={!!prefs.wake} disabled={!prefs.wake && !wakeAvailable} change={wake => update({ wake })} /></div>
+      <FieldRow id="voice-wake" title="Listen for a wake word" hint={wakeStatus === 'Storage error' ? 'Mute could not be saved. Wake is paused until you quit. Turn it off here before restarting.' : wakeStatus === 'Mic error' ? 'Allow microphone access in Settings → Privacy & security → Microphone. Background wake requires Windows to report access as granted.' : wakeStatus === 'Headset only' ? 'Paused so your Bluetooth headphones keep full audio quality. Connect another microphone to resume.' : 'While Xerxes is in front, unless you enable background wake.'}>
+        <div className="voice-wake-control"><span role="status">{options && !wakeAvailable ? 'Install Windows Speech' : !prefs.wake ? 'Off' : wakeStatus}</span>
+          <Toggle id="voice-wake" on={!!prefs.wake} disabled={!prefs.wake && !wakeAvailable} change={wake => update(wake ? { wake } : { wake, backgroundWake: false })} /></div>
       </FieldRow>
-      <FieldRow id="voice-name" title="Wake name" hint={`“Hey Artemis” answers as ${WAKE_REPLY_VOICES.Artemis}, “Hey Xerxes” as ${WAKE_REPLY_VOICES.Xerxes}. Calls you start yourself use the current voice.`}>
+      <FieldRow id="voice-name" title="Wake name" hint="Choose “Hey Artemis”, “Hey Xerxes”, or both. Replies use the same voice as live calls.">
         <select id="voice-name" value={prefs.wakeName} onChange={event => {
           const wakeName = event.target.value
           if (wakeName === 'Artemis' || wakeName === 'Xerxes' || wakeName === 'both') update({ wakeName })
@@ -253,7 +204,7 @@ export function VoiceSettings(): ReactElement {
       <FieldRow id="voice-background" title="Background wake" hint="Keep the mic listening while Xerxes is hidden or you use other apps. After wake, speech is transcribed locally and sent as text to your configured Superagent. Replies play aloud.">
         <Toggle id="voice-background" on={!!prefs.backgroundWake} disabled={!prefs.backgroundWake && (!prefs.wake || !wakeAvailable)} change={backgroundWake => update({ backgroundWake })} />
       </FieldRow>
-      <FieldRow id="voice-screen" title="Let Artemis look at the screen when asked" hint={`Ask to describe a window, region or display. Choose and review one screenshot before sharing it with the selected Superagent model.${mac ? ' Requires Screen Recording permission.' : ''}`}>
+      <FieldRow id="voice-screen" title="Let Artemis look at the screen when asked" hint={`Ask to describe a window, region or display. Choose and review one screenshot before sharing it with the selected Superagent model.`}>
         <Toggle id="voice-screen" on={!!prefs.screenLook} change={screenLook => update({ screenLook })} />
       </FieldRow>
       <FieldRow id="voice-captions" title="Show captions in the floating panel" hint="During background wake, show what you said, the reply and what Artemis is doing next to the orb.">
@@ -271,13 +222,13 @@ export function VoiceSettings(): ReactElement {
       {!off && <>
         <FieldRow id="voice-engine" title="Transcribe with" hint={engineHint}><select id="voice-engine" value={prefs.engine} onChange={e => {
           const engine = e.target.value
-          if (engine === 'apple' || engine === 'windows' || engine === 'provider' || engine === 'parakeet') update({ engine })
-        }}>{mac && <option value="apple">On this Mac · Apple Speech</option>}{windows && <option value="windows">On this PC · Windows Speech</option>}{(options?.parakeet || parakeet) && <option value="parakeet">On this device · Parakeet (English)</option>}<option value="provider">Configured provider</option></select></FieldRow>
+          if (engine === 'windows' || engine === 'provider' || engine === 'parakeet') update({ engine })
+        }}>{windows && <option value="windows">On this PC · Windows Speech</option>}{(options?.parakeet || parakeet) && <option value="parakeet">On this device · Parakeet (English)</option>}<option value="provider">Configured provider</option></select></FieldRow>
         {parakeet ? options?.parakeet !== false && <SpeechModelRow state={model} onAction={modelAction} />
-          : <div className="row settings-row-control"><label className="row__t" htmlFor="voice-language">Language</label><select id="voice-language" value={prefs.language} onChange={e => update({ language: e.target.value })}><option value="">{apple && mac ? 'Mac language' : windowsEngine ? 'Windows speech language' : 'Detect automatically'}</option>{Object.entries(languages).map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></div>}
+          : <div className="row settings-row-control"><label className="row__t" htmlFor="voice-language">Language</label><select id="voice-language" value={prefs.language} onChange={e => update({ language: e.target.value })}><option value="">{windowsEngine ? 'Windows speech language' : 'Detect automatically'}</option>{Object.entries(languages).map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></div>}
         <FieldRow id="voice-mic" title="Microphone" {...(!devices.length ? { hint: 'Allow microphone access during a test to list inputs.' } : {})}><select id="voice-mic" value={prefs.microphone} onChange={e => update({ microphone: e.target.value })}><option value="">System default</option>{prefs.microphone && !devices.some(i => i.deviceId === prefs.microphone) && <option value={prefs.microphone}>Selected input unavailable</option>}{devices.map((i, idx) => <option value={i.deviceId} key={i.deviceId}>{i.label || 'Microphone ' + (idx + 1)}</option>)}</select></FieldRow>
         <div className="row settings-row-control voice-test"><div className="row__main"><div className="row__t">Test dictation</div><p className="row__s" role="status">{preview || voiceHint(phase) || 'See the result here without changing your chat.'}</p></div><Dictation control={null} onPreview={setPreview} onText={t => { setPreview(t); return '' }} onPhase={setPhase} /></div>
-        <FieldRow id="voice-shortcut" title={`Microphone and ${shortcutKeys('⌘⇧D')}`} hint="Done inserts at the cursor. Esc discards. Send transcribes and submits."><select id="voice-shortcut" value={prefs.shortcut} onChange={e => update({ shortcut: e.target.value as VoicePreferences['shortcut'] })}><option value="auto">Tap or hold</option><option value="hold">Hold to talk</option><option value="toggle">Tap to toggle</option></select></FieldRow>
+        <FieldRow id="voice-shortcut" title="Microphone and Ctrl+Shift+D" hint="Done inserts at the cursor. Esc discards. Send transcribes and submits."><select id="voice-shortcut" value={prefs.shortcut} onChange={e => update({ shortcut: e.target.value as VoicePreferences['shortcut'] })}><option value="auto">Tap or hold</option><option value="hold">Hold to talk</option><option value="toggle">Tap to toggle</option></select></FieldRow>
       </>}
       <FieldRow id="voice-fillers" title="Remove fillers like “um” and “uh”"><Toggle id="voice-fillers" on={prefs.removeFillers} change={removeFillers => update({ removeFillers })} /></FieldRow>
     </div>

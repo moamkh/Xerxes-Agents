@@ -1,9 +1,10 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react'
 import { useDialogFocus } from './dialogFocus.js'
 import { Icon } from './Icon.js'
-import { isMacPlatform, shortcutKeys } from './platform.js'
+import { shortcutKeys } from './platform.js'
 
 const GROUPS: readonly { readonly title: string; readonly items: readonly { readonly keys: string; readonly label: string }[] }[] = ([
   ['Tasks', [['⌘N', 'New task'], ['⌥⌘N', 'New task, choosing preset, worktree and model'], ['⇧⌘N', 'New window'], ['⇧⌘O', 'Open another workspace in a new window'], ['⌘W', 'Close the shown workspace view, or the window'], ['⌘E', 'Export this transcript as Markdown']]],
@@ -12,14 +13,14 @@ const GROUPS: readonly { readonly title: string; readonly items: readonly { read
   ['When the agent asks', [['1–9', 'Choose the numbered action shown on the request']]],
 ] as const).map(([title, items]) => ({ title, items: items.map(([keys, label]) => ({ keys, label })) }))
 
-export function matchingShortcuts(query: string, mac: boolean) {
+export function matchingShortcuts(query: string) {
   const needle = query.trim().toLowerCase(), words = needle.split(/\s+/)
   return GROUPS.map(group => ({
     ...group,
     items: group.items.filter(item => {
-      const keys = shortcutKeys(item.keys, false).toLowerCase()
+      const keys = shortcutKeys(item.keys).toLowerCase()
       if (needle.includes('+')) return keys === needle.replaceAll(' ', '').replace(/^(cmd|command)\+/, 'ctrl+').replace(/^option\+/, 'alt+') || item.label.toLowerCase().includes(needle)
-      const terms = [group.title, item.label, item.keys, keys, item.keys.includes('⌘') && mac ? 'cmd command' : '', item.keys.includes('⌥') && mac ? 'option' : ''].join(' ').toLowerCase()
+      const terms = [group.title, item.label, item.keys, keys].join(' ').toLowerCase()
       return words.every(word => terms.includes(word))
     }),
   })).filter(group => group.items.length > 0)
@@ -41,7 +42,7 @@ export function Shortcuts(): ReactElement | null {
     return () => document.removeEventListener('keydown', onKey, true)
   }, [open])
   if (!open) return null
-  const mac = isMacPlatform(), groups = matchingShortcuts(query, mac)
+  const groups = matchingShortcuts(query)
   return <div className="backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setOpen(false) }}>
     <div className="modal shortcuts" role="dialog" aria-modal="true" aria-labelledby={titleId}>
       <div className="modal__main">
@@ -49,7 +50,7 @@ export function Shortcuts(): ReactElement | null {
         <input ref={search} type="search" className="studio-filter" placeholder="Search by action or key" aria-label="Search shortcuts" value={query} onChange={e => setQuery(e.target.value)} />
         <div className="shortcuts__results">
           {!groups.length && <p role="status">No shortcuts match. <button type="button" className="btn" onClick={clear}>Clear search</button></p>}
-          {groups.map(g => <section key={g.title} className="shortcuts__group"><h3>{g.title}</h3><dl>{g.items.map(i => <div key={i.keys + i.label}><dt><kbd>{shortcutKeys(i.keys, mac)}</kbd></dt><dd>{i.label}</dd></div>)}</dl></section>)}
+          {groups.map(g => <section key={g.title} className="shortcuts__group"><h3>{g.title}</h3><dl>{g.items.map(i => <div key={i.keys + i.label}><dt><kbd>{shortcutKeys(i.keys)}</kbd></dt><dd>{i.label}</dd></div>)}</dl></section>)}
         </div>
       </div>
     </div>

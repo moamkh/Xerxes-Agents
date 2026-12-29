@@ -5,8 +5,9 @@ version: 1.0.0
 author: Xerxes Agents
 tags: [powerpoint, pptx, ooxml, office, bun]
 required_tools: [exec_command]
-platforms: [macos, linux, windows]
+platforms: [windows]
 ---
+<!-- Modified for the Windows edition. -->
 
 # PowerPoint and OOXML
 

@@ -3,10 +3,11 @@ name: xlsx
 description: Read and write Excel .xlsx workbooks. Plain tables go through the native XlsxReader and XlsxWriter tools; formulas, styling and in-place edits use openpyxl.
 version: 1.0.0
 author: Nous Research (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [excel, spreadsheet, xlsx, csv, openpyxl, productivity]
 source: https://github.com/NousResearch/hermes-agent/tree/main/skills/productivity/xlsx
 ---
+<!-- Modified for the Windows edition. -->
 
 # Xlsx
 

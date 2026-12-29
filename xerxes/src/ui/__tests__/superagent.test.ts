@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -226,9 +227,9 @@ describe('/superagent overlay wiring', () => {
       calls.push({ method, params })
       if (method === 'hub.inbox') return { self_user_id: 'owner-1', workspaces: [], tasks: [] }
       if (method === 'supervisor.thread.open') return { thread_id: 'sup', messages: [], confirmations: [], working: false }
-      if (method === 'hub.machines.list') return { machines: [{ id: 'm1', label: 'Mac Studio', health: 'online', read_only: false, models_supported: true, workspace_ids: ['ws-a'] }] }
-      if (method === 'supervisor.config.get') return { status: 'configured', can_edit: true, config: { machine_id: 'm1', machine_label: 'Mac Studio', profile: 'cc', model: 'claude-opus-4-6', effort: 'medium' } }
-      if (method === 'supervisor.config.set') return { status: 'configured', can_edit: true, config: { machine_id: params.machine_id, machine_label: 'Mac Studio', profile: params.profile, model: params.model, effort: params.effort ?? null } }
+      if (method === 'hub.machines.list') return { machines: [{ id: 'm1', label: 'Desktop PC', health: 'online', read_only: false, models_supported: true, workspace_ids: ['ws-a'] }] }
+      if (method === 'supervisor.config.get') return { status: 'configured', can_edit: true, config: { machine_id: 'm1', machine_label: 'Desktop PC', profile: 'cc', model: 'claude-opus-4-6', effort: 'medium' } }
+      if (method === 'supervisor.config.set') return { status: 'configured', can_edit: true, config: { machine_id: params.machine_id, machine_label: 'Desktop PC', profile: params.profile, model: params.model, effort: params.effort ?? null } }
       if (method === 'supervisor.autopilot.get') return { can_edit: true, all: { workspace_id: '*', label: 'All workspaces', enabled: true, instruction: '', expires_at: null, enabled_by: null, updated_at: null, active: true, mode: 'auto' }, workspaces: [] }
       if (method === 'supervisor.autopilot.set') return { workspace: { workspace_id: String(params.workspace_id ?? '*'), label: 'All workspaces', enabled: Boolean(params.enabled), instruction: '', expires_at: null, enabled_by: null, updated_at: null, active: Boolean(params.enabled), mode: params.mode ?? 'auto' } }
       if (method === 'supervisor.control.get') return { control: { revision: 3, paused: false, killed: false, limits: {} }, usage }
@@ -275,8 +276,8 @@ describe('/superagent overlay wiring', () => {
   it('detects (this machine) by hostname, local id, or cwd workspace and labels header @(this machine) vs @(remote)', () => {
     const machines = [
       { id: 'tpu-1', label: 'worker-node-1', health: 'online' as const, readOnly: false, modelsSupported: true, workspaceIds: ['ws-tpu'] },
-      { id: 'mac-offline', label: 'Dev-MacBook-Pro', health: 'offline' as const, readOnly: false, modelsSupported: true, workspaceIds: [] },
-      { id: 'mac-online', label: 'Dev-MacBook-Pro.local', health: 'online' as const, readOnly: false, modelsSupported: true, workspaceIds: ['ws-xerxes'] },
+      { id: 'win-offline', label: 'Dev-Windows-PC', health: 'offline' as const, readOnly: false, modelsSupported: true, workspaceIds: [] },
+      { id: 'win-online', label: 'Dev-Windows-PC.local', health: 'online' as const, readOnly: false, modelsSupported: true, workspaceIds: ['ws-xerxes'] },
       { id: 'local', label: 'Local', health: 'online' as const, readOnly: false, modelsSupported: true, workspaceIds: [] },
     ]
     const workspaces = {
@@ -284,10 +285,10 @@ describe('/superagent overlay wiring', () => {
       'ws-xerxes': { id: 'ws-xerxes', label: 'Xerxes-Agents', health: 'online' as const, models: [], efforts: [] },
     }
     const noLocal = machines.filter(m => m.id !== 'local')
-    expect(detectLocalMachineId(machines, workspaces, { hostname: 'Dev-MacBook-Pro.local', cwd: '/tmp' })).toBe('mac-online')
-    expect(detectLocalMachineId(machines, workspaces, { hostname: 'dev-macbook-pro', cwd: '/tmp' })).toBe('mac-online')
+    expect(detectLocalMachineId(machines, workspaces, { hostname: 'Dev-Windows-PC.local', cwd: '/tmp' })).toBe('win-online')
+    expect(detectLocalMachineId(machines, workspaces, { hostname: 'dev-windows-pc', cwd: '/tmp' })).toBe('win-online')
     expect(detectLocalMachineId(machines, workspaces, { hostname: 'unmatched-host', cwd: '/tmp' })).toBe('local')
-    expect(detectLocalMachineId(noLocal, workspaces, { hostname: 'unmatched-host', cwd: '/workspace/Xerxes-Agents' })).toBe('mac-online')
+    expect(detectLocalMachineId(noLocal, workspaces, { hostname: 'unmatched-host', cwd: '/workspace/Xerxes-Agents' })).toBe('win-online')
 
     const base = initialHubState()
     const remoteView: SuperagentView = {
@@ -298,23 +299,23 @@ describe('/superagent overlay wiring', () => {
         supervisorConfig: { ...base.supervisorConfig, phase: 'ready', status: 'configured', canEdit: true, config: { machineId: 'tpu-1', machineLabel: 'worker-node-1', profile: 'cc', model: 'claude-code/opus', effort: 'xhigh' } },
       },
     }
-    expect(superagentHeaderSummary(remoteView, { hostname: 'Dev-MacBook-Pro.local', cwd: '/tmp' })).toContain('claude-code/opus (xhigh) · @worker-node-1 (remote)')
+    expect(superagentHeaderSummary(remoteView, { hostname: 'Dev-Windows-PC.local', cwd: '/tmp' })).toContain('claude-code/opus (xhigh) · @worker-node-1 (remote)')
 
     const localView: SuperagentView = {
       ...remoteView,
-      hub: { ...remoteView.hub, supervisorConfig: { ...remoteView.hub.supervisorConfig, config: { machineId: 'mac-online', machineLabel: 'Dev-MacBook-Pro.local', profile: 'cc', model: 'claude-opus-4-6', effort: 'high' } } },
+      hub: { ...remoteView.hub, supervisorConfig: { ...remoteView.hub.supervisorConfig, config: { machineId: 'win-online', machineLabel: 'Dev-Windows-PC.local', profile: 'cc', model: 'claude-opus-4-6', effort: 'high' } } },
     }
-    expect(superagentHeaderSummary(localView, { hostname: 'Dev-MacBook-Pro.local', cwd: '/tmp' })).toContain('claude-opus-4-6 (high) · @Dev-MacBook-Pro.local (this machine)')
+    expect(superagentHeaderSummary(localView, { hostname: 'Dev-Windows-PC.local', cwd: '/tmp' })).toContain('claude-opus-4-6 (high) · @Dev-Windows-PC.local (this machine)')
 
     const failedRemoteView: SuperagentView = {
       ...remoteView,
       hub: { ...remoteView.hub, supervisor: { ...remoteView.hub.supervisor, messages: [{ id: 'm1', role: 'system', text: 'XERXES could not reach its model: Not logged in', at: '2026-12-07T10:00:00Z', source: 'text' }] } },
     }
     expect(hasSupervisorModelFailure(failedRemoteView)).toBe(true)
-    expect(resolveInitialPickerMachine({ config: failedRemoteView.hub.supervisorConfig, initialFilter: '', localMachineId: 'mac-online', preferLocalMachine: true, sortedMachines: noLocal }))
-      .toEqual({ machineId: 'mac-online', useSavedProfile: false })
-    expect(resolveInitialPickerMachine({ config: remoteView.hub.supervisorConfig, initialFilter: 'local', localMachineId: 'mac-online', preferLocalMachine: false, sortedMachines: noLocal }))
-      .toEqual({ machineId: 'mac-online', useSavedProfile: false })
+    expect(resolveInitialPickerMachine({ config: failedRemoteView.hub.supervisorConfig, initialFilter: '', localMachineId: 'win-online', preferLocalMachine: true, sortedMachines: noLocal }))
+      .toEqual({ machineId: 'win-online', useSavedProfile: false })
+    expect(resolveInitialPickerMachine({ config: remoteView.hub.supervisorConfig, initialFilter: 'local', localMachineId: 'win-online', preferLocalMachine: false, sortedMachines: noLocal }))
+      .toEqual({ machineId: 'win-online', useSavedProfile: false })
   })
 
   it('runs local-first by default via local daemon superagent.* RPCs, streams superagent_event, and switches /hub <-> /local', async () => {
@@ -326,7 +327,7 @@ describe('/superagent overlay wiring', () => {
         rpcCalls.push({ method, params })
         if (method === 'superagent.open') {
           return {
-            ok: true, hostname: 'Dev-MacBook-Pro', config: { profile: 'openrouter', model: 'anthropic/claude-opus-4-6', effort: 'high' },
+            ok: true, hostname: 'Dev-Windows-PC', config: { profile: 'openrouter', model: 'anthropic/claude-opus-4-6', effort: 'high' },
             messages: [{ id: 'm0', role: 'xerxes', text: 'Local Superagent ready.', created_at: 1700000000000 }],
             confirmations: [], working: false, steps: [], autopilot: { enabled: false, mode: 'auto' }, control,
             workspaces: [{ id: 'ws-local', label: 'Xerxes-Agents', health: 'online', project_dir: '/repo', session_count: 2 }],
@@ -358,7 +359,7 @@ describe('/superagent overlay wiring', () => {
 
     bindLocalSuperagentGateway(localGw as never, () => 'sess-main')
     await openSuperagent()
-    expect($superagent.get()).toMatchObject({ mode: 'local', phase: 'open', localHostname: 'Dev-MacBook-Pro' })
+    expect($superagent.get()).toMatchObject({ mode: 'local', phase: 'open', localHostname: 'Dev-Windows-PC' })
     expect(superagentHeaderSummary($superagent.get())).toContain('openrouter/anthropic/claude-opus-4-6 (high)')
     expect(rpcCalls[0]).toEqual({ method: 'superagent.open', params: { session_key: 'sess-main' } })
 
@@ -440,7 +441,7 @@ describe('/superagent overlay wiring', () => {
   it('upserts structured steps by id in place and collapses consecutive tool calls cleanly', async () => {
     bindLocalSuperagentGateway({
       request: async method => (method === 'superagent.open'
-        ? { ok: true, hostname: 'Dev-MacBook-Pro', config: { profile: 'claude-code', model: 'claude-code/opus', effort: 'high' }, messages: [], confirmations: [], working: true, steps: [], workspaces: [] }
+        ? { ok: true, hostname: 'Dev-Windows-PC', config: { profile: 'claude-code', model: 'claude-code/opus', effort: 'high' }, messages: [], confirmations: [], working: true, steps: [], workspaces: [] }
         : { ok: true }) as never,
     }, () => 'sess-steps')
     await openSuperagent()
@@ -488,7 +489,7 @@ describe('/superagent overlay wiring', () => {
         if (method === 'superagent.open') {
           const isDot = params.dot_id === 'dot-1'
           return {
-            ok: true, hostname: 'Dev-MacBook-Pro', config: { profile: 'claude-code', model: 'claude-code/opus', effort: 'high' },
+            ok: true, hostname: 'Dev-Windows-PC', config: { profile: 'claude-code', model: 'claude-code/opus', effort: 'high' },
             messages: [{ id: isDot ? 'dm1' : 'mm1', role: 'xerxes', text: isDot ? 'Dot thread ready.' : 'Main thread ready.', created_at: 1700000000000 }],
             confirmations: [], working: false, steps: [], workspaces: [], dots: [makeDot()], active_dot: isDot ? makeDot() : null, inbox_unread: 1,
           }

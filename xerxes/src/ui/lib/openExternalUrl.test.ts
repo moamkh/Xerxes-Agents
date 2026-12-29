@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import type { ChildProcess, spawn as SpawnFn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 
@@ -24,13 +25,12 @@ describe('parseSafeUrl', () => {
 })
 
 describe('openCommand', () => {
-  it('returns macOS open(1) on darwin', () => { expect(openCommand('darwin')).toEqual({ command: 'open', args: [] }) })
   it('routes through explorer.exe on win32 — not cmd.exe — so URLs with & | ^ < > stay safe', () => {
     const cmd = openCommand('win32')
     expect(cmd?.command).toBe('explorer.exe'); expect(cmd?.args).toEqual([])
   })
-  it('falls back to xdg-open on linux/bsd', () => {
-    for (const p of ['linux', 'freebsd', 'openbsd']) expect(openCommand(p)).toEqual({ command: 'xdg-open', args: [] })
+  it('refuses non-Windows openers', () => {
+    for (const p of ['linux', 'freebsd', 'openbsd']) expect(openCommand(p)).toBeNull()
   })
   it('returns null for unknown platforms (aix, sunos, cygwin, etc.)', () => {
     for (const p of ['aix', 'sunos', 'cygwin', 'haiku', '']) expect(openCommand(p)).toBeNull()
@@ -61,25 +61,25 @@ describe('openExternalUrl', () => {
 
   it('opens a normal https URL via the platform command', () => {
     const { spawn, calls } = mockSpawn()
-    expect(openExternalUrl('https://example.com/foo', { spawn, platform: () => 'darwin' })).toBe(true)
-    expect(calls).toHaveLength(1); expect(calls[0]!.command).toBe('open'); expect(calls[0]!.args).toEqual(['https://example.com/foo'])
+    expect(openExternalUrl('https://example.com/foo', { spawn, platform: () => 'win32' })).toBe(true)
+    expect(calls).toHaveLength(1); expect(calls[0]!.command).toBe('explorer.exe'); expect(calls[0]!.args).toEqual(['https://example.com/foo'])
   })
-  it('uses xdg-open on linux', () => {
+  it('does not spawn a browser on Linux', () => {
     const { spawn, calls } = mockSpawn()
     openExternalUrl('https://example.com/', { spawn, platform: () => 'linux' })
-    expect(calls[0]!.command).toBe('xdg-open')
+    expect(calls).toHaveLength(0)
   })
   it.each([
     ['refuses to open file: URLs and does not spawn', 'file:///etc/passwd'],
     ['refuses to open javascript: URLs and does not spawn', 'javascript:alert(1)']
   ])('%s', (_label, url) => {
     const { spawn, calls } = mockSpawn()
-    expect(openExternalUrl(url, { spawn, platform: () => 'darwin' })).toBe(false)
+    expect(openExternalUrl(url, { spawn, platform: () => 'win32' })).toBe(false)
     expect(calls).toHaveLength(0)
   })
   it('passes URLs containing shell metacharacters as plain args (no shell interpolation)', () => {
     const { spawn, calls } = mockSpawn(), hostile = 'https://example.com/path%3Bevil%20%26%20rm%20-rf'
-    openExternalUrl(hostile, { spawn, platform: () => 'darwin' })
+    openExternalUrl(hostile, { spawn, platform: () => 'win32' })
     expect(calls).toHaveLength(1); expect(calls[0]!.args[calls[0]!.args.length - 1]).toBe(hostile)
   })
   it('on win32, a URL with & | ^ < > is forwarded as a single argv element via explorer.exe', () => {
@@ -95,14 +95,14 @@ describe('openExternalUrl', () => {
   })
   it('returns false on synchronous spawn failure', () => {
     const spawn = vi.fn(() => { throw new Error('ENOENT') }) as unknown as SpawnLike
-    expect(openExternalUrl('https://example.com/', { spawn, platform: () => 'linux' })).toBe(false)
+    expect(openExternalUrl('https://example.com/', { spawn, platform: () => 'win32' })).toBe(false)
   })
   it('does not crash the host when the spawned process emits an async error', () => {
     const { spawn, lastChild } = mockSpawn()
-    expect(openExternalUrl('https://example.com/', { spawn, platform: () => 'linux' })).toBe(true)
+    expect(openExternalUrl('https://example.com/', { spawn, platform: () => 'win32' })).toBe(true)
     const child = lastChild()
     expect(child).toBeDefined()
     expect(child!.listenerCount('error')).toBeGreaterThan(0)
-    expect(() => child!.emit('error', new Error('ENOENT: xdg-open not found'))).not.toThrow()
+    expect(() => child!.emit('error', new Error('ENOENT: explorer.exe not found'))).not.toThrow()
   })
 })

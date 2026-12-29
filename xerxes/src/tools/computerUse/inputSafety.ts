@@ -1,35 +1,9 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Windows edition: input activity comes from the Win32 host.
 
-import { dlopen } from 'bun:ffi'
 import { ClientError } from '../../core/errors.js'
 import type { ActionResult, CaptureResult, UIElement } from './backend.js'
-
-// CoreGraphics CGEventTypes: mouse buttons, motion & drags, keys, modifiers, scroll.
-// Query the HID system state (1), NOT combined session state (0), cursor position,
-// keystroke contents, or an event tap. Counters cannot identify the app that
-// received an event. Never compare across our own dispatch.
-const EVENTS = [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 22, 25, 26, 27]
-function openCounters() {
-  return dlopen('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics', {
-    CGEventSourceCounterForEventType: { args: ['i32', 'u32'], returns: 'u32' },
-    CGEventSourceSecondsSinceLastEventType: { args: ['i32', 'u32'], returns: 'f64' },
-  })
-}
-let counters: ReturnType<typeof openCounters> | undefined
-export function macInputActivity(): string {
-  const { CGEventSourceCounterForEventType: count } = (counters ??= openCounters()).symbols
-  return inputActivityStamp(count)
-}
-export function macLastHidEventAt(type: number): number {
-  const age = (counters ??= openCounters()).symbols.CGEventSourceSecondsSinceLastEventType(1, type)
-  return Number.isFinite(age) && age >= 0 ? performance.now() - 1000 * age : NaN
-}
-export function inputActivityStamp(count: (source: number, event: number) => number): string {
-  const values = EVENTS.map(type => count(1, type))
-  if (!values.some(Boolean) || values.some(n => !Number.isSafeInteger(n) || n < 0)) throw new InputRefused('Native input counters unavailable')
-  return values.join(':')
-}
 
 /** A definite refusal before dispatch, distinct from a driver/transport failure. */
 export class InputRefused extends ClientError {
@@ -58,20 +32,6 @@ export interface InputBinding {
   check(): void
 }
 
-/** Only an authenticated local Confirm may account for one completed left click
- * and its approach. No keystroke, drag, scroll, second click or later movement.
- * HID counters cannot prove which UI received a click: timing is corroboration,
- * not authority. Revalidate the AX target, keyboard recipient or exact pixels and check activity again. */
-export function matchesLocalConfirm(before: string, current: string, received: number, lastAt: (type: number) => number): boolean {
-  const a = before.split(':').map(Number), b = current.split(':').map(Number)
-  if (a.length !== EVENTS.length || b.length !== EVENTS.length || ![...a, ...b].every(n => Number.isSafeInteger(n) && n >= 0)) return false
-  if (!EVENTS.every((type, i) => type === 5 ? b[i]! >= a[i]! : b[i]! - a[i]! === (type === 1 || type === 2 ? 1 : 0))) return false
-  const down = lastAt(1), up = lastAt(2), move = EVENTS.indexOf(5)
-  if (!(down <= up && up - down <= 750 && up <= received && received - up <= 350)) return false
-  if (a[move] === b[move]) return true
-  const approach = lastAt(5)
-  return approach <= down && down - approach <= 3000
-}
 export interface InputTarget {
   readonly element?: number; readonly startElement?: number; readonly endElement?: number
   readonly value?: string; readonly text?: string; readonly captureAfter?: boolean

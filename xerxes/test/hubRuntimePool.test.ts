@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { afterEach, expect, test } from 'bun:test'
 import { join } from 'node:path'
@@ -103,7 +104,7 @@ test('live event floods during configuration are caught up explicitly instead of
 test('persistent post-handshake backfill failures increase reconnect backoff and report the setup error', async () => {
   const daemon = await fakeDaemon('r'), initializedAt: number[] = [], errors: Error[] = []
   daemon.respond(f => { if (f.method === 'initialize') initializedAt.push(Date.now()); return f.method === 'events.read' ? { ok: true, events: [{ type: 'status_update' }], through_cursor: 'poison' } : undefined })
-  await startPool([workspace('a', daemon.socketPath)], { clientOptions: { retryBaseMs: 30, retryMaxMs: 120, random: () => 1, requestTimeoutMs: 300 }, onSetupError: (_ids, e) => { errors.push(e) } })
+  await startPool([workspace('a', daemon.socketPath)], { clientOptions: { retryBaseMs: 200, retryMaxMs: 800, random: () => 1, requestTimeoutMs: 300 }, onSetupError: (_ids, e) => { errors.push(e) } })
   await until(() => initializedAt.length >= 3 && errors.length >= 2, 4000)
   expect(initializedAt[2]! - initializedAt[1]!).toBeGreaterThan((initializedAt[1]! - initializedAt[0]!) * 1.5)
   expect(errors[0]?.message).toContain('Malformed daemon journal event')

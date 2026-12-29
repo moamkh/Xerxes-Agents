@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { spawn } from 'node:child_process'
 import { access, constants, rm, stat, writeFile } from 'node:fs/promises'
@@ -26,7 +27,7 @@ export const cliSearchDirectories = (home = homedir(), platform: NodeJS.Platform
     join(home, '.bun', 'bin'), join(home, '.local', 'bin'), join(home, '.claude', 'local'),
     join(home, '.gemini', 'antigravity', 'bin'),
   ]
-  return platform === 'win32' ? directories : [...directories, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin']
+  return platform === 'win32' ? directories : [...directories, '/usr/local/bin', '/usr/bin', '/bin']
 }
 
 const pathDelimiter = (platform: NodeJS.Platform): string => platform === 'win32' ? ';' : ':'

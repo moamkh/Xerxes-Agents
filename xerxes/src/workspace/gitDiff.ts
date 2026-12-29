@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { GIT_NO_HOOKS_ARGS, GIT_NULL_DEVICE, sanitizedGitEnv } from '../core/git.js'
 import { errorMessage } from '../core/parse.js'

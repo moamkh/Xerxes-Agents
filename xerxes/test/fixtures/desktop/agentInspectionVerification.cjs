@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 const {app,BrowserWindow}=require('electron');
 const fs=require('fs'),assert=require('assert/strict');
 const out=process.env.XERXES_QA_ROOT;

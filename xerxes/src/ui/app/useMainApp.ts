@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { useStore } from '@nanostores/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
@@ -15,7 +16,7 @@ import { useGitBranch } from '../hooks/useGitBranch.js'
 import { useVirtualHistory } from '../hooks/useVirtualHistory.js'
 import { composerPromptWidth } from '../lib/inputMetrics.js'
 import { appendTranscriptMessage, capTranscriptHistory, hasTranscriptContent, removeTranscriptMessage, visibleTranscriptDetails, visibleTranscriptMessages } from '../lib/messages.js'
-import { DEFAULT_VOICE_RECORD_KEY, isMac, type ParsedVoiceRecordKey } from '../lib/platform.js'
+import { DEFAULT_VOICE_RECORD_KEY, type ParsedVoiceRecordKey } from '../lib/platform.js'
 import { asRpcResult, rpcErrorMessage } from '../lib/rpc.js'
 import { subagentCardRows } from '../lib/subagentCards.js'
 import { envDisablesTerminalNotifications } from '../lib/terminalNotify.js'
@@ -174,22 +175,12 @@ export function useMainApp(gw: GatewayClient) {
   const historyItemsRef = useRef(historyItems), lastUserMsgRef = useRef(lastUserMsg)
   const recoverSidRef = useRef<null | string>(null), recoveryAtRef = useRef<number[]>([])
   const msgIdsRef = useRef(new WeakMap<Msg, string>()), msgIdSeqRef = useRef(0)
-  const heightCachesRef = useRef(new Map<string, Map<string, number>>()), lastCopiedVersionRef = useRef(-1)
+  const heightCachesRef = useRef(new Map<string, Map<string, number>>())
 
   colsRef.current = cols; historyItemsRef.current = historyItems; lastUserMsgRef.current = lastUserMsg
   const hasSelection = useHasSelection(), selection = useSelection()
 
   useEffect(() => { selection.setSelectionBgColor(theme.color.selectionBg) }, [selection, theme.color.selectionBg])
-  useEffect(() => {
-    if (!isMac) return
-    return selection.subscribe(() => {
-      if (!selection.hasSelection() || (selection.getState() as { isDragging?: boolean } | null)?.isDragging) return
-      const version = selection.version()
-      if (version === lastCopiedVersionRef.current) return
-      lastCopiedVersionRef.current = version
-      void selection.copySelectionNoClear()
-    })
-  }, [selection])
 
   const clearSelection = useCallback(() => { selection.clearSelection(); getInputSelection()?.collapseToEnd() }, [selection])
   const appendMessage = useCallback((msg: Msg) => setHistoryItems(prev => capTranscriptHistory(appendTranscriptMessage(prev, msg))), [])

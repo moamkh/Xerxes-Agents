@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 /**
  * Harness adapters. Each adapter turns one run context into an argv-only command (no shell) and
@@ -11,11 +12,11 @@
  * - xerxes: CONFIRMED against `xerxes headless` (board #74/#161, harnessHeadless.test.ts).
  * - pi: flags and JSON event names follow pi's docs (cli.md, json.md, models.md); the absolute
  *   `@<path>` prompt file and the anthropic baseUrl suffix are UNCONFIRMED until the smoke gate passes.
- * - hermes: CONFIRMED against Hermes Agent v1.0.6 (`hermes chat --oneshot --format stream-json`), run
- *   under macOS sandbox-exec so it can never read or write the account's real ~/.hermes (fail closed).
+ * - hermes: recorded stream parsing and offline fixtures only. Windows has no supported
+ *   account sandbox for the external Hermes agent or its gateway.
  */
 
-import { existsSync, realpathSync } from 'node:fs'
+import { realpathSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { userInfo } from 'node:os'
 import { delimiter, dirname, join, resolve, sep } from 'node:path'
@@ -345,12 +346,10 @@ export function createPiAdapter(options: PiAdapterOptions = {}): HarnessAdapter 
 // ---------------------------------------------------------------- hermes
 
 export interface HermesAdapterOptions {
-  /** hermes launcher (default: $HERMES_BIN, else <account home>/.local/bin/hermes, the installer's shim). */
+  /** A custom executable cannot substitute for isolation. */
   readonly executable?: string
   /** The OS account's home whose `.hermes` is walled off (default: the password-database home, never $HOME). */
   readonly accountHome?: string
-  /** sandbox-exec path (default /usr/bin/sandbox-exec). Tests point it at a stub. */
-  readonly sandboxExec?: string
   /**
    * Test-only legacy escape hatch: a raw argv template ({prompt}, {prompt_file}, {model}, {base_url}).
    * It is NOT sandboxed and NOT confirmed, and no CLI path can select it (adapterById never passes one).
@@ -361,10 +360,10 @@ export interface HermesAdapterOptions {
 /** Seconds an auto-started sessions-only gateway waits idle before exiting (Hermes default is 600). */
 export const HERMES_GATEWAY_IDLE_EXIT_SECONDS = 5
 
-/** The account's real home from the password database, so a repointed $HOME cannot hide it. */
-const accountHomeDir = (): string => { try { return userInfo().homedir } catch { return process.env.HOME ?? '' } }
+/** The OS account profile must be independent of the run's redirected HOME. */
+const accountHomeDir = (): string => userInfo().homedir
 
-/** realpath of the nearest existing ancestor plus the missing tail, so /var vs /private/var spellings compare equal. */
+/** Resolve an existing ancestor before comparing paths containing directory junctions. */
 const realOrSelf = (path: string): string => {
   const absolute = resolve(path)
   let head = absolute
@@ -376,22 +375,6 @@ const realOrSelf = (path: string): string => {
     tail.unshift(head.slice(parent.length).replace(/^[\\/]+/, ''))
     head = parent
   }
-}
-
-/**
- * SBPL profile: allow everything except any file access to, or unix-socket connect into, the account's
- * real Hermes home (credentials, messaging gateway socket, cron). Both the spelled and resolved paths are
- * listed. The sandbox is inherited by every child, including the setsid gateway Hermes auto-starts.
- */
-export function hermesSandboxProfile(realHermesHome: string): string {
-  const paths = [...new Set([resolve(realHermesHome), realOrSelf(realHermesHome)])]
-  const quoted = paths.map(p => `(subpath ${JSON.stringify(p)})`).join(' ')
-  return [
-    '(version 1)',
-    '(allow default)',
-    `(deny file-read* file-write* ${quoted})`,
-    `(deny network-outbound ${paths.map(p => `(remote unix-socket (subpath ${JSON.stringify(p)}))`).join(' ')})`,
-  ].join('')
 }
 
 /** config.yaml for the private HERMES_HOME. Keys verified against Hermes v1.0.6 source and a live probe. */
@@ -420,23 +403,19 @@ export function hermesConfigYaml(ctx: AdapterRunContext, baseUrl: string): strin
 export function createHermesAdapter(options: HermesAdapterOptions = {}): HarnessAdapter {
   const accountHome = options.accountHome ?? accountHomeDir()
   const realHermesHome = join(accountHome, '.hermes')
-  const executable = options.executable ?? process.env.HERMES_BIN ?? join(accountHome, '.local', 'bin', 'hermes')
-  const sandboxExec = options.sandboxExec ?? '/usr/bin/sandbox-exec'
   const template = options.argvTemplate
   return {
     id: 'hermes',
-    confirmed: template === undefined,
-    notes: [
-      `hermes chat --query-file <prompt> --oneshot --format stream-json --provider custom --base-url <proxy>/v1 --api-key <dummy> -m <model> --max-turns <maxCalls> --yolo (${executable}).`,
-      `Runs under ${sandboxExec}, which denies all access to ${realHermesHome}; HOME and HERMES_HOME are the run's private home.`,
-      'Default toolsets, prompt and skills as shipped. Sampling Hermes sends by default on a custom endpoint: reasoning_effort "medium", stream with include_usage; no temperature/top_p/max_tokens.',
-      '--max-turns hit: Hermes makes one extra non-streamed summary call and exits 1; parsed as outcome "partial".',
-    ],
+    confirmed: false,
+    notes: ['Windows cannot isolate the external Hermes agent and gateway from the account profile. Only offline fixture commands are supported.'],
     async prepare(ctx) {
       if (ctx.provider !== 'openai') throw new Error('hermes adapter only supports --provider openai (OpenAI-compatible endpoint)')
-      const privateHome = realOrSelf(ctx.homeDir)
-      const walled = realOrSelf(realHermesHome)
-      if (privateHome === realOrSelf(accountHome) || privateHome === walled || privateHome.startsWith(`${walled}${sep}`)) {
+      if (template === undefined || options.executable !== undefined) {
+        throw new Error('hermes isolation: no compatible Windows sandbox for Hermes and its gateway; refusing to run unsandboxed')
+      }
+      const privateHome = realOrSelf(ctx.homeDir).toLowerCase()
+      const walled = realOrSelf(realHermesHome).toLowerCase()
+      if (privateHome === realOrSelf(accountHome).toLowerCase() || privateHome === walled || privateHome.startsWith(`${walled}${sep}`)) {
         throw new Error(`hermes isolation: private home ${ctx.homeDir} must not be the account home or inside ${realHermesHome}`)
       }
       const hermesDir = join(ctx.homeDir, '.hermes')
@@ -444,31 +423,10 @@ export function createHermesAdapter(options: HermesAdapterOptions = {}): Harness
       const baseUrl = providerBaseUrl(ctx)
       await writeFile(join(hermesDir, 'config.yaml'), hermesConfigYaml(ctx, baseUrl), { encoding: 'utf8', mode: 0o600 })
       const env = baseChildEnv(ctx.homeDir, { HERMES_HOME: hermesDir, OPENAI_BASE_URL: baseUrl, OPENAI_API_KEY: PROXY_DUMMY_KEY })
-      if (template !== undefined) {
-        const fill = (part: string): string => part
-          .replaceAll('{prompt}', ctx.promptText).replaceAll('{prompt_file}', ctx.promptFile)
-          .replaceAll('{model}', ctx.model).replaceAll('{base_url}', baseUrl)
-        return { argv: template.map(fill), cwd: ctx.workspaceDir, env, timeoutMs: ctx.timeoutMs }
-      }
-      // Fail closed: without the OS sandbox there is no proof Hermes stays out of the account home.
-      if (process.platform !== 'darwin' || !existsSync(sandboxExec)) {
-        throw new Error(`hermes isolation: ${sandboxExec} is required (macOS) to wall off ${realHermesHome}; refusing to run unsandboxed`)
-      }
-      return {
-        argv: [
-          sandboxExec, '-p', hermesSandboxProfile(realHermesHome),
-          executable, 'chat',
-          '--query-file', ctx.promptFile,
-          '--oneshot', '--format', 'stream-json',
-          '--provider', 'custom', '--base-url', baseUrl, '--api-key', PROXY_DUMMY_KEY,
-          '-m', ctx.model,
-          '--max-turns', String(ctx.maxCalls),
-          '--yolo',
-        ],
-        cwd: ctx.workspaceDir,
-        env,
-        timeoutMs: ctx.timeoutMs,
-      }
+      const fill = (part: string): string => part
+        .replaceAll('{prompt}', ctx.promptText).replaceAll('{prompt_file}', ctx.promptFile)
+        .replaceAll('{model}', ctx.model).replaceAll('{base_url}', baseUrl)
+      return { argv: template.map(fill), cwd: ctx.workspaceDir, env, timeoutMs: ctx.timeoutMs }
     },
     parse(result) {
       return parseHermesStream(result)

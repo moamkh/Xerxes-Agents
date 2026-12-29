@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 import { writeFile } from 'node:fs/promises'
@@ -7,7 +8,7 @@ import { join } from 'node:path'
 
 import { GgufMetadataError, ggufAttention, readGgufMetadata } from '../src/local/ggufMetadata.js'
 import type { HardwareProfile } from '../src/local/hardware.js'
-import { FIT_RESERVE_BYTES, MIN_FIT_WINDOW, fitWindow, freeMemoryBytes, parseVmStat } from '../src/local/memoryFit.js'
+import { FIT_RESERVE_BYTES, MIN_FIT_WINDOW, fitWindow, freeMemoryBytes } from '../src/local/memoryFit.js'
 import { withTempDir } from './support/tempWorkspace.js'
 
 const GIB = 1024 ** 3
@@ -54,14 +55,15 @@ test('the window is half the memory left after weights and reserve, capped at th
   expect(fitWindow({ freeBytes: 8 * GIB + FIT_RESERVE_BYTES, ...base })).toEqual({ fits: false, ctxSize: MIN_FIT_WINDOW })
 })
 
-test('free memory comes from nvidia-smi, vm_stat or /proc/meminfo, and is undefined when unreadable', async () => {
-  const base: HardwareProfile = { platform: 'darwin', arch: 'arm64', totalMemBytes: 24 * GIB, appleSilicon: true, gpu: { vendor: 'apple' } }
-  const vmStat = 'Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:  100.\nPages active:  999.\nPages inactive:  50.\nPages speculative:  25.\nPages purgeable:  25.\n'
-  expect(parseVmStat(vmStat)).toBe(200 * 16384)
-  expect(await freeMemoryBytes(base, async argv => ({ exitCode: argv[0] === 'vm_stat' ? 0 : 1, stdout: vmStat }))).toBe(200 * 16384)
-  const nvidia: HardwareProfile = { ...base, platform: 'linux', appleSilicon: false, gpu: { vendor: 'nvidia', vramBytes: 24 * GIB } }
+test('free memory comes from nvidia-smi, Windows or /proc/meminfo, and is undefined when unreadable', async () => {
+  const base: HardwareProfile = { platform: 'win32', arch: 'x64', totalMemBytes: 24 * GIB, gpu: { vendor: 'none' } }
+  const unexpected = async () => { throw new Error('Windows memory reading must not spawn commands') }
+  expect(await freeMemoryBytes(base, unexpected, () => 8 * GIB)).toBe(8 * GIB)
+  expect(await freeMemoryBytes(base, unexpected, () => 32 * GIB)).toBe(24 * GIB)
+  expect(await freeMemoryBytes(base, unexpected, () => Number.NaN)).toBeUndefined()
+  const nvidia: HardwareProfile = { ...base, gpu: { vendor: 'nvidia', vramBytes: 24 * GIB } }
   expect(await freeMemoryBytes(nvidia, async () => ({ exitCode: 0, stdout: '1000\n20000\n' }))).toBe(20000 * 1024 ** 2)
-  const linux: HardwareProfile = { ...nvidia, gpu: { vendor: 'none' } }
+  const linux: HardwareProfile = { ...nvidia, platform: 'linux', gpu: { vendor: 'none' } }
   expect(await freeMemoryBytes(linux, async () => ({ exitCode: 0, stdout: 'MemTotal: 999 kB\nMemAvailable:    2048 kB\n' }))).toBe(2048 * 1024)
   expect(await freeMemoryBytes(linux, async () => { throw new Error('no cat') })).toBeUndefined()
 })

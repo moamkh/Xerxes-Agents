@@ -3,10 +3,11 @@ name: spike
 description: Throwaway experiments validating an idea before a real build.
 version: 1.0.0
 author: Nous Research (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [spike, prototype, experiment, feasibility, exploration]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/software-development/spike/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # Spike
 

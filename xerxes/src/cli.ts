@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { XERXES_VERSION } from './core/version.js'
 
@@ -102,6 +103,11 @@ function parseGlobalCliFlags(argv: readonly string[]): {
   return { agent, format, noSave, rest }
 }
 
+if (process.platform !== 'win32') {
+  console.error('Xerxes Windows Edition requires a Windows host. For other platforms, use the upstream Xerxes Agents project.')
+  process.exit(1)
+}
+
 const { agent: cliAgentReference, format: cliOutputFormat, noSave: cliNoSave, rest: cliArguments } = parseGlobalCliFlags(Bun.argv.slice(2))
 const [argument, ...argumentsAfterCommand] = cliArguments
 
@@ -114,7 +120,7 @@ if (argument === '--version' || argument === '-v' || argument === '-V') {
 } else if (argument === '--help' || argument === '-h') {
   const { CliWriter } = await import('./runtime/cliStyle.js')
   const w = new CliWriter()
-  w.heading(`Xerxes ${XERXES_VERSION}`)
+  w.heading(`Xerxes ${XERXES_VERSION} · Windows Edition`)
   w.hint('Bun-native coding agent and multi-agent runtime.')
   const widest = Math.max(...HELP_GROUPS.flatMap(g => g.commands.map(([inv]) => inv.length)))
   for (const g of HELP_GROUPS) {

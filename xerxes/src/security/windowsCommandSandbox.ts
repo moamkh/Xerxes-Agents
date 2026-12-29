@@ -11,7 +11,9 @@ import type { BoundCommandSandbox, CommandSandboxPolicy } from './commandSandbox
 export const WINDOWS_DOCKER_EXECUTABLE = String.raw`C:\Program Files\Docker\Docker\resources\bin\docker.exe`
 export const WINDOWS_DOCKER_HOST = 'npipe:////./pipe/dockerDesktopLinuxEngine'
 export const WINDOWS_DOCKER_IMAGE = 'node@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914'
-export const WINDOWS_DOCKER_PROBE_TIMEOUT_MS = 10_000
+// First turns share this check, even when no command is requested. A stalled
+// engine must fail closed promptly. This does not limit actual sandbox commands.
+export const WINDOWS_DOCKER_PROBE_TIMEOUT_MS = 2_500
 export const WINDOWS_DOCKER_CLI_ENV: Readonly<Record<string, string>> = Object.freeze({ SystemRoot: String.raw`C:\Windows` })
 
 const CONTAINER_WORKSPACE = '/workspace'

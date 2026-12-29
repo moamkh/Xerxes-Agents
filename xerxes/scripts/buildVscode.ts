@@ -1,22 +1,16 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
-/** Builds the VS Code extension (.vsix per platform) with the Bun runtime bundled inside. */
+/** Builds the VS Code extension for Windows x64 with the Bun runtime bundled inside. */
 
-import { createHash } from 'node:crypto'
-import { chmod, cp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { DAEMON_PROTOCOL_VERSION } from '../src/daemon/fingerprint.js'
-import { cachedDownload, DIST_DIR, PACKAGE_DIR, readPackageVersion, REPO_ROOT, requireDaemonBuildId, runBunBuild } from './buildCommon.js'
-import { copyDesktopRuntimeAssets } from './packageDesktopMac.js'
+import { copyDesktopRuntimeAssets, DIST_DIR, PACKAGE_DIR, readPackageVersion, REPO_ROOT, requireDaemonBuildId, runBunBuild } from './buildCommon.js'
 
-const TARGETS: Readonly<Record<string, string>> = {
-  'darwin-arm64': 'bun-darwin-aarch64', 'darwin-x64': 'bun-darwin-x64',
-  'linux-x64': 'bun-linux-x64', 'linux-arm64': 'bun-linux-aarch64', 'win32-x64': 'bun-windows-x64',
-}
-
-const nativeTarget = (): string => `${process.platform === 'win32' ? 'win32' : process.platform}-${process.arch === 'arm64' ? 'arm64' : 'x64'}`
+export const VSCODE_TARGET = 'win32-x64'
 
 const SHEET_ICONS: Partial<Record<string, string>> = {
   artifacts: '$(layers)', activity: '$(pulse)', usage: '$(graph)',
@@ -32,14 +26,14 @@ const COLOR_THEMES = [
   'toxic-forest', 'electric-night', 'afterglow', 'mahogany',
 ]
 
-function manifest(version: string): Record<string, unknown> {
+export function manifest(version: string): Record<string, unknown> {
   return {
-    name: 'xerxes-agents', displayName: 'Xerxes Agents', version, publisher: 'erfanzar', license: 'Apache-2.0',
+    name: 'xerxes-agents', displayName: 'Xerxes Agents for Windows', version, publisher: 'moamkh', license: 'Apache-2.0',
     description: 'Multi-agent coding with Xerxes: tasks, agents, goals, approvals and providers in VS Code, with the runtime built in.',
     icon: 'media/icon.png', main: './extension.js', extensionKind: ['workspace'], activationEvents: ['onStartupFinished'],
-    repository: { type: 'git', url: 'https://github.com/erfanzar/Xerxes-Agents' },
-    homepage: 'https://github.com/erfanzar/Xerxes-Agents',
-    bugs: { url: 'https://github.com/erfanzar/Xerxes-Agents/issues' },
+    repository: { type: 'git', url: 'https://github.com/moamkh/Xerxes-Agents' },
+    homepage: 'https://github.com/moamkh/Xerxes-Agents',
+    bugs: { url: 'https://github.com/moamkh/Xerxes-Agents/issues' },
     engines: { vscode: '^1.95.0' },
     categories: ['AI', 'Chat', 'Programming Languages'],
     keywords: ['agents', 'ai', 'coding agent', 'multi-agent', 'xerxes'],
@@ -102,7 +96,7 @@ function manifest(version: string): Record<string, unknown> {
           { command: 'xerxes.palette', when: 'view == xerxes.chat', group: '1_actions@3' },
         ],
       },
-      keybindings: [{ command: 'xerxes.sendSelection', key: 'ctrl+alt+x', mac: 'cmd+alt+x', when: 'editorTextFocus' }],
+      keybindings: [{ command: 'xerxes.sendSelection', key: 'ctrl+alt+x', when: 'editorTextFocus' }],
     },
   }
 }
@@ -113,33 +107,6 @@ function activityIcon(): string {
     return `<circle cx="${(12 + Math.cos(a) * 8).toFixed(2)}" cy="${(12 + Math.sin(a) * 8).toFixed(2)}" r="${i % 2 ? 1 : 1.4}"/>`
   }).join('')
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">${dots}</svg>\n`
-}
-
-async function bunBinary(target: string, destination: string): Promise<void> {
-  if (target === nativeTarget()) { await cp(process.execPath, destination); return }
-  const asset = TARGETS[target]!
-  const base = `https://github.com/oven-sh/bun/releases/download/bun-v${Bun.version}`
-  const cache = join(DIST_DIR, 'bun-cache', `bun-v${Bun.version}`)
-  await mkdir(cache, { recursive: true })
-  const sums = new TextDecoder().decode(await cachedDownload(join(cache, 'SHASUMS256.txt'), `${base}/SHASUMS256.txt`, 'Bun checksums'))
-  const expected = sums.split('\n').find(l => l.endsWith(` ${asset}.zip`))?.split(' ')[0]
-  if (!expected) throw new Error(`Bun's published checksums do not list ${asset}`)
-  const verified = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex') === expected
-  const cached = join(cache, `${asset}.zip`)
-  let archive = await cachedDownload(cached, `${base}/${asset}.zip`, `Bun ${asset}`)
-  if (!verified(archive)) {
-    await rm(cached, { force: true })
-    archive = await cachedDownload(cached, `${base}/${asset}.zip`, `Bun ${asset}`)
-    if (!verified(archive)) { await rm(cached, { force: true }); throw new Error(`Bun ${asset} did not match its published checksum`) }
-  }
-  const work = join(DIST_DIR, `vscode-bun-${asset}`)
-  await rm(work, { recursive: true, force: true })
-  await mkdir(work, { recursive: true })
-  await writeFile(join(work, `${asset}.zip`), new Uint8Array(archive))
-  const unzip = Bun.spawnSync(['unzip', '-oq', join(work, `${asset}.zip`), '-d', work])
-  if (unzip.exitCode !== 0) throw new Error(`Could not unpack ${asset}: ${unzip.stderr.toString()}`)
-  await cp(join(work, asset, target.startsWith('win32') ? 'bun.exe' : 'bun'), destination)
-  await rm(work, { recursive: true, force: true })
 }
 
 export async function buildExtensionHost(): Promise<Bun.BuildArtifact> {
@@ -175,7 +142,9 @@ export async function buildChatView(extensionVersion: string, buildId: string): 
 }
 
 async function build(target: string): Promise<string> {
-  if (!TARGETS[target]) throw new Error(`Unsupported target ${target}. Choose one of: ${Object.keys(TARGETS).join(', ')}`)
+  if (target !== VSCODE_TARGET || process.platform !== 'win32' || process.arch !== 'x64') {
+    throw new Error('The VS Code extension requires Windows x64 and target win32-x64')
+  }
   const extensionVersion = await readPackageVersion(PACKAGE_DIR, 'vscode build')
   const buildId = await requireDaemonBuildId(PACKAGE_DIR, { label: 'vscode build' })
   const out = join(DIST_DIR, 'vscode', target)
@@ -200,9 +169,7 @@ async function build(target: string): Promise<string> {
     cp(join(PACKAGE_DIR, 'src/vscode/README.md'), join(out, 'README.md')),
   ])
 
-  const bun = join(runtime, target.startsWith('win32') ? 'bun.exe' : 'bun')
-  await bunBinary(target, bun)
-  await chmod(bun, 0o755)
+  await cp(process.execPath, join(runtime, 'bun.exe'))
 
   const vsix = join(DIST_DIR, `xerxes-agents-${extensionVersion}-${target}.vsix`)
   const vsce = Bun.spawnSync([process.execPath, join(PACKAGE_DIR, 'node_modules/@vscode/vsce/vsce'), 'package', '--target', target, '--no-dependencies', '--out', vsix], { cwd: out, stdout: 'inherit', stderr: 'inherit' })
@@ -213,6 +180,7 @@ async function build(target: string): Promise<string> {
 if (import.meta.main) {
   const args = process.argv.slice(2)
   const named = args.indexOf('--target')
-  const targets = args.includes('--all') ? Object.keys(TARGETS) : [named >= 0 && args[named + 1] ? args[named + 1]! : nativeTarget()]
-  for (const target of targets) console.log(`VS Code extension ready: ${await build(target)}`)
+  const target = named < 0 ? VSCODE_TARGET : args[named + 1]
+  if (!target) throw new Error('--target requires win32-x64')
+  console.log(`VS Code extension ready: ${await build(target)}`)
 }

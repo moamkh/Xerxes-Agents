@@ -3,9 +3,10 @@ name: himalaya
 description: "Himalaya CLI: IMAP/SMTP email from terminal."
 version: 1.1.0
 author: community
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [Email, IMAP, SMTP, CLI, Communication]
 ---
+<!-- Modified for the Windows edition. -->
 
 # Himalaya Email CLI
 
@@ -36,13 +37,7 @@ requires the external `himalaya` CLI.
 ### Installation
 
 ```bash
-# Pre-built binary (Linux/macOS — recommended)
-curl -sSL https://raw.githubusercontent.com/pimalaya/himalaya/master/install.sh | PREFIX=~/.local sh
-
-# macOS via Homebrew
-brew install himalaya
-
-# Or via cargo (any platform with Rust)
+# Install with Rust and Cargo
 cargo install himalaya --locked
 ```
 

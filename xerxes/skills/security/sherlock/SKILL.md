@@ -3,10 +3,11 @@ name: sherlock
 description: Find accounts for a username across 400+ social platforms with the Sherlock CLI.
 version: 1.0.0
 author: unmodeled-tyler (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [osint, security, username, reconnaissance]
 source: https://github.com/NousResearch/hermes-agent/tree/main/optional-skills/security/sherlock
 ---
+<!-- Modified for the Windows edition. -->
 
 # Sherlock OSINT Username Search
 

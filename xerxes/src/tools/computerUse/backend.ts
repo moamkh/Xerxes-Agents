@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { Buffer } from 'node:buffer'
 
@@ -7,7 +8,7 @@ import { ClientError, ConfigurationError } from '../../core/errors.js'
 import { sniffImageMediaType } from '../../core/multimodal.js'
 import { isRecord } from '../../core/parse.js'
 import type { JsonObject, JsonValue } from '../../types/toolCalls.js'
-import { appKey, assertLiveElements, ForegroundRequired, InputRefused, inputOutcome, matchesLocalConfirm, targetRefusal, windowsAppKey, type InputBinding, type InputTarget } from './inputSafety.js'
+import { appKey, assertLiveElements, ForegroundRequired, InputRefused, inputOutcome, targetRefusal, windowsAppKey, type InputBinding, type InputTarget } from './inputSafety.js'
 import { ScrollProgress, scrollStep } from './scrollProgress.js'
 
 const MAX_CAPTURE_DIMENSION = 100_000, MAX_CAPTURE_ELEMENTS = 10_000, MAX_PNG_BASE64_CHARACTERS = 32 * 1024 * 1024
@@ -43,7 +44,7 @@ export interface TextRequest { readonly captureAfter: boolean; readonly element?
 export interface KeyRequest { readonly captureAfter: boolean; readonly key: string; readonly element?: number }
 export interface SetValueRequest { readonly captureAfter: boolean; readonly element?: number; readonly value: string }
 export interface MouseMoveRequest { readonly captureAfter: boolean; readonly x: number; readonly y: number }
-export interface ComputerUseSessionOptions { readonly port?: ComputerUsePort; readonly inputActivity?: () => string; readonly lastHidEventAt?: (type: number) => number }
+export interface ComputerUseSessionOptions { readonly port?: ComputerUsePort; readonly inputActivity?: () => string }
 type SecondaryClick = Omit<ClickRequest, 'button' | 'clickCount'>
 
 export interface ComputerUsePort {
@@ -91,12 +92,11 @@ export class ComputerUseSession {
   private started = false
 
   private readonly activity: (() => string) | undefined
-  private readonly lastHidEventAt: ComputerUseSessionOptions['lastHidEventAt']
   private decision: { capture: CaptureResult; activity: string; window: string | undefined } | undefined
   private lifetime = new AbortController()
 
   constructor(options: ComputerUseSessionOptions = {}) {
-    this.port = options.port; this.activity = options.inputActivity; this.lastHidEventAt = options.lastHidEventAt
+    this.port = options.port; this.activity = options.inputActivity
   }
 
   setPort(port: ComputerUsePort | undefined): void {
@@ -229,9 +229,8 @@ export class ComputerUseSession {
           // A single Confirm click is not permission for concurrent input. With no AX handle,
           // the port must recheck the original recipient even if delivery stays in the background.
           const changed = !concurrent && activity !== prior.activity
-          const recheck = foreground || (changed && native && !!port.prepareDelivery)
-          if (changed && ((!recheck && request.element === undefined) || binding?.localConfirmAt === undefined || !this.lastHidEventAt
-            || !matchesLocalConfirm(prior.activity, activity, binding.localConfirmAt, this.lastHidEventAt))) {
+          const recheck = foreground
+          if (changed) {
             throw new InputRefused('Native mouse or keyboard activity changed')
           }
           if (port.windowStamp && (!prior.window || prior.window !== await port.windowStamp(active))) throw new InputRefused('Window changed')

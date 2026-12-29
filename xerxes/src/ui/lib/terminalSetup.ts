@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -20,17 +21,10 @@ const TERMINAL_META: Record<SupportedTerminal, { appName: string; label: string 
 }
 
 const kb = (key: string, text: string, when = 'terminalFocus'): Keybinding => ({ key, command: CMD, when, args: { text } })
-const MAC_COPY_BINDING = kb('cmd+c', '\u001b[99;13u', 'terminalFocus && terminalTextSelected')
-const BASE_BINDINGS: Keybinding[] = [
-  kb('shift+enter', '\\\r\n'), kb('ctrl+enter', '\\\r\n'), kb('cmd+enter', '\\\r\n'),
-  kb('cmd+z', '\u001b[122;9u'), kb('shift+cmd+z', '\u001b[122;10u'),
-]
 const WINDOWS_BINDINGS: Keybinding[] = [
   kb('shift+enter', '\\\r\n'), kb('ctrl+enter', '\\\r\n'),
   kb('ctrl+z', '\u001b[122;9u'), kb('shift+ctrl+z', '\u001b[122;10u'),
 ]
-const targetBindings = (platform: NodeJS.Platform): Keybinding[] =>
-  platform === 'darwin' ? [MAC_COPY_BINDING, ...BASE_BINDINGS] : platform === 'win32' ? WINDOWS_BINDINGS : BASE_BINDINGS
 
 export function detectVSCodeLikeTerminal(env: NodeJS.ProcessEnv = process.env): null | SupportedTerminal {
   const askpass = env['VSCODE_GIT_ASKPASS_MAIN']?.toLowerCase() ?? ''
@@ -69,7 +63,6 @@ export function getVSCodeStyleConfigDir(
   env: NodeJS.ProcessEnv = process.env,
   homeDir: string = homedir(),
 ): null | string {
-  if (platform === 'darwin') return join(homeDir, 'Library', 'Application Support', appName, 'User')
   if (platform === 'win32') return env['APPDATA'] ? join(env['APPDATA'], appName, 'User') : null
   return join(homeDir, '.config', appName, 'User')
 }
@@ -115,7 +108,7 @@ export async function configureTerminalKeybindings(terminal: SupportedTerminal, 
     } catch (error) {
       if ((error as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT') return { success: false, message: `Failed to read ${meta.label} keybindings: ${error}` }
     }
-    const targets = targetBindings(platform)
+    const targets = WINDOWS_BINDINGS
     const conflicts = targets.filter(t => keybindings.some(e => isKeybinding(e) && bindingsConflict(e, t)))
     if (conflicts.length) return { success: false, message: `Existing terminal keybindings would conflict in ${keybindingsFile}: ${conflicts.map(c => c.key).join(', ')}` }
     let added = 0
@@ -148,6 +141,6 @@ export async function shouldPromptForTerminalSetup(options?: SetupOptions): Prom
   try {
     const parsed: unknown = JSON.parse(stripJsonComments(await ops.readFile(join(configDir, 'keybindings.json'), 'utf8')))
     if (!Array.isArray(parsed)) return true
-    return targetBindings(platform).some(t => !parsed.some(e => isKeybinding(e) && sameBinding(e, t)))
+    return WINDOWS_BINDINGS.some(t => !parsed.some(e => isKeybinding(e) && sameBinding(e, t)))
   } catch { return true }
 }

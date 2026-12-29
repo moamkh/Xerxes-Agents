@@ -3,10 +3,11 @@ name: competitor-news-monitor
 description: Watch named companies for material news and deliver cited digests with deduplication and materiality scoring.
 version: 1.0.0
 author: Ben Barclay (benbarclay), Hermes Agent (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [competitors, news, market-research, monitoring]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/research/competitor-news-monitor/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # Competitor News Monitor
 

@@ -1,3 +1,4 @@
+<!-- Modified for the Windows edition. -->
 # xerxes-bench SWE scaffold
 
 A Bun/TypeScript-only harness benchmark: same tasks, same model, different agent harnesses
@@ -174,7 +175,7 @@ Child environments are allow-listed, with no provider keys and no `GIT_*` variab
 |---|---|---|
 | xerxes | confirmed | `XERXES_HOME=<home> bun xerxes/src/cli.ts headless --prompt-file <p> --cwd <ws> --max-rounds 40 --approvals accept-all --no-save`, with `<home>/daemon/config.json` → proxy |
 | pi | partly unconfirmed | `pi --agent-dir <home>/pi-agent --provider bench --model M --mode json --no-session @<prompt>`, cwd = workspace, with `models.json` → proxy. Usage is summed from assistant `message_end` events |
-| hermes | **unconfirmed** | default template `hermes chat --query {prompt} --model {model}` plus `OPENAI_BASE_URL` and `~/.hermes/config.yaml` in the private HOME. No structured stdout, so tokens come from the proxy only |
+| hermes | offline fixtures only | The Windows benchmark refuses live Hermes launches because it cannot isolate the account home. |
 
 **Go/no-go gate:** before an unconfirmed arm joins a sweep, run
 

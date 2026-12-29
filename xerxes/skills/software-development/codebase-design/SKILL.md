@@ -3,10 +3,11 @@ name: codebase-design
 description: Design deep modules with small interfaces at real seams. Use when creating or restructuring a module, package, or class, deciding where an abstraction or seam belongs, removing pass-through layers, or making code easier to test and navigate. Language-agnostic; examples in Python and TypeScript.
 version: 1.0.0
 author: Matt Pocock (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [architecture, modularity, deep-modules, refactor, design, testability]
 source: https://github.com/mattpocock/skills/tree/main/skills/engineering/codebase-design
 ---
+<!-- Modified for the Windows edition. -->
 
 # Codebase Design
 

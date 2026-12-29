@@ -6,6 +6,7 @@ author: Xerxes Agent
 tags: [GIF, Media, Search, Tenor, API]
 config_vars: [TENOR_API_KEY]
 ---
+<!-- Modified for the Windows edition. -->
 
 # GIF Search (Tenor API)
 
@@ -29,7 +30,7 @@ Get a free API key at https://developers.google.com/tenor/guides/quickstart — 
 
 ## Prerequisites
 
-- `wget` and `jq` (both standard on macOS/Linux)
+- `wget` and `jq` on PATH
 - `TENOR_API_KEY` environment variable
 
 ## Search for GIFs

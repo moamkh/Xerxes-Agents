@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 /** @jsxImportSource @opentui/react */
 import { homedir } from 'node:os'
 import { act } from 'react'
@@ -277,7 +278,7 @@ describe('key hint helpers', () => {
   })
 })
 
-describe('smooth transcript scrolling (openTuiScrollAdapter & MacOSScrollAccel)', () => {
+describe('smooth transcript scrolling (openTuiScrollAdapter & Windows wheel input)', () => {
   const createFakeScrollBox = (initial: { scrollHeight: number; scrollTop: number; viewportHeight: number }) => {
     const scrollListeners = new Set<() => void>(), layoutListeners = new Set<() => void>()
     const move = (y: number) => { box.scrollTop = Math.max(0, Math.min(Math.max(0, box.scrollHeight - box.viewport.height), y)); for (const fn of scrollListeners) fn() }
@@ -318,13 +319,18 @@ describe('smooth transcript scrolling (openTuiScrollAdapter & MacOSScrollAccel)'
     } finally { unsub() }
   })
 
-  it('uses smooth macOS scroll acceleration (1x slow precision, smooth ramp on fast glides)', () => {
+  it('uses bounded wheel acceleration (1x slow precision, smooth ramp on fast glides)', () => {
     const accel = createTranscriptScrollAcceleration()
     const [slow, fast1, fast2, fast3] = [1000, 1025, 1050, 1075].map(t => accel.tick(t))
     expect(slow).toBe(1)
     expect(fast3!).toBeGreaterThan(slow!)
     expect(fast3!).toBeLessThanOrEqual(5)
     expect(fast2!).toBeGreaterThanOrEqual(fast1!)
+    for (let t = 1080; t < 1800; t += 5) expect(accel.tick(t)).toBeLessThanOrEqual(5)
+    expect(accel.tick(2200)).toBe(1)
+    expect(accel.tick(2225)).toBeGreaterThan(1)
+    accel.reset()
+    expect(accel.tick(2250)).toBe(1)
   })
 
   it('marks only the active trailing thinking segment as Thinking… and settled segments as static ○ Thought', async () => {

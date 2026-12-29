@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 /**
  * Tier 0 trap track: deterministic, $0, no network. A scripted model (fakeUpstream.ts) makes the

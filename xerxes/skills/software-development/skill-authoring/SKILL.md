@@ -3,10 +3,11 @@ name: skill-authoring
 description: Author Xerxes bundled SKILL.md files that pass the linter.
 version: 1.0.0
 author: Nous Research (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [skills, authoring, documentation, conventions]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/software-development/hermes-agent-skill-authoring/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # Authoring Xerxes Skills (in-repo)
 
@@ -40,7 +41,7 @@ name: my-skill-name
 description: One-line capability statement.
 version: 1.0.0
 author: Real Name (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [short, descriptive, tags]
 source: <original skill URL when adapted, otherwise the origin>
 ---

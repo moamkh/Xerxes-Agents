@@ -3,10 +3,11 @@ name: claude-design
 description: Design one-off HTML artifacts (landing pages, decks, prototypes) in a terminal-only environment.
 version: 1.0.0
 author: Nous Research (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [design, html, prototype, ux, ui, creative]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/creative/claude-design/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # Design: One-off HTML Artifacts
 

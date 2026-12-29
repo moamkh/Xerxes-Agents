@@ -3,10 +3,11 @@ name: python-debugpy
 description: Debug Python with pdb plus debugpy remote attach.
 version: 1.0.0
 author: Nous Research (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [debugging, python, pdb, debugpy, breakpoints]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/software-development/python-debugpy/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # Python Debugger (pdb + debugpy)
 

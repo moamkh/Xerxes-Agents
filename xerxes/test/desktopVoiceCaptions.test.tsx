@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 
@@ -9,7 +10,7 @@ import { waitUntil } from './support/tempWorkspace.js'
 
 const QUESTION = 'Is the release build green?'
 
-// Desktop runs every call in stream mode with streamed speech (Phonon), so drive the real engine that way.
+// Exercise captions while the call engine streams speech.
 test('floating panel captions keep the sent words and the spoken reply in a streaming call', async () => {
   let capture = (_: Float32Array) => {}, finish = () => {}
   const captions = createCallCaptions()

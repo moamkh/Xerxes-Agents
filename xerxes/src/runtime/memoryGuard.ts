@@ -1,7 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
-import { dlopen, FFIType, ptr } from 'bun:ffi'
 import { readdirSync, readFileSync } from 'node:fs'
 import { totalmem } from 'node:os'
 
@@ -154,11 +154,10 @@ export async function saveMemoryGuardSettings(file: string, limitMb: number | un
 }
 
 export const memoryGuardSupported = (platform: NodeJS.Platform = process.platform): boolean =>
-  platform === 'darwin' || platform === 'linux' || (platform === 'win32' && (process.arch === 'x64' || process.arch === 'arm64'))
+  platform === 'linux' || (platform === 'win32' && (process.arch === 'x64' || process.arch === 'arm64'))
 
 export function hostMemoryGuardPorts(platform: NodeJS.Platform = process.platform): MemoryGuardPorts {
   if (platform === 'win32') return windowsMemoryGuardPorts()
-  const darwin = platform === 'darwin' ? loadDarwinProcPorts() : undefined
   return {
     async listProcesses() {
       const child = Bun.spawn(['ps', '-A', '-o', 'pid=,ppid=,command='], { stdout: 'pipe', stderr: 'ignore', stdin: 'ignore' })
@@ -170,8 +169,8 @@ export function hostMemoryGuardPorts(platform: NodeJS.Platform = process.platfor
       }
       return rows
     },
-    ...(darwin ? { hasChildren: darwin.hasChildren } : platform === 'linux' ? { hasChildren: linuxHasChildren } : {}),
-    footprintBytes: darwin ? darwin.footprintBytes : platform === 'linux' ? pid => linuxFootprint(pid) : () => undefined,
+    ...(platform === 'linux' ? { hasChildren: linuxHasChildren } : {}),
+    footprintBytes: platform === 'linux' ? pid => linuxFootprint(pid) : () => undefined,
     kill(pid, signal) { try { process.kill(pid, signal) } catch { /* already gone */ } },
   }
 }
@@ -181,23 +180,6 @@ export function triggerSoftGc(minIntervalMs = 15_000, nowMs: number = Date.now()
   lastSoftGcMs = nowMs
   Bun.gc(false)
   return true
-}
-
-function loadDarwinProcPorts(): { readonly footprintBytes: (pid: number) => number | undefined; readonly hasChildren: (rootPid: number) => boolean } {
-  try {
-    const lib = dlopen('/usr/lib/libSystem.B.dylib', {
-      proc_pid_rusage: { args: [FFIType.i32, FFIType.i32, FFIType.ptr], returns: FFIType.i32 },
-      proc_listchildpids: { args: [FFIType.i32, FFIType.ptr, FFIType.i32], returns: FFIType.i32 },
-    })
-    const rusage = new BigUint64Array(64)
-    const childPids = new Int32Array(4)
-    return {
-      footprintBytes: pid => (lib.symbols.proc_pid_rusage(pid, 4, ptr(rusage)) === 0 ? Number(rusage[9]) : undefined),
-      hasChildren: rootPid => lib.symbols.proc_listchildpids(rootPid, ptr(childPids), childPids.byteLength) !== 0,
-    }
-  } catch {
-    return { footprintBytes: () => undefined, hasChildren: () => true }
-  }
 }
 
 function linuxHasChildren(rootPid: number): boolean {

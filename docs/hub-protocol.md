@@ -1,3 +1,4 @@
+<!-- Modified for the Windows edition. -->
 # Xerxes Hub protocol (v1)
 
 The Hub is a separate always-on process (`xerxes hub`) that aggregates every
@@ -471,11 +472,10 @@ message in the private Local XERXES chat. Dropping files or folders into that
 Desktop input inserts each path in order, falling back to the name if Electron
 cannot resolve the path. This edits the draft without reading files, sending
 the message or granting access. A normal space before AM or PM also
-matches the narrow space in macOS recording names. The reader rejects links,
+matches the narrow space in recording names. The reader rejects links,
 protected paths, remote workspaces and files that fail format checks.
 
-The reader uses FFmpeg and ffprobe on a private temporary copy: the LGPL
-build inside the macOS app first, then PATH and the Homebrew prefixes. Limits are
+The reader uses ffmpeg and ffprobe from PATH on a private temporary copy. Limits are
 24 MiB for still images, 128 MiB and six hours for video, 25 million pixels,
 16,384 pixels per edge and 20 seconds per operation. The longest output edge
 is at most 1,440 pixels for stills and 1,024 for video. Each JPEG is at most

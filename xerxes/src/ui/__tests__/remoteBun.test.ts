@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { afterAll, describe, expect, it } from 'vitest'
 import { chmod, mkdir, mkdtemp, rm, stat, symlink } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
@@ -9,9 +10,9 @@ import { remoteBunInstallScript } from '../lib/remoteBun.js'
 import { cachedWhich } from './support/opentuiHarness.js'
 import { storedZip } from './support/zipArchive.js'
 
-const BASE_TOOLS = ['sh', 'grep', 'cut', 'sed', 'mktemp', 'rm', 'mkdir', 'mv', 'chmod', 'cat', 'cp', 'basename', 'ldd', 'sysctl'] as const
+const BASE_TOOLS = ['sh', 'grep', 'cut', 'sed', 'mktemp', 'rm', 'mkdir', 'mv', 'chmod', 'cat', 'cp', 'basename', 'ldd'] as const
 const RELEASES = 'https://github.com/oven-sh/bun/releases/latest/download'
-const DEFAULT_OVERRIDES = 'xerxes_has_avx2() { return 0; }\nxerxes_is_musl() { return 1; }\nxerxes_is_rosetta() { return 1; }'
+const DEFAULT_OVERRIDES = 'xerxes_has_avx2() { return 0; }\nxerxes_is_musl() { return 1; }'
 const BUN_SCRIPT = remoteBunInstallScript()
 const SH = process.platform === 'win32' ? join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'sh.exe') : '/bin/sh'
 const shellPath = (path: string): string => process.platform === 'win32'
@@ -162,9 +163,6 @@ describe('remoteBunInstallScript', () => {
       ['Linux', 'x86_64', 'xerxes_is_musl() { return 0; }\nxerxes_has_avx2() { return 1; }', 'bun-linux-x64-musl-baseline'],
       ['Linux', 'aarch64', 'xerxes_has_avx2() { return 1; }', 'bun-linux-aarch64'],
       ['Linux', 'arm64', 'xerxes_is_musl() { return 0; }', 'bun-linux-aarch64-musl'],
-      ['Darwin', 'arm64', '', 'bun-darwin-aarch64'],
-      ['Darwin', 'x86_64', 'xerxes_is_rosetta() { return 0; }', 'bun-darwin-aarch64'],
-      ['Darwin', 'x86_64', 'xerxes_has_avx2() { return 1; }', 'bun-darwin-x64-baseline'],
     ]
     await Promise.all([
       ...cases.map(([system, machine, quirk, asset]) => withBunEnv(async env => {
@@ -173,10 +171,11 @@ describe('remoteBunInstallScript', () => {
         expect({ asset, code: result.code }).toEqual({ asset, code: 0 })
         expect((await env.calls())[0]).toBe(`wget ${RELEASES}/${asset}.zip`)
       })),
-      withBunEnv(async env => {
-        await Promise.all([env.tools(['unzip', 'shasum']), env.downloader('wget'), env.host('FreeBSD', 'amd64')])
-        expect(await env.install()).toEqual({ code: 1, output: 'Bun has no build for this host (FreeBSD amd64).' })
-      }),
+      ...['FreeBSD', 'Unsupported'].map(system => withBunEnv(async env => {
+        await Promise.all([env.tools(['unzip', 'shasum']), env.downloader('wget'), env.host(system, 'amd64')])
+        expect(await env.install()).toEqual({ code: 1, output: `Bun has no build for this host (${system} amd64).` })
+        expect(await env.calls()).toEqual([])
+      })),
     ])
   })
 })

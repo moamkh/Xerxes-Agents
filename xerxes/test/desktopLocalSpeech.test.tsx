@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { afterEach, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
@@ -149,20 +150,20 @@ test('a failed load is reported and can be retried', async () => {
   local.stop()
 })
 
-test('Parakeet never falls through to Apple Speech or the configured provider', async () => {
+test('Parakeet never falls through to Windows Speech or the configured provider', async () => {
   const env = { XERXES_DICTATION_API_KEY: 'test-only', XERXES_DICTATION_BASE_URL: 'https://transcriber.invalid/v1' }
-  const apple = async () => { throw new Error('Apple must not run') }
   const request = { engine: 'parakeet', mediaType: 'audio/pcm', bytes: pcm }
-  await expect(desktopDictation('check', request, signal, env, '/fixed', apple, null)).rejects.toThrow('does not include')
+  await expect(desktopDictation('check', request, signal, env, null)).rejects.toThrow('does not include')
   const missing = speech(helper(), { model: async () => { throw new Error('Download the model first') } })
-  await expect(desktopDictation('check', request, signal, env, '/fixed', apple, missing)).rejects.toThrow('Download the model')
+  await expect(desktopDictation('check', request, signal, env, missing)).rejects.toThrow('Download the model')
   const h = helper(), local = speech(h)
-  expect(await desktopDictation('check', request, signal, env, '/fixed', apple, local)).toBe(true)
-  expect(await desktopDictation('transcribe', request, signal, env, '/fixed', apple, local)).toBe('final')
-  await expect(desktopDictation('transcribe', { ...request, bytes: new Uint8Array(3) }, signal, env, '/fixed', apple, local)).rejects.toThrow('Invalid microphone')
+  expect(await desktopDictation('check', request, signal, env, local)).toBe(true)
+  expect(await desktopDictation('transcribe', request, signal, env, local)).toBe('final')
+  await expect(desktopDictation('transcribe', { ...request, bytes: new Uint8Array(3) }, signal, env, local)).rejects.toThrow('Invalid microphone')
   local.stop()
-  const live = new LiveSpeech(() => { throw new Error('Apple must not run') })
-  await expect(live.handle('stream-start', { id: 'a', engine: 'parakeet' }, '/fixed')).rejects.toThrow('unavailable')
+  const live = new LiveSpeech()
+  await expect(live.handle('stream-start', { id: 'a', engine: 'parakeet' })).rejects.toThrow('requires Parakeet')
+  await expect(live.handle('stream-start', { id: 'b', engine: 'windows' }, () => { throw new Error('unexpected stream') })).rejects.toThrow('requires Parakeet')
 })
 
 test('audio that arrives just after stop is still recorded and recognized', async () => {

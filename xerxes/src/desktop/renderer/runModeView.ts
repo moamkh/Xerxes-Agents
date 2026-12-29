@@ -1,14 +1,13 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { isPlainObject, nonNegNum } from '../../client/wireSchema.js'
-import { isMacPlatform } from './platform.js'
 import type { LocalSetupJobView, LocalStatusView, RunModeName, RunModeView } from './types.js'
 
-export { isMacPlatform } from './platform.js'
 
-export const localMachineLabel = (capitalized = false): string => (isMacPlatform() ? (capitalized ? 'This Mac' : 'this Mac') : (capitalized ? 'This computer' : 'this computer'))
-export const localMachineNoun = (capitalized = false): string => (isMacPlatform() ? 'Mac' : capitalized ? 'Computer' : 'computer')
+export const localMachineLabel = (capitalized = false): string => capitalized ? 'This computer' : 'this computer'
+export const localMachineNoun = (capitalized = false): string => capitalized ? 'Computer' : 'computer'
 
 export interface RunModeChoice { readonly mode: RunModeName; readonly label: string; readonly summary: string; readonly boundary: string }
 

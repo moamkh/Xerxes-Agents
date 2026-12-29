@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -55,12 +56,12 @@ test('MCP and both Google services use the same source, status and trailing acti
 })
 
 test('Settings search finds live conversation and dictation alongside other controls', () => {
-  const mac = process.platform === 'darwin', windows = process.platform === 'win32'
+  const windows = process.platform === 'win32'
   const queries = {
-    voice: ['live voice', 'live conversation', 'speaking voice', 'dictation', ...(mac ? ['wake word'] : [])],
+    voice: ['live voice', 'live conversation', 'speaking voice', 'dictation', 'wake word'],
     general: ['terminal font', 'memory guard', 'auto-compact', 'launch at login'], personalization: ['saved notes', 'import ChatGPT', 'export JSON'],
     permissions: ['approval shortcuts', 'permission mode'], terminals: ['interrupt', 'terminal input'],
-    ...(mac ? { macos: ['startup reminder', 'screen recording'] } : windows ? { macos: ['microphone privacy', 'Windows notifications'] } : {}),
+    ...(windows ? { windows: ['microphone privacy', 'Windows notifications'] } : {}),
     models: ['access duration', 'Responses API', 'credential source'], intelligence: ['reasoning effort', 'default for new agents'],
     agents: ['copy preset'], channels: ['receive messages', 'Telegram'], mcp: ['Google Calendar', 'Gmail', 'private network', 'streamable HTTP'],
     lsp: ['language id', 'extensions'], hub: ['Cloudflare Worker', 'Tailscale', 'phone label'],
@@ -68,19 +69,17 @@ test('Settings search finds live conversation and dictation alongside other cont
   for (const [page, terms] of Object.entries(queries)) {
     for (const term of terms) expect(matchingSettingsTabs(term).map(tab => tab.id)).toContain(page)
   }
-  const permissionsTab = matchingSettingsTabs('').find(tab => tab.id === 'macos')
+  const permissionsTab = matchingSettingsTabs('').find(tab => tab.id === 'windows')
   if (windows) {
     expect(permissionsTab?.label).toBe('Windows permissions')
-    for (const term of ['startup reminder', 'screen recording']) expect(matchingSettingsTabs(term).map(tab => tab.id)).not.toContain('macos')
+    for (const term of ['startup reminder', 'screen recording']) expect(matchingSettingsTabs(term).map(tab => tab.id)).not.toContain('windows')
   } else if (process.platform === 'linux') expect(permissionsTab).toBeUndefined()
-  if (!mac) {
-    for (const term of ['apple', 'wake word']) expect(matchingSettingsTabs(term).map(tab => tab.id)).not.toContain('voice')
-  }
+  expect(matchingSettingsTabs('apple').map(tab => tab.id)).not.toContain('voice')
 })
 
 test('Settings inputs limit hints to labeled filters, model selection, MCP key names and retained provider fields', async () => {
   for (const panel of ['Overlays', 'VoiceSettings', 'MemoryGuardSetting', 'CompactionSetting', 'PersonalizationPanel', 'PersonalizationImport', 'TerminalsPanel',
-    'MacPermissionsPanel', 'RunModeSection', 'RemoteProviders', 'ProviderAccountsCenter', 'AgentIntelligenceCard', 'ChannelsPanel', 'McpEditor', 'GoogleMcpCatalog', 'LspPanel', 'HubPhonePanel']) {
+    'WindowsPermissionsPanel', 'RunModeSection', 'RemoteProviders', 'ProviderAccountsCenter', 'AgentIntelligenceCard', 'ChannelsPanel', 'McpEditor', 'GoogleMcpCatalog', 'LspPanel', 'HubPhonePanel']) {
     const source = await Bun.file(new URL(`../src/desktop/renderer/${panel}.tsx`, import.meta.url)).text()
     const all = panel === 'Overlays' ? source.split('export function ModelPicker')[0]! : source
     // The provider profile form, cached-model editor and account center keep the owner's original Models and

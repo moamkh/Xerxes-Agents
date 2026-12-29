@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
@@ -26,10 +27,14 @@ test('every bundled skill is discoverable and has zero lint findings without use
 })
 
 test('flattened bundled metadata preserves descriptions, tags, platform restrictions and configuration', async () => {
-  const reminders = await bundledSkill('apple-reminders')
-  expect(reminders.metadata.platforms).toEqual(['macos'])
-  expect(reminders.metadata.tags).toEqual(['Reminders', 'tasks', 'todo', 'macOS', 'Apple'])
-  for (const text of ['License: MIT', 'Prerequisite commands: remindctl']) expect(reminders.instructions).toContain(text)
+  const computer = await bundledSkill('computer-use')
+  expect(computer.metadata.platforms).toEqual(['windows'])
+  expect(computer.metadata.tags).toEqual(['computer-use', 'desktop', 'automation', 'gui'])
+  for (const text of ['win32-uia', 'Share window', 'a separate confirmation for each action']) expect(computer.instructions).toContain(text)
+  expect(computer.instructions).not.toContain('CuaDriver')
+  const inventory = await bundledDocuments()
+  expect(inventory.some(doc => /[\\/]apple-reminders[\\/]/.test(doc.path))).toBeFalse()
+  for (const doc of inventory) expect(parseSkillMarkdown(doc.content, doc.path).metadata.platforms ?? []).not.toContain('macos')
   const review = await bundledSkill('software-development/requesting-code-review')
   expect(review.metadata.description).toBe('Pre-commit verification pipeline — static security scan, baseline-aware quality gates, independent reviewer subagent, and auto-fix loop. Use after code changes and before committing, pushing, or opening a PR.')
   const wiki = await bundledSkill('research/llm-wiki')

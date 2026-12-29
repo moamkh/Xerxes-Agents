@@ -1,11 +1,12 @@
 ---
 name: llama-cpp
-description: Runs LLM inference on CPU, Apple Silicon, and consumer GPUs without NVIDIA hardware. Use for edge deployment, M1/M2/M3 Macs, AMD/Intel GPUs, or when CUDA is unavailable. Supports GGUF quantization (1.5-8 bit) for reduced memory and 4-10x speedup vs PyTorch on CPU.
+description: Runs LLM inference on CPU and consumer GPUs without NVIDIA hardware. Use for edge deployment, AMD/Intel GPUs, or when CUDA is unavailable. Supports GGUF quantization (1.5-8 bit) for reduced memory and 4-10x speedup vs PyTorch on CPU.
 version: 1.0.0
 author: Orchestra Research
 dependencies: [llama-cpp-python]
-tags: [Inference Serving, Llama.cpp, CPU Inference, Apple Silicon, Edge Deployment, GGUF, Quantization, Non-NVIDIA, AMD GPUs, Intel GPUs, Embedded]
+tags: [Inference Serving, Llama.cpp, CPU Inference, Edge Deployment, GGUF, Quantization, Non-NVIDIA, AMD GPUs, Intel GPUs, Embedded]
 ---
+<!-- Modified for the Windows edition. -->
 
 # llama.cpp
 
@@ -19,7 +20,6 @@ Pure C/C++ LLM inference with minimal dependencies, optimized for CPUs and non-N
 
 **Use llama.cpp when:**
 - Running on CPU-only machines
-- Deploying on Apple Silicon (M1/M2/M3/M4)
 - Using AMD or Intel GPUs (no CUDA)
 - Edge deployment (Raspberry Pi, embedded systems)
 - Need simple deployment without Docker/Python
@@ -39,16 +39,10 @@ Pure C/C++ LLM inference with minimal dependencies, optimized for CPUs and non-N
 ### Installation
 
 ```bash
-# macOS/Linux
-brew install llama.cpp
-
-# Or build from source
+# Build from source
 git clone https://github.com/ggerganov/llama.cpp
 cd llama.cpp
 make
-
-# With Metal (Apple Silicon)
-make LLAMA_METAL=1
 
 # With CUDA (NVIDIA)
 make LLAMA_CUDA=1
@@ -137,18 +131,6 @@ Q3_K_M or Q4_K_S  # Lower bits to fit in memory
 
 ## Hardware acceleration
 
-### Apple Silicon (Metal)
-
-```bash
-# Build with Metal
-make LLAMA_METAL=1
-
-# Run with GPU acceleration (automatic)
-./llama-cli -m model.gguf -ngl 999  # Offload all layers
-
-# Performance: M3 Max 40-60 tokens/sec (Llama 2-7B Q4_K_M)
-```
-
 ### NVIDIA GPUs (CUDA)
 
 ```bash
@@ -214,7 +196,6 @@ cat prompts.txt | ./llama-cli \
 
 | CPU | Threads | Speed | Cost |
 |-----|---------|-------|------|
-| Apple M3 Max | 16 | 50 tok/s | $0 (local) |
 | AMD Ryzen 9 7950X | 32 | 35 tok/s | $0.50/hour |
 | Intel i9-13900K | 32 | 30 tok/s | $0.40/hour |
 | AWS c7i.16xlarge | 64 | 40 tok/s | $2.88/hour |
@@ -226,7 +207,6 @@ cat prompts.txt | ./llama-cli \
 | NVIDIA RTX 4090 | 120 tok/s | 3-4x | $0 (local) |
 | NVIDIA A10 | 80 tok/s | 2-3x | $1.00/hour |
 | AMD MI250 | 70 tok/s | 2x | $2.00/hour |
-| Apple M3 Max (Metal) | 50 tok/s | ~Same | $0 (local) |
 
 ## Supported models
 

@@ -1,12 +1,13 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { normalize } from 'node:path'
 import { daemonPaths } from '../src/daemon/paths.js'
 import { expect, test } from 'bun:test'
 
 import {
-  DAEMON_SERVICE_LABEL, DaemonServiceCommandError, daemonServicePaths, daemonServiceStatus, installDaemonService, renderLaunchdPlist, renderSystemdUnit,
+  DaemonServiceCommandError, daemonServicePaths, daemonServiceStatus, installDaemonService, renderSystemdUnit,
   uninstallDaemonService, type BunDaemonServiceCommand, type DaemonServiceFilesystemPort, type DaemonServiceHost, type DaemonServiceProcessPort,
   type DaemonServiceProcessResult
 } from '../src/daemon/service.js'
@@ -42,34 +43,15 @@ function host(platform: string, filesystem = new MemoryFilesystem(), process = n
   }
 }
 
-test('service renderers preserve launchd and systemd units with Bun CLI commands', () => {
+test('service renderers preserve systemd units with Bun CLI commands', () => {
   const paths = daemonServicePaths('/srv/agent', '/srv/agent/.xerxes')
   expect(paths).toEqual({
     defaultLogDirectory: normalize('/srv/agent/.xerxes/daemon/logs'), defaultPidPath: daemonPaths('.', { XERXES_HOME: '/srv/agent/.xerxes' }).pidPath,
-    launchdDirectory: normalize('/srv/agent/Library/LaunchAgents'), launchdPlistPath: normalize('/srv/agent/Library/LaunchAgents/com.xerxes.daemon.plist'),
     systemdDirectory: normalize('/srv/agent/.config/systemd/user'), systemdUnitPath: normalize('/srv/agent/.config/systemd/user/xerxes-daemon.service')
   })
-  const plist = renderLaunchdPlist(COMMAND, '/workspace/xerxes', '/var/log/xerxes'); expect(plist).toContain(`<string>${DAEMON_SERVICE_LABEL}</string>`)
-  expect(plist).toContain('<string>bun</string>'); expect(plist).toContain('<string>/opt/xerxes/dist/cli.js</string>')
-  expect(plist).toContain('<string>daemon</string>'); expect(plist).toContain('<string>--socket</string>')
-  expect(plist).toContain('/var/log/xerxes/daemon-stdout.log'); expect(plist).not.toContain('python')
   const unit = renderSystemdUnit(COMMAND, '/workspace/xerxes')
   expect(unit).toContain('ExecStart="bun" "/opt/xerxes/dist/cli.js" "daemon" "--socket" "/tmp/xerxes.sock"')
   expect(unit).toContain('WorkingDirectory="/workspace/xerxes"'); expect(unit).toContain('Restart=on-failure'); expect(unit).not.toContain('python')
-})
-
-test('macOS service install, status, and uninstall use only injected filesystem and launchctl ports', async () => {
-  const filesystem = new MemoryFilesystem(); const process = new RecordingProcess(); const serviceHost = host('darwin', filesystem, process)
-  const paths = daemonServicePaths('/srv/agent', '/srv/agent/.xerxes')
-  expect(await installDaemonService(serviceHost, { command: COMMAND })).toBe(`Installed: ${paths.launchdPlistPath}\nStarted via launchctl.`)
-  expect(filesystem.directories).toEqual([paths.defaultLogDirectory, paths.launchdDirectory])
-  expect(filesystem.files.get(paths.launchdPlistPath)).toContain('<string>bun</string>')
-  expect(process.calls).toEqual([['launchctl', 'load', paths.launchdPlistPath]])
-  process.handler = argv => argv[0] === 'launchctl' && argv[1] === 'list' ? processResult('123\t0\tcom.xerxes.daemon\n') : processResult('', 1)
-  expect(await daemonServiceStatus(serviceHost)).toBe('Running (launchd)\n123\t0\tcom.xerxes.daemon')
-  process.handler = () => processResult('', 1, 'not loaded'); expect(await daemonServiceStatus(serviceHost)).toBe('Not running (no launchd service)')
-  expect(await uninstallDaemonService(serviceHost)).toBe(`Removed: ${paths.launchdPlistPath}`); expect(filesystem.files.has(paths.launchdPlistPath)).toBeFalse()
-  expect(process.calls).toContainEqual(['launchctl', 'unload', paths.launchdPlistPath])
 })
 
 test('Linux service install requires systemctl success but uninstall intentionally tolerates manager failures', async () => {

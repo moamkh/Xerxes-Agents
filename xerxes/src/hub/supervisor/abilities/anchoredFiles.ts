@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { dlopen, FFIType, ptr, toArrayBuffer } from 'bun:ffi'
 import { closeSync, constants, fstatSync, openSync, read as readFd } from 'node:fs'
@@ -11,8 +12,8 @@ export class OversizedObservationFile extends Error {}
 
 let native: ReturnType<typeof loadNative> | undefined
 function loadNative() {
-  if (process.platform !== 'darwin' && process.platform !== 'linux') throw new Error('Secure descriptor-anchored file host is unavailable on this platform')
-  return dlopen(process.platform === 'darwin' ? '/usr/lib/libSystem.B.dylib' : 'libc.so.6', {
+  if (process.platform !== 'linux') throw new Error('Secure descriptor-anchored file host is unavailable on this platform')
+  return dlopen('libc.so.6', {
     openat: { args: [FFIType.i32, FFIType.ptr, FFIType.i32], returns: FFIType.i32 },
     fdopendir: { args: [FFIType.i32], returns: FFIType.ptr },
     readdir: { args: [FFIType.ptr], returns: FFIType.ptr },
@@ -106,7 +107,7 @@ export class AnchoredWorkspaceFiles {
     const dir = native.symbols.fdopendir(fd)
     if (dir === null) { closeSync(fd); throw new Error('Unable to list workspace anchor') }
     const entries: { name: string; kind: 'directory' | 'file' | 'symlink' | 'other' }[] = []
-    const darwin = process.platform === 'darwin', nameOffset = darwin ? 21 : 19
+    const nameOffset = 19
     try {
       while (true) {
         const item = native.symbols.readdir(dir)
@@ -119,7 +120,7 @@ export class AnchoredWorkspaceFiles {
         if (end < 0) throw new Error('Invalid native directory name')
         const name = new TextDecoder('utf-8', { fatal: true }).decode(raw.subarray(0, end))
         if (name === '.' || name === '..') continue
-        const type = header.getUint8(darwin ? 20 : 18)
+        const type = header.getUint8(18)
         entries.push({ name, kind: type === 4 ? 'directory' : type === 8 ? 'file' : type === 10 ? 'symlink' : 'other' })
         if (entries.length > 10000) throw new Error('Directory observation exceeds 10000 entries')
       }

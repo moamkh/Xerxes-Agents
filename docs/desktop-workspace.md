@@ -1,3 +1,4 @@
+<!-- Modified for the Windows edition. -->
 # Desktop workspace
 
 When both builds support reconnect leases, the desktop preserves its owned turn
@@ -11,8 +12,8 @@ The desktop client renders locally and uses the same daemon and persisted sessio
 
 ## Working in the app
 
-- **Local XERXES** accepts screenshots and copied images with **⌘V**. You can also paste files copied in Finder, use the paperclip or drop files anywhere on the composer. Remove a file with **×**. Send with or without text. While XERXES is working, **Enter** queues the message and **⌘Enter** stops the current turn and sends yours. Hub and Satrap chats are text only.
-  Choose PNG, JPEG, GIF (first frame) or WebP up to 24 MiB, or MOV or MP4 up to 128 MiB. Convert HEIC first. A vision model is required. The Mac app includes FFmpeg's ffmpeg and ffprobe; other installs use the copies on PATH. XERXES shares a budget of four images and 512 KiB across stills, sampled video frames and later media tools in the same turn. Media is treated as untrusted data.
+- **Local XERXES** accepts screenshots and copied images with **Ctrl+V**. You can also paste files copied in File Explorer, use the paperclip or drop files anywhere on the composer. Remove a file with **×**. Send with or without text. While XERXES is working, **Enter** queues the message and **Ctrl+Enter** stops the current turn and sends yours. Hub and Satrap chats are text only.
+  Choose PNG, JPEG, GIF (first frame) or WebP up to 24 MiB, or MOV or MP4 up to 128 MiB. Convert HEIC first. A vision model is required. Install ffmpeg and ffprobe and add both executables to PATH before using video features. XERXES shares a budget of four images and 512 KiB across stills, sampled video frames and later media tools in the same turn. Media is treated as untrusted data.
   Unsent selections expire after an hour. Sent videos appear by name. Desktop keeps up to 128 private image previews for seven days, then shows the filenames.
 - **Sessions** opens existing conversations and creates new ones. The composer sends real turns; approvals, questions, cancellation, model selection, and session search use the daemon.
   With a configured local Superagent and Autopilot off, Superagent gets the first chance to answer routine questions from private native desktop tasks, including tasks it started. It can only answer the specific pending question. The conversation shows its answer. If it needs your judgment or cannot reply within 45 seconds, the original question appears with **Superagent needs your input**. Screen access, external ACP questions and ordinary tool permissions stay with you.
@@ -27,7 +28,7 @@ The desktop client renders locally and uses the same daemon and persisted sessio
 - **Add context** searches project paths and inserts file mentions into the draft. Choosing a directory browses its children.
 - **Preferences** retains provider, model, permission, MCP, personal agent preset, theme, and native notification settings.
 - **Outputs** (a tab beside Files, and the top of **Artifacts**) lists every file the task wrote, by any tool or script, results first and scripts and scratch files after. A row opens the file in the Files viewer; file names a reply mentions in `code` open the same way.
-- **Models & Providers** starts with how new tasks run: **Private** (local-model on this Mac, nothing leaves during a run), **Hybrid** (a cloud model leads and checks; local-model does the file work on this Mac, and your files never reach the cloud) or **Cloud**. Private and Hybrid offer to download and start local-model with live progress; Hybrid also picks the cloud model that leads. In Hybrid the composer shows how much of the task ran on this Mac and how much in the cloud; click it for the model-by-model breakdown in **Usage**. See [Private, Hybrid and Cloud](configuration-guide.md#private-hybrid-and-cloud).
+- **Models & Providers** starts with how new tasks run: **Private** (local-model on this PC, nothing leaves during a run), **Hybrid** (a cloud model leads and checks; local-model does the file work on this PC, and your files never reach the cloud) or **Cloud**. Private and Hybrid offer to download and start local-model with live progress; Hybrid also picks the cloud model that leads. In Hybrid the composer shows how much of the task ran on this PC and how much in the cloud; click it for the model-by-model breakdown in **Usage**. See [Private, Hybrid and Cloud](configuration-guide.md#private-hybrid-and-cloud).
 
 Dialogs support Escape, keyboard focus containment, visible errors, and narrow windows. Errors do not erase the conversation.
 
@@ -44,7 +45,7 @@ Both switches apply to every chat. After a turn with recall, **Used recently in 
 
 Select **Import**. This is a local review, not ChatGPT account sync. No sign-in or upload of your archive is needed.
 
-1. To bring what ChatGPT or another AI knows about you, use **Bring from ChatGPT or another AI**. Choose **Copy prompt**, send it to that AI, paste the whole answer under **Paste the answer** and choose **Preview notes**. If the answer stops early, reply “continue” there and paste every part, one after another. Pasted notes start as **Global**; change **Use these notes in** to keep them in one project. You can also choose the answer as a `.txt` or `.md` file. **Search this Mac** looks for notes in USER.md, Claude Code and Codex without modifying them.
+1. To bring what ChatGPT or another AI knows about you, use **Bring from ChatGPT or another AI**. Choose **Copy prompt**, send it to that AI, paste the whole answer under **Paste the answer** and choose **Preview notes**. If the answer stops early, reply “continue” there and paste every part, one after another. Pasted notes start as **Global**; change **Use these notes in** to keep them in one project. You can also choose the answer as a `.txt` or `.md` file. **Search this PC** looks for notes in USER.md, Claude Code and Codex without modifying them.
 2. Alternatively, select a ChatGPT export ZIP or its `conversations*.json` files. Choose chats and click **Review selected chats**. Only your messages are scanned for candidates. English pattern matching can miss or misinterpret details.
 3. Choose **Import all** to save everything that is ready, or use **Select all**, **Clear all** and the checkboxes to choose notes. You can correct wording and scope first. Notes that are already saved, or that conflict with another note, are left for you to decide and list the reason. **Not imported** lists every line or sentence that was left out and why. A sentence with an email address or phone number is left out on its own, and the detail is masked in the list. Near a possible password or key, the sentences around it are left out too and their text is hidden. If a line has no clear sentence ends, all of it is left out. This filter is a best effort, so check the notes before you import. Nothing is saved before you choose an import button. **Cancel** leaves the profile unchanged. If the profile changed during review, **Refresh** and **Start over**.
 
@@ -54,7 +55,7 @@ With recall on, each message you send takes along the notes that match it: up to
 
 An earlier Xerxes version can open the profile while every note is 500 characters or less and there are at most 1,024 notes in 5 MiB, and no note uses wording that version refused, such as “The cost per token is important to me”. Otherwise it reports personal memory as unavailable and leaves the file unchanged. Update Xerxes to use the notes again.
 
-**Privacy:** The local profile uses restricted file permissions (`0600` on Unix), not encryption. Unrestricted programs running as your user can read it. Exports are also unencrypted. Your active provider, including a cloud provider, receives selected notes and the model may quote them. Turning memory off or forgetting a note doesn’t erase earlier requests, history, exports or source files, or change ordinary agent or project memory. Keep secrets out of notes.
+**Privacy:** The local profile uses restricted file permissions, not encryption. Unrestricted programs running as your user can read it. Exports are also unencrypted. Your active provider, including a cloud provider, receives selected notes and the model may quote them. Turning memory off or forgetting a note doesn’t erase earlier requests, history, exports or source files, or change ordinary agent or project memory. Keep secrets out of notes.
 
 ## Follow-ups and previews
 
@@ -74,7 +75,7 @@ Use the marks on the left of the conversation to preview, bookmark or jump to ea
 
 ## Working in multiple windows
 
-Use **File → Open Workspace in New Window…** (Cmd/Ctrl+Shift+O), or **Workspace → Open workspace in new window…**, to keep another project open alongside the current one. **File → New Window** (Cmd/Ctrl+Shift+N) opens an unassigned window where you can select a local or SSH workspace. Each window owns its connection, session view, draft, reconnect and dictation state. Local windows share the global daemon; switching or closing one window does not retarget another window or stop its work. Use the native Window menu to switch between named workspaces. The app saves window arrangements, workspace targets and selected sessions for relaunch.
+Use **File → Open Workspace in New Window…** (Ctrl+Shift+O), or **Workspace → Open workspace in new window…**, to keep another project open alongside the current one. **File → New Window** (Ctrl+Shift+N) opens an unassigned window where you can select a local or SSH workspace. Each window owns its connection, session view, draft, reconnect and dictation state. Local windows share the global daemon; switching or closing one window does not retarget another window or stop its work. Use the native Window menu to switch between named workspaces. The app saves window arrangements, workspace targets and selected sessions for relaunch.
 
 Session ownership is checked before initialization can replace a binding. A session from another workspace cannot be relocated by opening it under the wrong folder. If an older desktop build saved an invalid workspace/session pairing, startup opens a fresh session in the selected folder and explains that the original conversation remains unchanged. RPC validation, authentication and configuration errors are displayed as workspace problems rather than an offline daemon, and are not automatically retried as network failures.
 
@@ -82,7 +83,7 @@ Session ownership is checked before initialization can replace a binding. A sess
 
 The workspace control selects local folders or saved SSH workspaces. **Add remote workspace** can discover host aliases from the local SSH configuration, browse remote folders, and save the selected project. Connecting installs or updates the managed remote runtime, then forwards its Unix socket. The desktop renderer stays local.
 
-Selecting SSH keeps the local conversation alive in a retained view inside the same window. The sidebar exposes **This Mac** and other connected SSH hosts, including their saved chats and live working status. Selecting one returns to its existing view without reloading or cancelling work. Drafts and remembered sessions are scoped to the endpoint as well as the workspace, so identical paths on different machines cannot overwrite one another. Failed SSH setup leaves local navigation available; disconnected endpoints retain their last known chat list.
+Selecting SSH keeps the local conversation alive in a retained view inside the same window. The sidebar exposes **This computer** and other connected SSH hosts, including their saved chats and live working status. Selecting one returns to its existing view without reloading or cancelling work. Drafts and remembered sessions are scoped to the endpoint as well as the workspace, so identical paths on different machines cannot overwrite one another. Failed SSH setup leaves local navigation available; disconnected endpoints retain their last known chat list.
 
 SSH uses existing authentication and known-host records. An unknown host key opens a verification dialog naming the host and its fingerprint; **Trust and connect** saves it to `~/.ssh/known_hosts`, and cancelling ends the attempt without opening a tunnel. Only a first-trust prompt is answered: password and passphrase prompts are never shown as host trust, and a changed key is never replaced automatically. Every step opens its own connection instead of reusing a cached `ControlMaster`, so a working terminal session cannot hide a missing known-host record. No provider credentials are copied to the remote machine. Configure providers there as needed.
 
@@ -97,11 +98,11 @@ is surfaced as an error. Explicit runtime updates still check the managed releas
 
 ## Dictation
 
-In chat or Superagent, tap the microphone or press **⌘⇧D** (**Ctrl+Shift+D** on Windows and Linux). The microphone and the outline around the composer respond to your voice. Tap the checkmark or use the shortcut again to finish. You can also hold the button or shortcut and release to finish. **Esc** discards the recording. Choosing **Send** during recording finishes and submits the message. Edits made during transcription stay in the draft for review.
+In chat or Superagent, tap the microphone or press **Ctrl+Shift+D**. The microphone and the outline around the composer respond to your voice. Tap the checkmark or use the shortcut again to finish. You can also hold the button or shortcut and release to finish. **Esc** discards the recording. Choosing **Send** during recording finishes and submits the message. Edits made during transcription stay in the draft for review.
 
 **Settings → Voice** lets you try dictation without changing a chat, select an input and language, switch between tap and hold, or turn dictation off. Personal spellings and corrections such as `easy dell = EasyDeL` apply on this device. Optional English filler removal also runs locally.
 
-On supported Macs, Apple Speech runs on the device. Words appear at the cursor in the prompt as you speak. Corrections replace tentative words in place. Press **Esc** to restore the previous text and selection. Typing over a live result ends dictation and keeps your edit. If live transcription is unavailable, the recording is processed locally when you finish. The first use may download a language model from Apple. A local error never switches to a provider. Building this option requires the macOS 26 SDK or newer, and running it requires macOS 26 or newer.
+Windows speech recognition uses an installed recognizer. Grant microphone access to desktop applications in Windows settings and choose a language available on this PC.
 
 **On this device · Parakeet (English)** runs NVIDIA's Parakeet model locally. Choose it in **Settings → Voice**, then select **Download** (731 MB, once, from Hugging Face). Nothing downloads until you ask, and the file is checked against a fixed checksum before use. Audio stays on the device. Words appear as you speak. When you finish, the whole recording is read again to restore punctuation. The model unloads after five idle minutes. **Remove** deletes the download. The model is stored in `speech-models` in your Xerxes home folder and is covered by the NVIDIA Open Model License.
 
@@ -109,59 +110,43 @@ Recording continues for a fifth of a second after you finish, so the last word i
 
 To use an OpenAI-compatible transcription service, configure the desktop process environment and select **Configured provider** in Voice settings.
 
-```bash
-export XERXES_DICTATION_BASE_URL=https://your-provider.example/v1
-export XERXES_DICTATION_API_KEY=your-key
-export XERXES_DICTATION_MODEL=whisper-1
+Set `XERXES_DICTATION_API_KEY` securely in the desktop process environment. In PowerShell, configure the endpoint and model, then run the app.
+
+```powershell
+$env:XERXES_DICTATION_BASE_URL = 'https://your-provider.example/v1'
+$env:XERXES_DICTATION_MODEL = 'whisper-1'
 bun run --cwd xerxes desktop
 ```
 
 The default model is `whisper-1`. Recordings stop after five minutes and have an 8 MiB compressed size limit. Provider mode sends the audio only after recording stops, using separate dictation credentials.
 
-## macOS permissions
+## Windows permissions
 
-Agents see and control apps through CuaDriver, which Xerxes installs automatically. It needs **Accessibility** to read controls, click and type, and **Screen Recording** to take screenshots. Both permissions belong to **CuaDriver** (`com.trycua.driver`), so they apply whether you start Xerxes from Desktop, VS Code or a terminal. See [macOS computer-use settings](configuration-guide.md#macos-computer-use).
+Screen control starts off. Enable it under **Superagent → Controls → Safety**. An agent can inspect a named foreground window through Windows UI Automation. Use **Choose window → Share window** for physical keyboard and mouse input. Select a window you are comfortable sharing with your model provider. A changed window title requires a fresh selection.
 
-**All set** means macOS has granted CuaDriver both permissions. It does not turn on agent access. **Screen control** starts off; the local owner can turn it on in **Superagent › Controls › Safety**. Turning it off cancels pending confirmations. If the setup window shows **Unknown**, use **Re-check** to read the status again without requesting a grant.
-
-Native agents work in the background when possible, so you can keep using another app. An approval tells you when the action may bring its target window to the foreground. With **Autonomous computer control** on, eligible local agents can do this without a prompt for each step. An agent can also open or raise a missing app, then check the window before acting.
-
-The desktop app has its own Screen Recording permission, listed as **Screen Recording for Xerxes**. It is used only when you share a reviewed screenshot with Artemis. A source launch shows up as **Electron** in System Settings.
-
-The desktop app checks CuaDriver's permissions at launch. If one is off, a small setup window opens at the right edge of the screen. **Open System Settings** has CuaDriver ask macOS for the permission and opens the matching page; each step ticks itself off when its switch turns on, and the next page opens by itself. Nothing in macOS opens until you press that button, and only you can turn the switches on. The check itself never prompts you, but it can start CuaDriver briefly in the background.
-
-While the app runs, this window takes the place of CuaDriver's own guide, including when a terminal or VS Code starts the runtime or an agent needs screen control. When the app is not running, CuaDriver's guide opens instead. The window opens by itself once per launch; an agent that needs a missing permission, or **Set up** in Settings, opens it again. To stop it opening at launch, turn off **Show setup when Xerxes starts** in Settings › macOS permissions. The choice is stored in `~/.xerxes/desktop-permissions.json`.
-
-The app also checks the Hub at start and whenever a window regains focus (at most once every 30 seconds). It reads the saved Hub address from `~/.xerxes/desktop-hub.json` and asks the Hub's public `/healthz`; no cookie or credential is sent. If no Hub is saved, nothing is shown: setting one up lives in Settings › Hub & phone. If the saved Hub does not answer within 10 seconds, or answers with something that is not a Xerxes Hub, a notice names the Hub address, host and reason, and offers **Hub settings**, **Re-check**, **Not now** and **Don't remind me**. The notice has its own opt-out, stored in `~/.xerxes/desktop-hub-notice.json`. Your workspaces keep running while the Hub is down; only the phone app, the XERXES supervisor and Hub relays need it.
-
-**Settings › macOS permissions** has two groups. **Screen control** holds CuaDriver's Accessibility and Screen Recording. The second group holds the app's own Screen Recording, Automation, App Management, Microphone (dictation) and Full Disk Access. Each row shows what the permission is for, its status and one button. **Set up** opens the setup window. **Allow** shows macOS's prompt and is offered only before you have first answered. **Open Settings** opens the matching System Settings page. macOS has no side-effect-free way to read Automation, App Management or Full Disk Access, so those rows say *Can't be checked* and explain why. Xerxes does not probe them by controlling other apps or reading protected files. The app relaunches only when you click a relaunch button; relaunching does not restart the runtime.
+A share lasts ten minutes. Each physical action needs a new confirmation. Keep the window restored and leave the keyboard and mouse idle while a gesture runs. **Stop sharing** ends the window-specific grant, while **Turn off** revokes screen control entirely. See [Windows computer control](computer-control-status.md) for action limits and troubleshooting.
 
 ## Verification scope
 
 Automated desktop tests cover transport, session replay, RPC errors, specialist data, diff indexing, remote address validation, subprocess cancellation/timeouts, and transcription input validation. The local walkthrough uses an isolated real daemon. Live provider generation, remote-host setup, and microphone transcription also depend on external configuration and must be exercised in that configured environment.
 
-## Install the macOS app
+## Build the Windows desktop app
 
-Build a drag-to-Applications disk image from a source checkout:
+From the repository root, run these commands in PowerShell.
 
-```bash
+```powershell
 bun install --frozen-lockfile
+bun ./node_modules/electron/install.js
 bun run --cwd xerxes build:installer
 ```
 
-The output is `xerxes/dist/Xerxes-Agents-<version>-macOS-<architecture>.dmg`. Build on Apple Silicon for `arm64`, or an Intel Mac for `x64`; the image is not universal. Open the image, drag **Xerxes Agents** to **Applications**, open the installed app, and eject the disk image.
+Extract the entire `xerxes/dist/Xerxes-Agents-<version>-Windows-x64.zip` to a new folder. Open **Xerxes Agents.exe**. This local build is unsigned.
 
 The packaged app includes the Bun executable used for the build and its upstream license notice. End users do not need a separate Bun installation or shell PATH configuration. Explicit `XERXES_BUN` / `XERXES_TUI_BUN` overrides still take precedence. Maintainers should keep the bundled license notice aligned with the Bun version used for packaging.
 
 On first launch, choose a folder. The setup checklist then shows runtime connection and model selection, links to the existing provider credential editor, and offers tool-permission review. **Start working** becomes available only after a workspace, connected runtime, and model are present. This checks configuration, not provider authentication: setup never sends a paid test prompt. **Later** dismisses the checklist; **Preferences → General → Open setup checklist** brings it back.
 
-To update, quit the desktop app and replace the application in Applications. Settings and sessions are stored outside the application and remain intact. Removing the app does not delete `~/.xerxes` or an explicitly configured `XERXES_HOME`.
-
-Replace the complete `.app` bundle, not only `Contents/Resources/app`: the renderer,
-bundled runtime, and build identity must come from the same package. A partial copy
-can leave a build mismatch that restarting the daemon cannot repair. After a full
-replacement, use the runtime status control to update an idle daemon; allow active
-work to finish before restarting it.
+To update manually, quit the desktop app after active work finishes and extract the complete new ZIP in a fresh directory. Keep the renderer, runtime and build ID together. The default profile and saved sessions live in `%USERPROFILE%\.xerxes` unless you configure `XERXES_HOME`.
 
 The desktop automatically requests an update when its connected runtime is out of
 date. The daemon's atomic idle guard checks all workspaces; a busy runtime stays
@@ -176,8 +161,6 @@ host, which may differ from a local development checkout. Closing the workspace
 cancels an outstanding SSH setup operation. Custom external sockets without a
 managed updater still require an explicit host-side update.
 
-Distribution still requires the existing Developer ID signing and Apple notarization configuration in `packageDesktopMac.ts`. A locally ad-hoc-signed image is a development artifact, not a notarized public release.
-
 Connection recovery keeps retrying transport failures (including certificate verification
 failures) until the connection recovers or the turn is cancelled. Backoff grows from one
 second to a maximum of 30 seconds. TLS verification remains enabled on every attempt;
@@ -191,7 +174,7 @@ accessible.
 
 ## Conversation-first desktop
 
-New session and Cmd/Ctrl+N open a blank conversation directly. The optional
+New session and Ctrl+N open a blank conversation directly. The optional
 plan-first control remains below the composer; provider and reasoning controls
 remain beside the message input. Changing settings does not create a turn.
 
@@ -211,30 +194,22 @@ export; it is not a global artifact index. Scheduled jobs and workspace setup
 remain focused dialogs. Creator mode remains available through the plugin
 workflow rather than occupying primary session navigation.
 
-The macOS DMG uses a compact 680-point Finder window with a Retina background,
-a real application bundle, and an Applications shortcut. Instructions appear
-in the background; no separate “Start here” document is required. Building the
-DMG requires Finder and permission for `osascript` to configure its window.
-The builder uses a uniquely named temporary volume to avoid other mounted
-installers, persists its layout, converts to a read-only image, and verifies its
-checksum before replacing the previous artifact. Installer artwork lives in
-`assets/installer/`.
-
 ## Shared runtime for desktop and terminal
 
 Desktop and the TUI now connect to one local daemon per Xerxes home, regardless of workspace. Each workspace has independent skills, MCP connections, agent definitions and turn runners; sessions retain their own working directories, instructions, permissions and persisted history. Closing either client leaves the daemon available to the others.
 
 Idle legacy project daemons migrate automatically through the atomic idle-restart endpoint. Busy project daemons stay attached while their work is running. The global runtime refuses to reopen a workspace still owned by a legacy daemon, so migration cannot overwrite running work. After an old runtime finishes and exits, its next connection joins the shared daemon. Explicit custom sockets and remote connections continue to select independent runtimes.
 
-### Package without replacing a running bundle
+### Build while another copy is running
 
-When an app or daemon is running from `xerxes/dist/Xerxes Agents.app`, build into a separate directory:
+Set the output directory to a fresh folder in the current PowerShell session.
 
-```bash
-XERXES_DESKTOP_PACKAGE_DIR=/absolute/path/to/package bun run --cwd xerxes build:installer
+```powershell
+$env:XERXES_DESKTOP_PACKAGE_DIR = Join-Path $env:TEMP ("xerxes-build-" + [guid]::NewGuid())
+bun run --cwd xerxes build:installer
 ```
 
-Compiled inputs still come from `xerxes/dist`; the branded application and DMG are written to the selected directory. Use a fresh directory for each verification build. This does not install the app, restart a daemon, or update the copy in `/Applications`.
+The packaged application and ZIP go into the selected folder. Intermediate files still use `xerxes/dist`. The running application and daemon remain in place.
 
 ## Loading long conversations
 
@@ -249,14 +224,14 @@ inside the same native window. Each view keeps its own daemon connection, draft,
 and live response while hidden. Returning to it does not reload it. **Open Workspace in New Window**
 is the explicit alternative for another native window.
 
-**File → Close** (Cmd/Ctrl+W) closes the workspace view on screen and shows the one you used
+**File → Close** (Ctrl+W) closes the workspace view on screen and shows the one you used
 before it; its session keeps running in the daemon and stays in the sidebar. When the window's own
 page is on screen, it closes the window.
 
 Explicitly opened local folders remain in `desktop.json` even without chats. Workspace views and
 the active selection are restored together on relaunch; each window brings back its active view
 and its most recently shown ones, up to ten. Quitting by closing the last window (the usual quit on
-Windows and Linux) restores that window. Older saved workspace windows migrate into one window. New
+Windows) restores that window. Older saved workspace windows migrate into one window. New
 explicitly opened windows retain separate window groups.
 
 The sidebar refreshes live session state every five seconds, including tasks in other workspaces.

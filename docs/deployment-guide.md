@@ -1,149 +1,58 @@
-# Deployment guide
+# Deploy the Windows edition
 
-Xerxes is published to npm as `@xsimurgh/xerxes-agents` and requires Bun 1.3.12 or newer.
-Install the package globally with either package manager:
+Use [Git for Windows](https://gitforwindows.org/) and [Bun](https://bun.sh/) 1.3.12 or newer on Windows x64. From PowerShell, clone this fork and install the locked dependencies.
 
-```sh
-bun add --global @xsimurgh/xerxes-agents
-# or
-npm install --global @xsimurgh/xerxes-agents
-
-xerxes doctor
-xerxes
-```
-
-The package provides `xerxes`, `xerxes-acp`, and the package-name alias `xerxes-agents`. To run it
-without a global install, use `bunx @xsimurgh/xerxes-agents` or
-`npx --yes @xsimurgh/xerxes-agents`. The unscoped npm package named `xerxes` is unrelated to this
-project.
-
-For source deployments, fetch the Bun workspace and install its locked dependencies:
-
-```sh
-git clone https://github.com/erfanzar/Xerxes-Agents.git
-cd Xerxes-Agents
+```powershell
+git clone --branch windows https://github.com/moamkh/Xerxes-Agents.git Xerxes-Agents-Windows
+Set-Location Xerxes-Agents-Windows
 bun install --frozen-lockfile
 bun run build
+bun run xerxes doctor
 ```
-
-For a local launcher, run the native installer from a checkout:
-
-```sh
-sh scripts/install.sh
-```
-
-It requires Bun, installs the locked workspace, and writes `xerxes` to
-`$XERXES_BIN_DIRECTORY` (default `~/.local/bin`). Set `XERXES_SOURCE_DIRECTORY` to install from a
-specific existing checkout, or `XERXES_INSTALL_DIRECTORY` for the clone destination.
-
-The sole terminal renderer is OpenTUI. After changing `xerxes/src/ui/`, rebuild only the UI
-bundle with `bun run --cwd xerxes build:ui`; the generated entry is
-`xerxes/dist/ui/entry.js`.
 
 ## CLI and daemon
 
-```sh
-# Interactive terminal client or one-shot turn
-bun run xerxes
-bun run xerxes "summarize this repository"
-
-# Native local daemon
-bun run xerxes daemon --project-dir /path/to/workspace
-
-# Agent Client Protocol over stdio
-bun run xerxes acp --project-dir /path/to/workspace
-```
-
-The local daemon speaks the v35 control protocol over a per-project channel: a Unix socket on macOS
-and Linux, and a named pipe (`\\.\pipe\xerxes-<digest>`) on native Windows. `node:net` reaches both
-through the same API, so nothing else about the transport differs. Start with
-`bun run xerxes doctor` to verify the host and provider setup — the `platform` check names the
-transport in use, and on Windows a `windows-tooling` check confirms `powershell.exe` and `cmd.exe`
-are reachable (they back process-identity and clipboard access, where POSIX uses `ps`).
-
-## Windows hosts
-
-Native Windows is supported; WSL2 is no longer required. Install with the PowerShell script rather
-than the shell one:
+The terminal client uses OpenTUI. Rebuild just that client with `bun run --cwd xerxes build:ui` after editing files under `xerxes/src/ui/`.
 
 ```powershell
-# From a checkout
-./scripts/install.ps1
+bun run xerxes
+bun run xerxes "Summarize this repository"
+bun run xerxes daemon --project-dir .
+bun run xerxes acp --project-dir .
 ```
 
-It installs the locked Bun workspace, writes `xerxes.cmd` / `xerxes-acp.cmd` launchers into
-`%LOCALAPPDATA%\Xerxes\bin` (a `.cmd` extension is required — Windows resolves PATH entries through
-`PATHEXT`), and adds that directory to the user `PATH`. Override the locations with
-`XERXES_BIN_DIRECTORY`, `XERXES_SOURCE_DIRECTORY`, and `XERXES_INSTALL_DIRECTORY` as on POSIX.
+One local daemon serves workspaces in each Xerxes home. The local control protocol uses a Windows named pipe. Run `bun run xerxes doctor` to check the platform, providers, PowerShell and command shell.
 
-Windows-specific behaviour worth knowing:
+## Optional launchers
 
-- **Shell tools.** Bun 1.3.12 does not provide native Windows PTYs; Xerxes
-  reports this limitation and closes the terminal entry. Use non-interactive
-  commands or WSL2. On Bun versions with Windows PTY support, a session launches `%COMSPEC%` (`cmd.exe`) instead of `$SHELL`, and interrupts
-  are delivered as a Ctrl+C keystroke rather than SIGINT, which Windows cannot send to another
-  process without killing it.
-- **MCP servers.** A server launched as `npx …` resolves to a `.cmd` shim, which Windows cannot
-  execute directly; Xerxes wraps those in `cmd.exe /d /s /c` automatically. An argument containing
-  `%` is rejected rather than passed through, because `cmd` expands `%VAR%` even inside quotes.
-- **Test suite.** `bun test` currently expects POSIX-absolute fixture paths in roughly 53 files, so
-  the full suite does not yet pass on a Windows host. `bun test ./test/windowsSupport.test.ts` does,
-  and CI runs it on `windows-latest` alongside a typecheck and a full build.
+Inspect and run [the PowerShell installer](../scripts/install.ps1) to install the locked workspace and add `xerxes.cmd` and `xerxes-acp.cmd` to your user PATH. Set `XERXES_SOURCE_DIRECTORY` to use your current Windows checkout.
 
-## Container daemon
-
-The production image installs only runtime dependencies and starts the daemon as an unprivileged
-`xerxes` user. Compose requires a control-plane token and publishes its WebSocket port only on the
-host loopback interface. Generate a fresh token before resolving or starting the service:
-
-```sh
-export XERXES_DAEMON_TOKEN="$(bun -e 'console.log(crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", ""))')"
-
-# Linux bind mounts: match the image account to the checkout owner.
-export XERXES_UID="$(id -u)"
-
-docker build -t xerxes:local .
-docker run --rm xerxes:local --version
-docker run --rm --entrypoint bun xerxes:local /app/xerxes/dist/ui/entry.js
-docker compose build
-docker compose run --rm --entrypoint sh xerxes -c \
-  'probe=/workspace/.xerxes-write-probe-$$; test -w /workspace && : > "$probe" && rm "$probe"'
-docker compose up --build
+```powershell
+$env:XERXES_SOURCE_DIRECTORY = (Get-Location).Path
+.\scripts\install.ps1
 ```
 
-The non-TTY TUI command is a module-load smoke check and prints `xerxes-tui: no TTY`; use the
-host launcher for the interactive terminal. Compose exposes the authenticated daemon WebSocket on
-`127.0.0.1:11996`, persists `XERXES_HOME` in the `xerxes_home` volume, and mounts the checkout at
-`/workspace`. On Linux, `XERXES_UID` must match the checkout owner so the unprivileged process can
-write requested code changes. Docker Desktop users can keep the default UID. Supply provider
-credentials through the environment rather than baking them into the image, and never commit the
-daemon token.
+Open a new PowerShell window and run `Get-Command xerxes` to confirm which copy will run. To choose another launcher directory, set `XERXES_BIN_DIRECTORY` before installation.
 
-## Channels and remote services
+## Desktop and VS Code
 
-Use an explicit daemon configuration and provider/channel credentials stored outside source
-control. A configured channel only receives the adapters and credentials deliberately supplied to
-the host. Browser automation, media APIs, hardware training, and persistent remote gateways remain
-explicit integration boundaries; deployment must provide a real adapter rather than assuming one.
-
-## Release checks
-
-Before packaging a deployment artifact, run:
-
-```sh
-bun run verify
-RELEASE_ROOT="$(mktemp -d)"
-PACKAGE_DIR="$RELEASE_ROOT/package"
-ARCHIVE="$RELEASE_ROOT/xerxes-agents-$(bun -p 'require("./package.json").version').tgz"
-bun run release:prepare -- --output "$PACKAGE_DIR"
-(
-  cd "$PACKAGE_DIR"
-  bun pm pack --filename "$ARCHIVE" --ignore-scripts
-)
-bun run release:check -- --package "$PACKAGE_DIR" --archive "$ARCHIVE"
-bun run release:smoke -- "$ARCHIVE"
+```powershell
+bun ./node_modules/electron/install.js
+bun run --cwd xerxes build:installer
+bun run build:vscode
 ```
 
-The native release helpers stage built artifacts, validate source/archive metadata and integrity,
-install the packed artifact in an empty project, and smoke both the CLI and OpenTUI module. They do
-not publish to a registry or alter a GitHub release.
+The desktop ZIP and Windows x64 VSIX appear under `xerxes/dist`. Extract the ZIP before starting **Xerxes Agents.exe**. For the extension, use **Extensions: Install from VSIX…** in VS Code. See [Desktop workspace](desktop-workspace.md) for first-run setup and Windows permissions.
+
+## Host requirements
+
+- **Terminal sessions.** Interactive PTYs depend on support in your installed Bun version. Use non-interactive commands when PTY creation is unavailable.
+- **MCP servers.** For a `.cmd` shim such as `npx.cmd`, Xerxes invokes `cmd.exe /d /s /c`. Arguments containing `%` are rejected because Windows can expand environment variables even within quoted arguments.
+- **Command sandbox.** Docker Desktop must be running with Linux containers, and the [pinned image](../xerxes/src/security/windowsCommandSandbox.ts) must be cached locally. The sandbox mounts a read-only workspace. Review requests that require access outside this sandbox.
+- **Channels and remote services.** Provide channel and provider credentials explicitly and store them outside source control. Keep the local daemon and its control channel private.
+
+## Verify and update
+
+Run `bun run verify`, `bun run smoke` and `bun run docs:build` before packaging changes. Test the packaged daemon with `bun xerxes/scripts/smokeDesktopDaemon.ts './xerxes/dist/Xerxes Agents-win32-x64'`. For live input tests, run `bun xerxes/scripts/smokeWindowsComputerUse.ts` on an unlocked desktop and keep the keyboard and mouse idle while its test window is open.
+
+To update an unmodified source checkout, use `git pull --ff-only origin windows` on the `windows` branch, then repeat the install and build commands. Maintainers should use the [upstream review workflow](../WINDOWS-MAINTENANCE.md) to bring changes from the original project into the fork.

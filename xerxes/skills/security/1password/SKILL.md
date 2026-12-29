@@ -3,10 +3,11 @@ name: 1password
 description: Set up the 1Password CLI (op), sign in, and read or inject secrets without plaintext files.
 version: 1.0.0
 author: arceus77-7 (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [security, secrets, 1password, op, cli]
 source: https://github.com/NousResearch/hermes-agent/tree/main/optional-skills/security/1password
 ---
+<!-- Modified for the Windows edition. -->
 
 # 1Password CLI
 
@@ -24,9 +25,7 @@ instead of plaintext env vars or files.
 ## Requirements
 
 - 1Password account
-- 1Password CLI (`op`) installed — `brew install 1password-cli`
-  (macOS), `winget install AgileBits.1Password.CLI` (Windows), or the
-  official Linux packages
+- Install the 1Password CLI (`op`) with `winget install AgileBits.1Password.CLI`.
 - One of: desktop app integration, service account token
   (`OP_SERVICE_ACCOUNT_TOKEN`), or Connect server
 

@@ -7,13 +7,12 @@ interface PlatformNavigator {
   readonly userAgentData?: { readonly platform?: string }
 }
 
-type Platform = 'mac' | 'windows' | 'other'
+type Platform = 'windows' | 'other'
 
 function recognizedPlatform(value: string | undefined): Platform | null {
   if (!value) return null
-  if (/Mac|iPhone|iPad|iPod/i.test(value)) return 'mac'
   if (/Win32|Win64|Windows|WinCE/i.test(value)) return 'windows'
-  if (/Linux|Android|CrOS/i.test(value)) return 'other'
+  if (/Linux|Android|CrOS|Mac|iPhone|iPad|iPod/i.test(value)) return 'other'
   return null
 }
 
@@ -26,14 +25,9 @@ function currentPlatform(): Platform {
     }
   }
   if (typeof process !== 'undefined') {
-    if (process.platform === 'darwin') return 'mac'
     if (process.platform === 'win32') return 'windows'
   }
   return 'other'
-}
-
-export function isMacPlatform(): boolean {
-  return currentPlatform() === 'mac'
 }
 
 export function isWindowsPlatform(): boolean {
@@ -45,8 +39,7 @@ export function finalPathSegment(path: string): string {
   return trimmed.split(/[\\/]/).at(-1) || path
 }
 
-export function shortcutKeys(keys: string, mac = isMacPlatform()): string {
-  if (mac) return keys
+export function shortcutKeys(keys: string): string {
   let rest = keys.replaceAll('↵', 'Enter').replaceAll('⏎', 'Enter').replaceAll('⌃', 'Ctrl+').replaceAll('⌘', 'Ctrl+').replaceAll('⇧', 'Shift+').replaceAll('⌥', 'Alt+')
   const modifiers: string[] = []
   while (true) {

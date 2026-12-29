@@ -1,7 +1,9 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { readdir } from 'node:fs/promises'
+import { win32 } from 'node:path'
 import type { ObservationHosts } from '../hub/supervisor/abilities/observations.js'
 
 const MAX_OUTPUT_BYTES = 64 * 1024
@@ -11,13 +13,20 @@ const DEFAULT_TIMEOUT_MS = 5000
 const MAX_TIMEOUT_MS = 5000
 const MIB = 1024 * 1024
 const SCRUBBED_ENV: Readonly<Record<string, string>> = Object.freeze({
-  PATH: '/usr/local/nvidia/bin:/usr/local/cuda/bin:/opt/rocm/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',
+  PATH: '/usr/local/nvidia/bin:/usr/local/cuda/bin:/opt/rocm/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',
   LC_ALL: 'C', LANG: 'C',
 })
-const CTRL_RE = /[\0-\x1f\x7f]+/g, NA_RE = /^\[?(?:n\/a|not supported)\]?$/i, CARD_RE = /^card(\d+)$/i, ACCEL_DEV_RE = /^accel(\d+)$/, PAGE_SIZE_RE = /page size of (\d+) bytes/i
-const VM_PAGE_RES = [/^Pages active:\s*(\d+)\.?$/im, /^Pages wired down:\s*(\d+)\.?$/im, /^Pages occupied by compressor:\s*(\d+)\.?$/im] as const
+// Restrict Windows discovery to system and vendor directories, never a project PATH.
+function windowsProbeEnvironment(): Readonly<Record<string, string>> {
+  const SystemRoot = process.env.SystemRoot ?? 'C:\\Windows'
+  const programs = process.env.ProgramFiles ?? 'C:\\Program Files'
+  const PATH = [win32.join(SystemRoot, 'System32'), win32.join(programs, 'NVIDIA Corporation', 'NVSMI')].join(';')
+  return Object.freeze({ SystemRoot, PATH, LC_ALL: 'C', LANG: 'C' })
+}
 
-export type AcceleratorVendor = 'nvidia' | 'amd' | 'apple' | 'google'
+const CTRL_RE = /[\0-\x1f\x7f]+/g, NA_RE = /^\[?(?:n\/a|not supported)\]?$/i, CARD_RE = /^card(\d+)$/i, ACCEL_DEV_RE = /^accel(\d+)$/
+
+export type AcceleratorVendor = 'nvidia' | 'amd' | 'google'
 export type AcceleratorKind = 'gpu' | 'tpu'
 export type AcceleratorDevice = {
   readonly vendor: AcceleratorVendor; readonly kind: AcceleratorKind; readonly index: number; readonly name: string
@@ -53,7 +62,14 @@ const isPlainRecord = (value: unknown): value is Record<string, unknown> => type
 async function defaultRunCommand(argv: readonly string[], options: { readonly env: Readonly<Record<string, string>>; readonly signal: AbortSignal }): Promise<AcceleratorCommandOutput> {
   options.signal.throwIfAborted()
   let child: ReturnType<typeof Bun.spawn>
-  try { child = Bun.spawn([...argv], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', env: { ...options.env }, windowsHide: true }) }
+  let command = [...argv]
+  if (process.platform === 'win32') {
+    const directories = (options.env.PATH ?? '').split(';').filter(win32.isAbsolute)
+    const binary = directories.map(directory => win32.join(directory, argv[0] + '.exe')).find(path => Bun.which(path))
+    if (binary === undefined) return { stdout: '', exitCode: -1 }
+    command = [binary, ...argv.slice(1)]
+  }
+  try { child = Bun.spawn(command, { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', env: { ...options.env }, windowsHide: true }) }
   catch { return { stdout: '', exitCode: -1 } }
   const abort = () => { try { child.kill('SIGKILL') } catch { /* already exited */ } }
   options.signal.addEventListener('abort', abort, { once: true })
@@ -155,17 +171,10 @@ export function parseRocmSmiJson(stdout: string): readonly AcceleratorDevice[] {
   return devices
 }
 
-export function parseVmStatUsedBytes(stdout: string): number | undefined {
-  const pageSize = Number.parseInt(PAGE_SIZE_RE.exec(stdout)?.[1] ?? '0', 10)
-  if (!Number.isSafeInteger(pageSize) || pageSize <= 0) return undefined
-  let totalPages = 0
-  for (const re of VM_PAGE_RES) { const n = Number.parseInt(re.exec(stdout)?.[1] ?? '0', 10); if (Number.isSafeInteger(n) && n >= 0) totalPages += n }
-  return totalPages > 0 ? totalPages * pageSize : undefined
-}
-
 /** Bounded, shell-free, scrubbed-env hardware accelerator probe for Tier-A `machine.health` observations. */
 export function createAcceleratorProbeHost(options: AcceleratorProbeOptions = {}): NonNullable<ObservationHosts['accelerators']> {
   const run = options.run ?? defaultRunCommand, platform = options.platform ?? process.platform, envSource = options.env ?? process.env
+  const probeEnv = platform === 'win32' ? windowsProbeEnvironment() : SCRUBBED_ENV
   const readFile = options.readFile ?? defaultReadFile, listDir = options.listDir ?? defaultListDir
   const timeoutMs = options.timeoutMs !== undefined && Number.isFinite(options.timeoutMs) ? Math.max(1, Math.min(MAX_TIMEOUT_MS, Math.floor(options.timeoutMs))) : DEFAULT_TIMEOUT_MS
 
@@ -179,7 +188,7 @@ export function createAcceleratorProbeHost(options: AcceleratorProbeOptions = {}
       signal?.throwIfAborted()
       if (deadline.aborted) { timedOut = true; return undefined }
       try {
-        const output = await run(argv, { env: SCRUBBED_ENV, signal: bounded })
+        const output = await run(argv, { env: probeEnv, signal: bounded })
         signal?.throwIfAborted()
         if (deadline.aborted) { timedOut = true; return undefined }
         return output
@@ -194,23 +203,6 @@ export function createAcceleratorProbeHost(options: AcceleratorProbeOptions = {}
       probed.push('rocm-smi')
       const rocm = await safeRun(['rocm-smi', '--showmeminfo', 'vram', '--showuse', '--json'])
       if (rocm?.exitCode === 0) accelerators.push(...parseRocmSmiJson(rocm.stdout))
-    }
-
-    if (!timedOut && platform === 'darwin') {
-      probed.push('apple-silicon')
-      const brandOut = await safeRun(['sysctl', '-n', 'machdep.cpu.brand_string'])
-      const brand = brandOut?.exitCode === 0 ? sanitizeLabel(brandOut.stdout) : undefined
-      if (brand !== undefined && /\bApple\b/i.test(brand)) {
-        const memOut = await safeRun(['sysctl', '-n', 'hw.memsize']), vmOut = await safeRun(['vm_stat'])
-        const totalBytes = memOut?.exitCode === 0 ? parseNonNegativeNumber(memOut.stdout) : undefined
-        const totalMib = totalBytes !== undefined && totalBytes > 0 ? Math.round(totalBytes / MIB) : undefined
-        const usedBytes = vmOut?.exitCode === 0 ? parseVmStatUsedBytes(vmOut.stdout) : undefined
-        const usedMib = usedBytes !== undefined ? Math.round((totalBytes !== undefined ? Math.min(usedBytes, totalBytes) : usedBytes) / MIB) : undefined
-        accelerators.push({
-          vendor: 'apple', kind: 'gpu', index: 0, name: brand, unified_memory: true,
-          ...(usedMib === undefined ? {} : { memory_used_mib: usedMib }), ...(totalMib === undefined ? {} : { memory_total_mib: totalMib }),
-        })
-      }
     }
 
     if (!timedOut) {

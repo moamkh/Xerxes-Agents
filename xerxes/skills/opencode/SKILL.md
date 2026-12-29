@@ -5,6 +5,7 @@ version: 1.2.0
 author: Xerxes Agent
 tags: [Coding-Agent, OpenCode, Autonomous, Refactoring, Code-Review]
 ---
+<!-- Modified for the Windows edition. -->
 
 # OpenCode CLI
 
@@ -24,7 +25,7 @@ Use [OpenCode](https://opencode.ai) as an autonomous coding worker orchestrated 
 
 ## Prerequisites
 
-- OpenCode installed: `npm i -g opencode-ai@latest` or `brew install anomalyco/tap/opencode`
+- OpenCode installed: `npm i -g opencode-ai@latest`
 - Auth configured: `opencode auth login` or set provider env vars (OPENROUTER_API_KEY, etc.)
 - Verify: `opencode auth list` should show at least one provider
 - Git repository for code tasks (recommended)

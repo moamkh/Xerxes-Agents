@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 import { GoogleAccounts, windowsGoogleAccounts } from '../src/mcp/googleAccounts.js'
@@ -99,12 +100,12 @@ test('Calendar uses only owned-event scope, hides token echoes, handles revocati
   expect(f.vault.has('calendar')).toBe(false)
 })
 
-test('Keychain failures do not expose credentials to Settings or agents', async () => {
+test('Credential Manager failures do not expose credentials to Settings or agents', async () => {
   const fail = async (): Promise<never> => { throw new Error('private-keychain-value') }
   const a = new GoogleAccounts({ vault: { get: fail, set: fail, delete: fail }, fetch: fail, open: fail, now: Date.now })
   const response = await a.settings({ action: 'status' })
-  expect(response).toEqual({ ok: false, error: 'Cannot access the macOS Keychain. Unlock it and try again.' })
-  await expect(a.request('gmail', '/messages')).rejects.toThrow('Cannot access the macOS Keychain')
+  expect(response).toEqual({ ok: false, error: 'Cannot access Windows Credential Manager. Unlock the current Windows user session and try again.' })
+  await expect(a.request('gmail', '/messages')).rejects.toThrow('Cannot access Windows Credential Manager')
 })
 
 test('Windows accounts are available through injected ports and open only the internal Google authorization URL', async () => {

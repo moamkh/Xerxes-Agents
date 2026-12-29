@@ -3,10 +3,11 @@ name: blocked-page-recovery
 description: Use when a fetch fails — 403/429, paywall, WAF or bot wall — by working an archive-first recovery ladder with provenance discipline.
 version: 1.0.0
 author: Hermes Agent (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [research, archives, wayback, paywall, waf, fallback]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/web/blocked-page-recovery/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # Blocked-Page Recovery
 

@@ -1,3 +1,4 @@
+<!-- Modified for the Windows edition. -->
 # Testing, Packaging, Skills, Docs & CI Rules
 
 Applies across all repository changes, release/packaging edits, `.github/workflows/`, `xerxes/skills/`, `docs/`, `examples/`, and `xerxes/playground/`.
@@ -15,19 +16,19 @@ Applies across all repository changes, release/packaging edits, `.github/workflo
 
 ## 2. Bun-Only Hygiene, Generated Catalogs & CI Contracts
 
-- **Pinned runtime**: Keep Bun pinned to `1.3.12` across `Dockerfile`, `.github/workflows/{bun-ci,bun-release,vscode-marketplace}.yml`, and `xerxes/scripts/releasePackage.ts` (`engines.bun: ">=1.3.12"`).
+- **Pinned runtime**: Keep Bun pinned to `1.3.12` across `.github/workflows/bun-ci.yml`, and `xerxes/scripts/releasePackage.ts` (`engines.bun: ">=1.3.12"`).
 - **Bun-only gate (`bun run repo:check`)**: `assertBunOnly.ts` (`bunOnlyRepository.test.ts`) fails on ANY tracked or unignored `.py`, `.pyc`, or root Python metadata (`.pre-commit-config.yaml`, `.python-version`, `pyproject.toml`, `requirements.txt`, `setup.cfg`, `setup.py`, `uv.lock`).
 - **Image model catalog**: `check:image-catalog` (`generateImageModels.ts --check`) fails `typecheck` if `xerxes/src/images/imageModels.generated.json` drifts from `@earendil-works/pi-ai`; refresh via `bun run --cwd xerxes generate:image-catalog`.
-- **CI contracts (`nativeWorkflowContract.test.ts`)**: Pin every GitHub Action in `.github/workflows/` to an exact 40-char SHA + `# vN`, keep `bun-release.yml` limited to one isolated `contents: write` job (`attach-github-release`), and ban Python/`npm publish` in workflows.
+- **CI contracts (`nativeWorkflowContract.test.ts`)**: Pin every GitHub Action in `.github/workflows/` to an exact 40-char SHA + `# vN`, restrict permissions to `contents: read`, and ban Python/`npm publish` in workflows.
 
 ## 3. Version-Bump & Packaging Synchronization
 
 - Every version bump (`0.8.56`) MUST update **all 9 version-bearing files + 4 hardcoded tests** (exact lines in `.agents/references/projects-map.md`):
-  - Manifests (3): `package.json`, `xerxes/package.json`, `packaging/runtime/package.json`
+  - Manifests (3): `package.json`, `xerxes/package.json`, `bun.lock`
   - Source (5): `src/core/version.ts`, `src/core/config.ts`, `src/desktop/renderer/buildInfo.ts`, `src/llms/{anthropic,mistral}.ts`
   - Docs (1): `docs/changelog.md`
   - Tests (4): `xerxes/test/{installerParity,daemonServer,desktopStore,bridgePythonParity}.test.ts`
-- **Runtime packaging lockstep**: Whenever `@opentui/core`, `@opentui/react`, or `react` changes in `xerxes/package.json`, sync `packaging/runtime/package.json` and `packaging/runtime/bun.lock` (`containerDistribution.test.ts`, `nativeWorkflowContract.test.ts`).
+- Keep the `xerxes` workspace in `bun.lock` in sync with `xerxes/package.json`. `nativeWorkflowContract.test.ts` checks the version and dependencies.
 - **Redistributable asset safety**: `copyBundledSkills.ts` and `releasePackage.ts` reject symlinks, non-regular files, executable `0o111` files under `xerxes/skills/` or `xerxes/src/agents/default/`, and non-redistributable directories (`powerpoint/*` except `SKILL.md`, `creative-ideation`, `research/research-paper-writing/templates`, `training/{axolotl,pytorch-fsdp,unsloth}`).
 - **Local release flow**: `bun run release:prepare -- --output <dir>` -> `bun pm pack` -> `bun run release:check -- --package <dir> --archive <tgz>` -> `bun run release:smoke -- <tgz>`. Never push, tag, or publish unless explicitly asked.
 

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -28,7 +29,7 @@ import { createBrowserProviderRegistry, SUPPORTED_BROWSER_PROVIDERS } from '../s
 import { AuxiliaryClient } from '../src/runtime/auxiliaryClient.js'
 import { BackgroundSessionManager, BackgroundStatus } from '../src/runtime/backgroundSessions.js'
 import { CostEvent, CostTracker } from '../src/runtime/costTracker.js'
-import { BUN_SHELL_INSTALL_SNIPPET, detectPlatform, filterTermuxDependencies, renderHomebrewFormula } from '../src/runtime/distribution.js'
+import { BUN_POWERSHELL_INSTALL_SNIPPET, detectPlatform, filterTermuxDependencies } from '../src/runtime/distribution.js'
 import { hasDoctorFailures, runAllDoctorChecks } from '../src/runtime/doctor.js'
 import { classifyError, ErrorKind } from '../src/runtime/errorClassifier.js'
 import { buildInsightsReport } from '../src/runtime/insights.js'
@@ -417,12 +418,11 @@ export function createRealUseChecks(): readonly RealUseCheck[] {
       require(loaded?.turns[0]?.prompt === 'persist this locally' && entries.includes('file-session.json') && !entries.some(e => e.endsWith('.tmp')), 'file session persistence failed')
       return `file session ${loaded.sessionId} round-tripped with ${entries.length} durable workspace record(s)`
     }),
-    check('30', 'Bun distribution helpers render Homebrew guidance and filter Termux dependencies', () => {
+    check('30', 'Bun distribution helpers select the Windows installer and filter Termux dependencies', () => {
       const p = detectPlatform({ platform: 'linux', release: 'Termux 14', bunVersion: '1.2.0', environment: { PREFIX: '/data/data/com.termux/files/usr' } })
       const deps = filterTermuxDependencies({ playwright: '^1.0.0', typescript: '^5.0.0' })
-      const formula = renderHomebrewFormula({ tarballUrl: 'https://example.test/xerxes-1.0.0.tar.gz', version: '1.0.0', sha256: 'a'.repeat(64) })
-      require(p.isLinux && p.isTermux && deps.playwright === undefined && deps.typescript === '^5.0.0' && formula.includes('license "Apache-2.0"') && BUN_SHELL_INSTALL_SNIPPET.includes('XERXES_PACKAGE'), 'distribution helpers failed')
-      return 'Termux facts, unsupported dependency filtering, Homebrew template, and explicit Bun installer requirement passed'
+      require(p.isLinux && p.isTermux && deps.playwright === undefined && deps.typescript === '^5.0.0' && BUN_POWERSHELL_INSTALL_SNIPPET.includes('moamkh/Xerxes-Agents/windows/scripts/install.ps1'), 'distribution helpers failed')
+      return 'Termux facts, unsupported dependency filtering, and Windows fork installer checks passed'
     }),
     check('31', 'SSE parsing and Responses API translation end-to-end', () => {
       const sse = [...parseSseStream(['event: response.output_text.delta\n', 'data: hello\n\n', 'event: response.completed\n', 'data: {}\n\n'])]

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 import { spawn } from 'node:child_process'
@@ -159,17 +160,17 @@ test('local mode runs a command only inside the no-network sandbox', () => withT
     { id: 'c', type: 'function', function: { name: 'exec_command', arguments: { cmd: process.execPath, args: ['-e', 'console.log("ran")'], ...args } } },
     { metadata: {}, sessionId: 'local-session', ...(commandSandbox ? { commandSandbox } : {}) },
   )
-  const sandbox: BoundCommandSandbox = { runner: 'seatbelt', wrap: argv => [...argv], env: {} }
+  const sandbox: BoundCommandSandbox = { runner: 'docker-desktop', wrap: argv => [...argv], env: {} }
   const restore = enableLocalOnly({})
   try {
     await expect(exec({})).rejects.toThrow(/no sandbox without network is available/)
     await expect(exec({ unsandboxed: true }, sandbox)).rejects.toThrow(/outside the no-network sandbox/)
-    expect(JSON.parse(await exec({}, sandbox))).toMatchObject({ exitCode: 0, sandbox: 'seatbelt' })
+    expect(JSON.parse(await exec({}, sandbox))).toMatchObject({ exitCode: 0, sandbox: 'docker-desktop' })
   } finally { restore() }
 }, 'xerxes-local-exec-'))
 
 test('local mode hands commands the sandbox under accept-all too', async () => {
-  const sandbox: BoundCommandSandbox = { runner: 'seatbelt', wrap: argv => [...argv], env: {} }, seen: Array<BoundCommandSandbox | undefined> = []
+  const sandbox: BoundCommandSandbox = { runner: 'docker-desktop', wrap: argv => [...argv], env: {} }, seen: Array<BoundCommandSandbox | undefined> = []
   const turn = async () => {
     let round = 0
     const llm: LlmClient = { async *stream(): AsyncGenerator<LlmDelta> { if (round++ === 0) { yield { toolCalls: [{ id: 'run', type: 'function', function: { name: 'exec_command', arguments: { cmd: 'true' } } }] }; return } yield { content: 'done' } } }

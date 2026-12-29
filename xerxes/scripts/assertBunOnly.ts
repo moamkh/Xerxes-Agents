@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { realpathSync } from 'node:fs'
 import { lstat, readdir } from 'node:fs/promises'
@@ -61,7 +62,7 @@ export async function findLegacyPythonArtifacts(
 /** Paths git would commit, relative to `root`; undefined when `root` is not the top of a git work tree. */
 function gitCandidatePaths(root: string): readonly string[] | undefined {
   const top = Bun.spawnSync(['git', '-C', root, 'rev-parse', '--show-toplevel'], { stdout: 'pipe', stderr: 'pipe' })
-  // Compare real paths: on macOS a temp dir under /var is reported by git as /private/var.
+  // Compare real paths because Git may report a resolved directory.
   if (top.exitCode !== 0 || realpathSync(top.stdout.toString().trim()) !== realpathSync(root)) return undefined
   const listed = Bun.spawnSync(
     ['git', '-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],

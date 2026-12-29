@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 // GatewayClient — TS side of the Xerxes TUI ⇄ v35 Bun daemon JSON-RPC seam.
 
 import { type ChildProcess, execFile, execFileSync, spawn } from 'node:child_process'

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { windowsShellScript } from '../../../core/windowsSpawn.js'
 import { randomUUID } from 'node:crypto'
@@ -279,7 +280,7 @@ export async function executeWorkspaceRun(workspaceRoot: string, input: Workspac
   if (hasScript) {
     if (input.args?.length) throw new Error('args cannot be combined with script mode')
     const valid = validateWorkspaceRunScript(input.script!)
-    spawnArgv = process.platform === 'darwin' ? ['/bin/zsh', '-lc', valid] : process.platform === 'win32' ? windowsShellScript(valid) : ['/bin/sh', '-c', valid]
+    spawnArgv = process.platform === 'win32' ? windowsShellScript(valid) : ['/bin/sh', '-c', valid]
     reportedCommand = valid; reportedArgs = []
   } else {
     const valid = validateWorkspaceRunCommand(input.command!, input.args ?? [])
@@ -291,7 +292,7 @@ export async function executeWorkspaceRun(workspaceRoot: string, input: Workspac
   }
   const env: Record<string, string> = {}
   for (const k of SAFE_ENV_KEYS) { const v = process.env[k]; if (typeof v === 'string' && v.length > 0) env[k] = v }
-  const home = env.HOME ?? process.env.HOME, parts = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
+  const home = env.HOME ?? process.env.HOME, parts = ['/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
   if (typeof home === 'string' && home.length > 0 && isAbsolute(home)) parts.unshift(join(home, '.bun', 'bin'), join(home, '.local', 'bin'))
   if (process.platform === 'win32') {
     const system = process.env.SystemRoot ?? 'C:\\Windows'

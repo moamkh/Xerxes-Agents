@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { CallResampler, rmsLevel, VadFrames, VadSegmenter } from '../../mobile/voice/call/logic.js'
 import type { LiveCapture, LiveCaptureDeps } from '../../mobile/voice/liveCapture.js'
 
@@ -18,7 +19,7 @@ export function wakeSegments(rate: number, onClip: (samples: Float32Array) => vo
       if (discard) { if (silence >= 13) discard = false; continue }
       const step = vad.push(frame, voiced ? 1 : 0, false)
       if (step.utterance) {
-        // Apple Speech can miss the initial consonant without 200 ms of context.
+        // Speech recognition can miss the initial consonant without 200 ms of context.
         const missing = 3200 - step.offsets.preRollSamples
         if (!step.truncated && missing > 0) {
           const padded = new Float32Array(step.utterance.length + missing)

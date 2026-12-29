@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 import { resolve } from 'node:path'
@@ -21,15 +22,16 @@ import {
 
 const res = (stdout = '', exitCode = 0, stderr = '', timedOut = false): UpdateProcessResult => ({ exitCode, stderr, stdout, timedOut })
 
-interface GitOverrides { readonly branch?: string; readonly counts?: string; readonly failStep?: 'fetch' | 'merge' | 'install' | 'build'; readonly isGit?: boolean; readonly upstream?: string; readonly verifyFallback?: string }
+interface GitOverrides { readonly origin?: string; readonly branch?: string; readonly counts?: string; readonly failStep?: 'fetch' | 'merge' | 'install' | 'build'; readonly isGit?: boolean; readonly upstream?: string; readonly verifyFallback?: string }
 
 function gitRunner(calls: string[][], ov: GitOverrides = {}): UpdateProcessRunner {
-  const branch = ov.branch ?? 'main'
+  const branch = ov.branch ?? 'windows'
   const upstream = ov.verifyFallback ?? `origin/${branch}`
   return async argv => {
     calls.push([...argv])
     const cmd = argv.slice(1).join(' ')
     if (argv[0] === 'git') {
+      if (cmd === 'remote get-url origin') return res(ov.origin ?? 'https://github.com/moamkh/Xerxes-Agents.git')
       if (cmd === 'rev-parse --is-inside-work-tree') return ov.isGit === false ? res('', 1, 'not a git repo') : res('true\n')
       if (cmd === 'rev-parse --abbrev-ref HEAD') return res(branch + '\n')
       if (cmd === 'rev-parse --short=12 HEAD') return res('local12345678\n')
@@ -49,7 +51,7 @@ function gitRunner(calls: string[][], ov: GitOverrides = {}): UpdateProcessRunne
   }
 }
 
-const GIT_STEPS = [['git', 'fetch', '--quiet', '--no-tags', 'origin'], ['git', 'merge', '--ff-only', 'origin/main'], ['bun', 'install', '--frozen-lockfile'], ['bun', 'run', 'build']]
+const GIT_STEPS = [['git', 'fetch', '--quiet', '--no-tags', 'origin'], ['git', 'merge', '--ff-only', 'origin/windows'], ['bun', 'install', '--frozen-lockfile'], ['bun', 'run', 'build']]
 const mutCalls = (calls: string[][]) => calls.filter(c => (c[0] === 'git' && (c.includes('fetch') || c.includes('merge'))) || c[0] === 'bun')
 
 test('git update status uses a local fallback upstream and fetches only when explicitly requested', async () => {
@@ -138,9 +140,9 @@ test('--git alone reports status plus a hint and runs nothing', async () => {
 test('--git --dry-run prints the step plan and runs nothing', async () => {
   const calls: string[][] = []; const out: string[] = []
   const r = await runUpdateCommand(['--git', '--dry-run'], { bunExecutable: 'bun', cwd: '/workspace', runner: gitRunner(calls), write: l => out.push(l) })
-  expect(r.applied).toBe(false); expect(r.gitPlan?.checkout).toBe(resolve('/workspace')); expect(r.gitPlan?.upstream).toBe('origin/main'); expect(mutCalls(calls)).toEqual([])
+  expect(r.applied).toBe(false); expect(r.gitPlan?.checkout).toBe(resolve('/workspace')); expect(r.gitPlan?.upstream).toBe('origin/windows'); expect(mutCalls(calls)).toEqual([])
   const plan = out.join('\n')
-  for (const s of [`Git update plan for ${resolve('/workspace')} (upstream origin/main):`, '1. fetch    git fetch --quiet --no-tags origin', '2. merge    git merge --ff-only origin/main', '3. install  bun install --frozen-lockfile', '4. build    bun run build', 'Dry run only; re-run with --git --apply to execute these steps.']) expect(plan).toContain(s)
+  for (const s of [`Git update plan for ${resolve('/workspace')} (upstream origin/windows):`, '1. fetch    git fetch --quiet --no-tags origin', '2. merge    git merge --ff-only origin/windows', '3. install  bun install --frozen-lockfile', '4. build    bun run build', 'Dry run only; re-run with --git --apply to execute these steps.']) expect(plan).toContain(s)
 })
 
 test('--git --apply runs fetch, merge, install, and build in order through the injected runner', async () => {
@@ -150,8 +152,8 @@ test('--git --apply runs fetch, merge, install, and build in order through the i
   expect(r.gitExecution).toEqual({ checkout: resolve('/workspace'), completedSteps: ['fetch', 'merge', 'install', 'build'], ok: true })
   expect(mutCalls(calls)).toEqual(GIT_STEPS)
   const fetchIdx = calls.findIndex(c => c.join(' ') === 'git fetch --quiet --no-tags origin')
-  const mergeIdx = calls.findIndex(c => c.join(' ') === 'git merge --ff-only origin/main')
-  const divIdx = calls.findIndex((c, i) => i > fetchIdx && c.join(' ') === 'git rev-list --left-right --count HEAD...origin/main')
+  const mergeIdx = calls.findIndex(c => c.join(' ') === 'git merge --ff-only origin/windows')
+  const divIdx = calls.findIndex((c, i) => i > fetchIdx && c.join(' ') === 'git rev-list --left-right --count HEAD...origin/windows')
   expect(fetchIdx).toBeGreaterThanOrEqual(0); expect(divIdx).toBeGreaterThan(fetchIdx); expect(mergeIdx).toBeGreaterThan(divIdx)
   expect(out.join('\n')).toContain('Git update completed; restart running Xerxes processes to use the new build.')
 })
@@ -167,7 +169,7 @@ test('--git --apply aborts on the first failing step and names it', async () => 
 test('--git --apply refuses a diverged checkout and never merges', async () => {
   const calls: string[][] = []
   await expect(runUpdateCommand(['--git', '--apply'], { bunExecutable: 'bun', cwd: '/workspace', runner: gitRunner(calls, { counts: '2\t3' }), write: () => undefined }))
-    .rejects.toThrow('local checkout has diverged from origin/main (2 ahead, 3 behind); refusing to merge --ff-only')
+    .rejects.toThrow('local checkout has diverged from origin/windows (2 ahead, 3 behind); refusing to merge --ff-only')
   expect(mutCalls(calls)).toEqual(GIT_STEPS.slice(0, 1))
 })
 
@@ -183,4 +185,20 @@ test('executeGitUpdate requires the four named steps and aborts with step names 
   expect(plan.steps[2]?.timeout).toBeGreaterThan(1_000); expect(plan.steps[3]?.timeout).toBeGreaterThan(1_000)
   await expect(executeGitUpdate(plan, { runner: gitRunner(calls, { failStep: 'build' }) })).rejects.toThrow('git update step "build" failed: type error')
   expect(mutCalls(calls)).toEqual(GIT_STEPS)
+})
+
+test('Windows Git updates never merge the old fork main or the original project into the maintained branch', async () => {
+  for (const settings of [
+    { branch: 'main' }, { verifyFallback: 'upstream/main' },
+    { origin: 'https://github.com/erfanzar/Xerxes-Agents.git' },
+    { origin: 'https://github.com/moamkh/Xerxes-Agents-other.git' },
+  ]) {
+    const calls: string[][] = []
+    await expect(planGitUpdate({ cwd: '/workspace', runner: gitRunner(calls, settings) })).rejects.toThrow('Windows updates require')
+    expect(mutCalls(calls)).toEqual([])
+  }
+  const plan = await planGitUpdate({ cwd: '/workspace', runner: gitRunner([], { origin: 'git@github.com:moamkh/Xerxes-Agents.git' }) })
+  const calls: string[][] = []
+  await expect(executeGitUpdate(plan, { runner: gitRunner(calls, { origin: 'https://github.com/erfanzar/Xerxes-Agents.git' }) })).rejects.toThrow('Windows updates require')
+  expect(mutCalls(calls)).toEqual([])
 })

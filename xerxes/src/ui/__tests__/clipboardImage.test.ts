@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -35,36 +36,40 @@ describe('readClipboardImage', () => {
   beforeEach(() => { tmpBase = mkdtempSync(join(tmpdir(), 'xerxes-clip-test-')) })
   afterEach(() => rmSync(tmpBase, { force: true, recursive: true }))
 
-  it('materializes a clipboard image via pngpaste with sniffed mime and dimensions', async () => {
-    const res = await readClipboardImage({ now: () => 1_700_000_000_000, platform: 'darwin', run: runnerWriting('pngpaste', pngBytes()), sessionId: 'sess-a', tmpBase })
+  it('materializes a clipboard image via powershell.exe with sniffed mime and dimensions', async () => {
+    const res = await readClipboardImage({ now: () => 1_700_000_000_000, platform: 'win32', run: runnerWriting('powershell.exe', pngBytes()), sessionId: 'sess-a', tmpBase })
     expect(res.kind).toBe('image'); if (res.kind !== 'image') return
     expect(res.attachment).toMatchObject({ mediaType: 'image/png', size: 64, data: Buffer.from(pngBytes()).toString('base64') })
     expect(res.width).toBe(PNG_WIDTH); expect(res.height).toBe(PNG_HEIGHT)
     expect(res.attachment.path).toContain(clipboardPasteDir('sess-a', tmpBase))
   })
   it('creates a per-session temp directory with 0o700 permissions where supported', async () => {
-    expect((await readClipboardImage({ platform: 'darwin', run: runnerWriting('pngpaste', pngBytes()), sessionId: 'sess-b', tmpBase })).kind).toBe('image')
+    expect((await readClipboardImage({ platform: 'win32', run: runnerWriting('powershell.exe', pngBytes()), sessionId: 'sess-b', tmpBase })).kind).toBe('image')
     const dir = clipboardPasteDir('sess-b', tmpBase)
     expect(statSync(dir).isDirectory()).toBe(true)
     if (process.platform !== 'win32') expect(statSync(dir).mode & 0o777).toBe(0o700)
   })
-  it('falls back to osascript when pngpaste is missing', async () => {
-    const calls: string[] = []
-    const run: ClipboardImageRunner = async (cmd, args) => { calls.push(cmd); return runnerWriting('osascript', pngBytes())(cmd, args) }
-    expect((await readClipboardImage({ platform: 'darwin', run, sessionId: 'sess-c', tmpBase })).kind).toBe('image')
-    expect(calls).toEqual(['pngpaste', 'osascript'])
+  it('cleans up partial images when PowerShell fails and does not retry another command', async () => {
+    const run = vi.fn<ClipboardImageRunner>(async (_cmd, args) => {
+      writeFileSync(args.at(-1)!, pngBytes())
+      throw new Error('Clipboard busy')
+    })
+    expect(await readClipboardImage({ platform: 'win32', run, sessionId: 'sess-c', tmpBase })).toEqual({ kind: 'no-image' })
+    expect(run).toHaveBeenCalledOnce()
+    expect(run.mock.calls[0]![0]).toBe('powershell.exe')
+    expect(readdirSync(clipboardPasteDir('sess-c', tmpBase))).toEqual([])
   })
-  it('reports no-image when both backends fail or produce nothing', async () => {
-    expect(await readClipboardImage({ platform: 'darwin', run: runnerFailing, sessionId: 'sess-d', tmpBase })).toEqual({ kind: 'no-image' })
+  it('reports no-image when PowerShell fails or produces nothing', async () => {
+    expect(await readClipboardImage({ platform: 'win32', run: runnerFailing, sessionId: 'sess-d', tmpBase })).toEqual({ kind: 'no-image' })
     expect(readdirSync(clipboardPasteDir('sess-d', tmpBase))).toEqual([])
   })
   it('rejects an oversized clipboard image with a typed too-large result', async () => {
-    const res = await readClipboardImage({ platform: 'darwin', run: runnerWriting('pngpaste', pngBytes(PNG_WIDTH, PNG_HEIGHT, MAX_IMAGE_ATTACHMENT_BYTES + 1)), sessionId: 'sess-e', tmpBase })
+    const res = await readClipboardImage({ platform: 'win32', run: runnerWriting('powershell.exe', pngBytes(PNG_WIDTH, PNG_HEIGHT, MAX_IMAGE_ATTACHMENT_BYTES + 1)), sessionId: 'sess-e', tmpBase })
     expect(res.kind).toBe('too-large'); if (res.kind !== 'too-large') return
     expect(res.size).toBe(MAX_IMAGE_ATTACHMENT_BYTES + 1); expect(readdirSync(clipboardPasteDir('sess-e', tmpBase))).toEqual([])
   })
   it('rejects non-image clipboard payloads as not-image', async () => {
-    expect(await readClipboardImage({ platform: 'darwin', run: runnerWriting('pngpaste', new Uint8Array([1, 2, 3, 4, 5])), sessionId: 'sess-f', tmpBase })).toEqual({ kind: 'not-image' })
+    expect(await readClipboardImage({ platform: 'win32', run: runnerWriting('powershell.exe', new Uint8Array([1, 2, 3, 4, 5])), sessionId: 'sess-f', tmpBase })).toEqual({ kind: 'not-image' })
   })
   it('materializes a Windows clipboard image through noninteractive UTF8 PowerShell', async () => {
     const run = vi.fn(runnerWriting('powershell.exe', pngBytes()))
@@ -78,16 +83,16 @@ describe('readClipboardImage', () => {
     expect(args.at(-1)).toMatch(/paste-.*\.png$/)
     expect(args[4]).not.toContain(String(args.at(-1)))
   })
-  it('returns an explicit unsupported result off macOS and Windows without running anything', async () => {
+  it('returns an explicit unsupported result outside Windows without running anything', async () => {
     const run = vi.fn()
     await expect(readClipboardImage({ platform: 'linux', run: run as never, tmpBase })).resolves.toEqual({ kind: 'unsupported', platform: 'linux' })
     expect(run).not.toHaveBeenCalled()
   })
   it('sweeps paste files beyond the retention bound', async () => {
-    const run = runnerWriting('pngpaste', pngBytes()); let tick = 1_700_000_000_000
+    const run = runnerWriting('powershell.exe', pngBytes()); let tick = 1_700_000_000_000
     for (let i = 0; i < CLIPBOARD_PASTE_KEEP + 5; i += 1) {
       tick += 1000
-      expect((await readClipboardImage({ now: () => tick, platform: 'darwin', run, sessionId: 'sess-g', tmpBase })).kind).toBe('image')
+      expect((await readClipboardImage({ now: () => tick, platform: 'win32', run, sessionId: 'sess-g', tmpBase })).kind).toBe('image')
     }
     expect(readdirSync(clipboardPasteDir('sess-g', tmpBase)).filter(n => n.startsWith('paste-'))).toHaveLength(CLIPBOARD_PASTE_KEEP)
   })
@@ -115,12 +120,12 @@ describe('attachClipboardImage wiring', () => {
   afterEach(() => { clearAttachments(); rmSync(tmpBase, { force: true, recursive: true }) })
 
   it('adds a clipboard image to the pending attachments store with a confirmation', async () => {
-    const out = await attachClipboardImage({ platform: 'darwin', run: runnerWriting('pngpaste', pngBytes()), sessionId: 'sess-h', tmpBase })
+    const out = await attachClipboardImage({ platform: 'win32', run: runnerWriting('powershell.exe', pngBytes()), sessionId: 'sess-h', tmpBase })
     expect(out).toMatchObject({ attached: true, message: '📎 attached clipboard image (1KB, 1024x768) — /image to review' })
     expect(getAttachments()).toHaveLength(1); expect(getAttachments()[0]?.mediaType).toBe('image/png')
   })
   it('reports an honest nothing-to-paste message when the clipboard has no image', async () => {
-    expect(await attachClipboardImage({ platform: 'darwin', run: runnerFailing, sessionId: 'sess-i', tmpBase })).toMatchObject({ attached: false, message: 'nothing to paste — the clipboard has no usable text or image' })
+    expect(await attachClipboardImage({ platform: 'win32', run: runnerFailing, sessionId: 'sess-i', tmpBase })).toMatchObject({ attached: false, message: 'nothing to paste — the clipboard has no usable text or image' })
     expect(getAttachments()).toEqual([])
   })
   it('reports unsupported platforms honestly', async () => {
@@ -128,7 +133,7 @@ describe('attachClipboardImage wiring', () => {
     expect(out.attached).toBe(false); expect(out.message).toContain('not supported on linux'); expect(out.message).toContain('/image <path>')
   })
   it('reports oversized clipboard images with the per-image limit', async () => {
-    const out = await attachClipboardImage({ platform: 'darwin', run: runnerWriting('pngpaste', pngBytes(PNG_WIDTH, PNG_HEIGHT, MAX_IMAGE_ATTACHMENT_BYTES + 1)), sessionId: 'sess-j', tmpBase })
+    const out = await attachClipboardImage({ platform: 'win32', run: runnerWriting('powershell.exe', pngBytes(PNG_WIDTH, PNG_HEIGHT, MAX_IMAGE_ATTACHMENT_BYTES + 1)), sessionId: 'sess-j', tmpBase })
     expect(out.attached).toBe(false); expect(out.message).toContain('per-image limit'); expect(getAttachments()).toEqual([])
   })
 })

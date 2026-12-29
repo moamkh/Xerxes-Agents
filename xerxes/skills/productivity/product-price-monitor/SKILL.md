@@ -3,10 +3,11 @@ name: product-price-monitor
 description: Watch product, flight, or listing prices; alert on target.
 version: 1.0.0
 author: Nous Research (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [prices, availability, shopping, travel, alerts, productivity]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/productivity/product-price-monitor/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # Product Price Monitor
 

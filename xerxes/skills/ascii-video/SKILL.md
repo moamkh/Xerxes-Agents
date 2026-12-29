@@ -2,6 +2,7 @@
 name: ascii-video
 description: "Production pipeline for ASCII art video — any format. Converts video/audio/images/generative input into colored ASCII character video output (MP4, GIF, image sequence). Covers: video-to-ASCII conversion, audio-reactive music visualizers, generative ASCII art animations, hybrid video+audio reactive, text/lyrics overlays, real-time terminal rendering. Use when users request: ASCII video, text art video, terminal-style video, character art animation, retro text visualization, audio visualizer in ASCII, converting video to ASCII art, matrix-style effects, or any animated ASCII output."
 ---
+<!-- Modified for the Windows edition. -->
 
 # ASCII Video Production Pipeline
 
@@ -167,7 +168,7 @@ Per-scene gamma: default 0.75, solarize 0.55, posterize 0.50, bright scenes 0.85
 
 ### Font Cell Height
 
-macOS Pillow: `textbbox()` returns wrong height. Use `font.getmetrics()`: `cell_height = ascent + descent`. See `references/troubleshooting.md`.
+If Pillow reports the wrong height from `textbbox()`, measure the font metrics. Use `font.getmetrics()`: `cell_height = ascent + descent`. See `references/troubleshooting.md`.
 
 ### ffmpeg Pipe Deadlock
 

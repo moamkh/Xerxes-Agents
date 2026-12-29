@@ -3,10 +3,11 @@ name: baoyu-infographic
 description: Create infographics from any layout (21 options) x style (21 options) combination.
 version: 1.0.0
 author: Nous Research (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [infographic, visual-summary, creative]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/creative/baoyu-infographic/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # Infographic Generator
 

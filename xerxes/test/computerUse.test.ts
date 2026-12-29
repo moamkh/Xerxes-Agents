@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { Buffer } from 'node:buffer'
 
@@ -7,7 +8,6 @@ import { expect, test } from 'bun:test'
 
 import { ClientError } from '../src/core/errors.js'
 import { ToolRegistry } from '../src/executors/toolRegistry.js'
-import type { MCPToolCallResult } from '../src/mcp/types.js'
 import {
   ComputerUseSession,
   type ActionResult,
@@ -22,7 +22,6 @@ import {
   type SetValueRequest,
   type TextRequest,
 } from '../src/tools/computerUse/backend.js'
-import { CuaBackend, type CuaDriverMcpPort, parseCuaElements, parseCuaWindows } from '../src/tools/computerUse/cuaBackend.js'
 import { COMPUTER_USE_SCHEMA } from '../src/tools/computerUse/schema.js'
 import { registerComputerUseTool } from '../src/tools/computerUse/tool.js'
 import type { JsonObject } from '../src/types/toolCalls.js'
@@ -35,11 +34,6 @@ const sampleCapture = (): CaptureResult => ({
   elements: [{ index: 1, role: 'AXTextField', label: 'Search' }, { index: 2, role: 'AXButton', label: 'Submit' }],
 })
 const actionOk = (action: string, message: string, captureAfter = false): ActionResult => ({ ok: true, action, message, ...(captureAfter ? { capture: sampleCapture() } : {}) })
-const png640x480 = (): string => {
-  const b = Buffer.alloc(24); Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0)
-  b.writeUInt32BE(640, 16); b.writeUInt32BE(480, 20); return b.toString('base64')
-}
-
 class FakeComputerPort implements ComputerUsePort {
   readonly events: string[] = []
   captureResult: CaptureResult = sampleCapture()
@@ -64,20 +58,6 @@ class FakeComputerPort implements ComputerUsePort {
   focusApp(app: string) { this.events.push('focus:' + app); return actionOk('focus_app', 'focused ' + app) }
 }
 
-class FakeCuaDriver implements CuaDriverMcpPort {
-  readonly events: string[] = []
-  isAvailable() { this.events.push('available'); return true }
-  start() { this.events.push('start') }
-  callTool(name: string, args: JsonObject): MCPToolCallResult {
-    this.events.push(name + ':' + JSON.stringify(args))
-    if (name === 'check_permissions') return { content: [], structuredContent: { accessibility: true, screen_recording: true } }
-    if (name === 'list_apps') return { content: [], structuredContent: { apps: [{ name: 'Safari', active: true, running: true, pid: 123 }] } }
-    if (name === 'list_windows') return { content: [], structuredContent: { windows: [{ pid: 123, window_id: 456, is_on_screen: true, bounds: { width: 640, height: 480 } }] } }
-    if (name === 'get_window_state') return { content: [{ type: 'image', mimeType: 'image/png', data: png640x480() }], structuredContent: { snapshot_id: 's00000001', screenshot_width: 640, screenshot_height: 480, elements: [{ element_index: 0, element_token: 's00000001:0', role: 'AXButton', label: 'Save' }] } }
-    return { content: [{ type: 'text', text: 'clicked' }] }
-  }
-}
-
 test.each(['Mail', 'Discord Helper', ''])('modular named capture refuses unverified identity %s before returning pixels or arming input', async app => {
   const port = new FakeComputerPort()
   port.captureResult = { ...sampleCapture(), ...(app ? { app } : {}) }
@@ -88,8 +68,8 @@ test.each(['Mail', 'Discord Helper', ''])('modular named capture refuses unverif
 })
 
 test('computer_use tells agents to recover an unreachable window without defaulting to foreground', () => {
-  expect(COMPUTER_USE_SCHEMA.description).toMatch(/background.*foreground/i)
-  expect(COMPUTER_USE_SCHEMA.description).toMatch(/focus_app.*capture/i)
+  expect(COMPUTER_USE_SCHEMA.description).toMatch(/Windows.*UI Automation.*background.*fresh approval/i)
+  expect(COMPUTER_USE_SCHEMA.description).toMatch(/share the restored window.*capture again/i)
   expect(COMPUTER_USE_SCHEMA.parameters.properties.app.description).not.toContain('never to work around')
 })
 
@@ -111,14 +91,12 @@ test('computer_use delegates every privileged action only through the injected p
     [{ action: 'key', key: 'Enter' }, 'key Enter'],
     [{ action: 'set_value', element: 2, value: '' }, 'set'],
     [{ action: 'wait', ms: 5 }, 'waited 5'],
-    [{ action: 'list_apps' }, 'one app'],
-    [{ action: 'focus_app', app: 'Safari' }, 'focused Safari'],
   ] as Array<[JsonObject, string]>) {
     expect(await exec(reg, args)).toEqual({ ok: true, action: String(args.action), message, meta: {} })
   }
   expect(port.events).toEqual([
     'available', 'start', 'capture:som', 'available', 'click:2', 'available', 'drag:10,20->4', 'available', 'scroll:-4,80',
-    'available', 'type:hello', 'available', 'key:Enter', 'available', 'set:2:', 'available', 'wait:5', 'available', 'list_apps', 'available', 'focus:Safari',
+    'available', 'type:hello', 'available', 'key:Enter', 'available', 'set:2:', 'available', 'wait:5',
   ])
 })
 
@@ -127,11 +105,14 @@ test('computer_use rejects malformed action targets and never treats a browser a
   for (const [args, msg] of [
     [{ action: 'click', x: 2 }, 'must provide both x and y coordinates'],
     [{ action: 'click', x: 2, y: 3, delivery_mode: 'foreground' }, "unknown parameter 'delivery_mode'"],
-    [{ action: 'drag', start_element: 1, end_x: 2, end_y: 3, app: 'Safari' }, 'is not valid for action=drag'],
+    [{ action: 'drag', start_element: 1, end_x: 2, end_y: 3, app: 'Edge' }, 'is not valid for action=drag'],
     [{ action: 'capture', mode: 'bad' }, 'must be som, vision, or ax'],
     [{ action: 'scroll', dx: 100_001 }, 'must be an integer between -100000 and 100000'],
   ] as Array<[JsonObject, string]>) await expect(reg.execute(cuCall(args), { metadata: {} })).rejects.toThrow(msg)
 
+  for (const action of ['list_apps', 'focus_app']) {
+    await expect(reg.execute(cuCall({ action }), { metadata: {} })).rejects.toThrow("parameter 'action'")
+  }
   const unconf = new ToolRegistry(); registerComputerUseTool(unconf, { session: new ComputerUseSession() })
   await expect(unconf.execute(cuCall({ action: 'capture' }), { metadata: {} })).rejects.toThrow('no ComputerUsePort is configured')
   const unavail = new ToolRegistry(); registerComputerUseTool(unavail, { session: new ComputerUseSession({ port: new FakeComputerPort(false) }) })
@@ -144,21 +125,6 @@ test('computer-use session rejects malformed backend results before model-visibl
   const session = new ComputerUseSession({ port })
   await expect(session.capture({ mode: 'som' })).rejects.toBeInstanceOf(ClientError)
   await expect(session.capture({ mode: 'som' })).rejects.toThrow('duplicate element index')
-})
-
-test('CuaBackend maps an injected MCP transport without launching or installing anything itself', async () => {
-  const driver = new FakeCuaDriver(); const reg = new ToolRegistry()
-  registerComputerUseTool(reg, { session: new ComputerUseSession({ port: new CuaBackend(driver) }) })
-  const cap = await exec(reg, { action: 'capture', mode: 'som' })
-  expect(cap._multimodal).toBe(true); expect(cap.text_summary).toContain('Screen capture: 640x480'); expect(cap.text_summary).toContain('[1] AXButton "Save"')
-  expect(await exec(reg, { action: 'right_click', x: 12, y: 8 })).toEqual({ ok: true, action: 'right_click', message: 'CuaDriver: clicked', meta: {} })
-  expect(driver.events).toEqual([
-    'available', 'available', 'start', 'check_permissions:{"prompt":false,"probe_direct_capture":false}', 'list_apps:{}', 'list_windows:{"pid":123}',
-    'get_window_state:{"pid":123,"window_id":456,"include_screenshot":true,"include_accessibility_tree":true,"max_image_dimension":1568,"max_elements":300,"tree_format":"elements"}',
-    'available', 'click:{"pid":123,"window_id":456,"scope":"window","x":12,"y":8,"button":"right","count":1,"delivery_mode":"background"}',
-  ])
-  expect(parseCuaWindows('- Safari (pid 123) "Docs" [window_id: 456]')).toEqual([{ app: 'Safari', pid: 123, window_id: 456 }])
-  expect(parseCuaElements('- [7] AXButton "Save"\n[8] AXTextField (2) id=Search')).toEqual([{ index: 7, role: 'AXButton', label: 'Save' }, { index: 8, role: 'AXTextField', label: 'Search' }])
 })
 
 test('computer_use routes mouse_move, triple_click, and cursor_position through the session', async () => {

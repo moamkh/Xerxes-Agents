@@ -5,6 +5,7 @@ version: 1.0
 author: Xerxes-Agents
 tags: [xerxes, verify, testing, typecheck, ci]
 ---
+<!-- Modified for the Windows edition. -->
 
 # Xerxes Verification Ladder
 
@@ -31,7 +32,7 @@ Run from the repository root:
 | `xerxes/skills/`, `xerxes/src/agents/default/` | `bun run --cwd xerxes check:runtime` | `bun test xerxes/test/bundledSkillsLint.test.ts xerxes/test/bundledSkillAssets.test.ts xerxes/test/skills.test.ts xerxes/test/harnessLint.test.ts` | `bun run build:runtime` |
 | `examples/` | `bunx tsc --noEmit -p examples/tsconfig.json` | `bun test xerxes/test/rootExamples.test.ts` | — |
 | `docs/`, `xerxes/src/docs/` | `bun run --cwd xerxes check:runtime` | — | `bun run docs:build` |
-| `.github/workflows/`, `Dockerfile`, `packaging/runtime/` | `bun run repo:check` | `bun test xerxes/test/nativeWorkflowContract.test.ts xerxes/test/containerDistribution.test.ts` | — |
+| `.github/workflows/`, `scripts/install.ps1`, `bun.lock` | `bun run repo:check` | `bun test xerxes/test/nativeWorkflowContract.test.ts xerxes/test/containerDistribution.test.ts` | — |
 | `@earendil-works/pi-ai` / image catalog | `bun run --cwd xerxes check:image-catalog` | `bun test xerxes/test/imageModels.test.ts` | `bun run --cwd xerxes generate:image-catalog` |
 
 Add contract tests when touching core boundaries:

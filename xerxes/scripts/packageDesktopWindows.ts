@@ -4,8 +4,7 @@
 import { randomUUID } from 'node:crypto'
 import { cp, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { DIST_DIR, PACKAGE_DIR, REPO_ROOT, readPackageVersion, runCommand } from './buildCommon.js'
-import { copyDesktopRuntimeAssets } from './packageDesktopMac.js'
+import { copyDesktopRuntimeAssets, DIST_DIR, PACKAGE_DIR, REPO_ROOT, readPackageVersion, runCommand } from './buildCommon.js'
 
 const product = 'Xerxes Agents'
 const marker = '.xerxes-windows-package'
@@ -26,8 +25,7 @@ export async function assertPackageTarget(path: string): Promise<void> {
 
 /** Build alongside the destination so a locked executable cannot leave a partial update. */
 export async function packageDesktopWindows(): Promise<void> {
-  if (process.platform !== 'win32') return
-  if (process.arch !== 'x64') throw new Error('Windows desktop packaging currently requires x64')
+  if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('Windows desktop packaging requires Windows x64')
   const electron = join(dirname(Bun.resolveSync('electron', PACKAGE_DIR)), 'dist')
   if (!await Bun.file(join(electron, 'electron.exe')).exists()) {
     throw new Error('Install Electron from the repository root with bun ./node_modules/electron/install.js')
@@ -66,10 +64,18 @@ export async function packageDesktopWindows(): Promise<void> {
   } finally { await rm(stage, { recursive: true, force: true }) }
 }
 
-export async function zipDesktopWindows(): Promise<string> {
-  const version = await readPackageVersion(PACKAGE_DIR, 'Windows packaging')
+export function installerName(version: string, arch: string): string {
   if (!/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(version)) throw new Error('Invalid installer version')
-  const archive = join(directory, 'Xerxes-Agents-' + version + '-Windows-' + process.arch + '.zip')
+  if (arch !== 'x64') throw new Error('Unsupported installer architecture')
+  return `Xerxes-Agents-${version}-Windows-x64.zip`
+}
+
+export async function zipDesktopWindows(): Promise<string> {
+  if (process.platform !== 'win32') throw new Error('Windows desktop packaging requires Windows x64')
+  const version = await readPackageVersion(PACKAGE_DIR, 'Windows packaging')
+  const archive = join(directory, installerName(version, process.arch))
+  await assertPackageTarget(windowsBundle)
+  if (!await Bun.file(join(windowsBundle, product + '.exe')).exists()) throw new Error('Desktop executable missing from package')
   const temporary = archive + '.' + randomUUID() + '.zip'
   try {
     await runCommand(['tar.exe', '-a', '-cf', temporary, '-C', windowsBundle, '.'], { label: 'Package portable Windows ZIP' })

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 
@@ -23,7 +24,6 @@ export function isUsableClipboardText(text: null | string): text is string {
 }
 
 function readClipboardCommands(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): Array<{ args: readonly string[]; cmd: string }> {
-  if (platform === 'darwin') return [{ cmd: 'pbpaste', args: [] }]
   if (platform === 'win32') return [{ cmd: 'powershell', args: PS_GET_ARGS }]
   return [
     ...(env.WSL_INTEROP || env.WSL_DISTRO_NAME ? [{ cmd: 'powershell.exe', args: PS_GET_ARGS }] : []),
@@ -47,7 +47,6 @@ export async function readClipboardText(
 }
 
 function writeClipboardCommands(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): WriteCmd[] {
-  if (platform === 'darwin') return [{ cmd: 'pbcopy', args: [], stdin: true }]
   if (platform === 'win32') return [{ cmd: 'powershell', args: PS_BASE_ARGS, stdin: false }]
   return [
     ...(env.WSL_INTEROP || env.WSL_DISTRO_NAME ? [{ cmd: 'powershell.exe', args: PS_BASE_ARGS, stdin: false }] : []),

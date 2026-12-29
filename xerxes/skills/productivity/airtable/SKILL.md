@@ -3,10 +3,11 @@ name: airtable
 description: Airtable REST API via curl. Records CRUD, filters, upserts.
 version: 1.0.0
 author: Nous Research (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [airtable, database, api, productivity]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/productivity/airtable/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # Airtable — Bases, Tables & Records
 

@@ -3,10 +3,11 @@ name: box
 description: Box manages cloud files, sharing, search, and metadata.
 version: 1.0.0
 author: Nous Research (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [box, cloud-storage, files, collaboration, metadata, productivity]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/productivity/box/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # Box
 

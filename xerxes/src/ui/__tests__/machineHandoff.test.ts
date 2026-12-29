@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { EventEmitter } from 'node:events'
 import { writeFileSync, existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

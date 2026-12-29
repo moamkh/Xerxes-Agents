@@ -3,10 +3,11 @@ name: maps
 description: "Geocode, POIs, routes, timezones via OpenStreetMap/OSRM."
 version: 1.0.0
 author: Nous Research (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [maps, geocoding, places, routing, directions, location, openstreetmap, productivity]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/productivity/maps/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # Maps Skill
 

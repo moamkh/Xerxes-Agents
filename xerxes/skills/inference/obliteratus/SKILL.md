@@ -6,6 +6,7 @@ author: Xerxes Agent
 dependencies: [obliteratus, torch, transformers, bitsandbytes, accelerate, safetensors]
 tags: [Abliteration, Uncensoring, Refusal-Removal, LLM, Weight-Projection, SVD, Mechanistic-Interpretability, HuggingFace, Model-Surgery]
 ---
+<!-- Modified for the Windows edition. -->
 
 # OBLITERATUS Skill
 
@@ -294,7 +295,6 @@ OBLITERATUS includes built-in evaluation tools:
 ## Platform Support
 
 - **CUDA** — Full support (NVIDIA GPUs)
-- **Apple Silicon (MLX)** — Supported via MLX backend
 - **CPU** — Supported for tiny models (< 1B params)
 
 ## YAML Config Templates

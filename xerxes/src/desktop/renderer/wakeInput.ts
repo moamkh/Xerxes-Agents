@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import type { LiveCapture, LiveCaptureDeps } from '../../mobile/voice/liveCapture.js'
 
@@ -7,7 +8,7 @@ export interface InputDevice { readonly deviceId: string; readonly kind: string;
 
 /** Opening a Bluetooth headset mic switches it to the hands-free profile, which turns all playback into low-quality mono. */
 export function isBluetoothInput(label: string): boolean {
-  // Chromium on macOS appends the transport, e.g. "AirPods Pro (Bluetooth)"; the names cover hosts that do not.
+  // Chromium can append the transport, e.g. "AirPods Pro (Bluetooth)"; the names cover hosts that do not.
   return /bluetooth|hands-?free|airpods|beats|buds|bluez/i.test(label)
 }
 
@@ -25,7 +26,7 @@ export function wakeInput(devices: readonly InputDevice[], chosen: string): stri
   if (chosen && safe.some(device => device.deviceId === chosen)) return chosen
   const current = inputs.find(device => device.deviceId === 'default') ?? real[0]
   if (current && !isBluetoothInput(current.label)) return undefined
-  return (safe.find(device => /built-?in|macbook/i.test(device.label)) ?? safe[0])?.deviceId ?? null
+  return (safe.find(device => /built-?in|microphone array|internal mic/i.test(device.label)) ?? safe[0])?.deviceId ?? null
 }
 
 /** Wake capture that never holds a Bluetooth headset mic open, so headphones keep high-quality audio. */

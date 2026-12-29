@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { ConfigurationError, ValidationError } from '../core/errors.js'
 import { isLoopbackBaseUrl } from '../llms/providerRegistry.js'
@@ -10,7 +11,6 @@ const TRUE_WORDS = new Set(['1', 'true', 'yes', 'on'])
 const FALSE_WORDS = new Set(['0', 'false', 'no', 'off'])
 const LOCAL_ONLY_SWITCHES: Readonly<Record<string, string>> = {
   [LOCAL_ONLY_ENV]: '1', XERXES_MODELS_DEV: '0', XERXES_CLAUDE_CODE_AUTOUPDATE: '0', XERXES_AUTO_INSTALL_CLAUDE_CODE: '0',
-  XERXES_AUTO_INSTALL_CUA_DRIVER: '0',
 }
 
 let active = false

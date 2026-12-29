@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 const assert = require('node:assert/strict')
 const { writeFile } = require('node:fs/promises')
@@ -207,7 +208,7 @@ async function verify() {
   await click(button('Show all sections'))
   await until(`document.activeElement === (${filter}) && !(${filter}).value && !(${button('Show all sections')})`)
   const tabs = await run(`Array.from(document.querySelectorAll('.modal__side button.mtab')).map(el => el.textContent.trim())`)
-  assert.deepEqual(tabs, ['General', 'Voice', 'Permissions', 'Terminals', 'macOS permissions', 'Models & providers', 'Agent intelligence', 'Agent presets', 'Channels', 'MCP servers', 'Language servers', 'Hub & phone'])
+  assert.deepEqual(tabs, ['General', 'Personalization', 'Voice', 'Permissions', 'Terminals', 'Windows permissions', 'Models & providers', 'Agent intelligence', 'Agent presets', 'Channels', 'MCP servers', 'Language servers', 'Hub & phone'])
   for (const [index, label] of tabs.entries()) {
     await click(`Array.from(document.querySelectorAll('.modal__side button.mtab')).find(el => el.textContent.trim() === ${JSON.stringify(label)})`)
     await until(`document.querySelector('.settings-topbar__current')?.textContent === ${JSON.stringify(label)}`)

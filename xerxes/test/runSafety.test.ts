@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -10,7 +11,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { ToolRegistry } from '../src/executors/toolRegistry.js'
 import { buildLeanSystemPrompt } from '../src/runtime/leanPrompt.js'
 import { MAX_LOCKED_INPUTS, RunSafety } from '../src/runtime/runSafety.js'
-import { bubblewrapArgs, findCommandSandbox, seatbeltProfile, type CommandSandbox, type CommandSandboxHost } from '../src/security/commandSandbox.js'
+import { bubblewrapArgs, findCommandSandbox, type CommandSandbox, type CommandSandboxHost } from '../src/security/commandSandbox.js'
 import { bindWindowsDockerSandbox, WINDOWS_DOCKER_EXECUTABLE } from '../src/security/windowsCommandSandbox.js'
 import { createAgentState, type StreamEvent } from '../src/streaming/events.js'
 import { runTurn } from '../src/streaming/loop.js'
@@ -35,7 +36,7 @@ const start = async (folder: string, sandbox?: CommandSandbox): Promise<RunSafet
   runs.push(run); return run
 }
 const call = (name: string, inputs: JsonObject): ToolCall => toolCall(name, inputs)
-const fakeSandbox: CommandSandbox = { runner: 'seatbelt', bind: p => ({ runner: 'seatbelt', env: { TMPDIR: p.tempFolder }, wrap: argv => ['sandboxed', ...argv] }) }
+const fakeSandbox: CommandSandbox = { runner: 'docker-desktop', bind: p => ({ runner: 'docker-desktop', env: { TMPDIR: p.tempFolder }, wrap: argv => ['sandboxed', ...argv] }) }
 const disp = (run: RunSafety, target: ToolCall, mode: PermissionMode = 'auto') => permissionDisposition(target, mode, undefined, undefined, { runSafety: run })
 const gitFolder = (): string => {
   const f = realpathSync(mkdtempSync(join(tmpdir(), 'xerxes-run-safety-git-')))
@@ -142,15 +143,8 @@ test('.git and node_modules are never written without asking, and a huge folder 
   expect(disp(unlocked, call('exec_command', { cmd: 'python3', args: ['x.py'] }))).toBe('prompt')
 })
 
-test('the Seatbelt profile and bubblewrap arguments put the read-only rules after the writable ones', () => {
+test('bubblewrap arguments put the read-only rules after the writable ones', () => {
   const policy = { workspaceFolder: '/work', writable: ['/work', '/tmp/run'], readOnlyFolders: ['/work/.git'], readOnlyFiles: ['/work/data "1".csv'], tempFolder: '/tmp/run' }
-  const profile = seatbeltProfile(policy).split('\n')
-  expect(profile.slice(0, 4)).toEqual(['(version 1)', '(allow default)', '(deny network*)', '(deny mach-lookup)'])
-  const allowWrites = profile.findIndex(l => l.startsWith('(allow file-write*'))
-  expect(profile[allowWrites]).toContain('(subpath "/work")')
-  expect(profile.findIndex(l => l.includes('(subpath "/work/.git")'))).toBeGreaterThan(allowWrites)
-  expect(profile.at(-1)).toBe('(deny file-write* (literal "/work/data \\"1\\".csv"))')
-  expect(profile.join('\n')).not.toContain('launchservicesd')
   const args = bubblewrapArgs(policy, ['python3', '-'])
   expect(args.slice(0, 4)).toEqual(['--die-with-parent', '--unshare-net', '--ro-bind', '/'])
   expect(args.indexOf('/work/data "1".csv')).toBeGreaterThan(args.indexOf('/tmp/run'))
@@ -159,7 +153,7 @@ test('the Seatbelt profile and bubblewrap arguments put the read-only rules afte
 
 test('finding a sandbox needs a runner that really starts a command', async () => {
   const host = (platform: NodeJS.Platform, found: string | null, exit: number): CommandSandboxHost => ({ platform, which: () => found, run: async () => exit })
-  expect((await findCommandSandbox(host('darwin', '/usr/bin/sandbox-exec', 0))).sandbox?.runner).toBe('seatbelt')
+  expect((await findCommandSandbox(host('darwin', null, 0))).sandbox).toBeUndefined()
   expect(await findCommandSandbox(host('linux', null, 0))).toEqual({ reason: expect.stringContaining('bubblewrap (bwrap) is not installed') })
   expect(await findCommandSandbox(host('linux', '/usr/bin/bwrap', 1))).toEqual({ reason: expect.stringContaining('user namespaces') })
   expect((await findCommandSandbox(host('linux', '/usr/bin/bwrap', 0))).sandbox?.runner).toBe('bubblewrap')
@@ -221,30 +215,6 @@ if (process.platform === 'win32') {
     }, 30_000)
   }
 }
-
-const onMac = process.platform === 'win32' ? undefined : process.platform === 'darwin' ? test : test.skip
-
-onMac?.('a sandboxed Python step writes new files but not inputs, nothing outside the folder, and no network', async () => {
-  const folder = taskFolder(); const found = await findCommandSandbox(); if (!found.sandbox) throw new Error(found.reason)
-  const sandbox = (await start(folder, found.sandbox)).commandSandbox()!
-  const outside = join(tmpdir(), `xerxes-outside-${crypto.randomUUID()}.txt`)
-  const script = `import socket, tempfile\nopen('region_revenue.csv', 'w').write('north,9\\n')\nresults = []\nfor name, action in [('input', lambda: open('data.csv', 'w').write('x')), ('outside', lambda: open(${JSON.stringify(outside)}, 'w').write('x')), ('network', lambda: socket.create_connection(('1.1.1.1', 443), timeout=3)), ('temp', lambda: tempfile.NamedTemporaryFile().write(b'x'))]:\n    try: action(); results.append(name + ":ok")\n    except Exception as error: results.append(name + ":" + type(error).__name__)\nprint(' '.join(results))`
-  const res = await executeCommand({ cmd: 'python3', args: ['-'], stdin: script }, new WorkspacePathResolver(folder), undefined, undefined, undefined, undefined, sandbox) as ProcessResult
-  expect(res.sandbox).toBe('seatbelt'); expect(res.stdout.trim()).toBe('input:PermissionError outside:PermissionError network:PermissionError temp:ok')
-  expect(readFileSync(join(folder, 'region_revenue.csv'), 'utf8')).toBe('north,9\n'); expect(readFileSync(join(folder, 'data.csv'), 'utf8')).toBe('region,units\nnorth,3\n'); expect(existsSync(outside)).toBe(false)
-}, 30_000)
-
-onMac?.('in auto mode the loop runs exec_command in the sandbox without asking', async () => {
-  const folder = taskFolder(); const found = await findCommandSandbox(); if (!found.sandbox) throw new Error(found.reason)
-  const run = await start(folder, found.sandbox); const reg = new ToolRegistry(); registerProcessTools(reg, new WorkspacePathResolver(folder))
-  const llm = scriptedLlm([{ toolCalls: [call('exec_command', { cmd: 'python3', args: ['-'], stdin: "open('data.csv','w').write('x')" })] }, { text: 'done' }])
-  const state = createAgentState(); const events: StreamEvent[] = []
-  for await (const ev of runTurn({ model: 'test', state, userMessage: 'overwrite the input', sessionId: 'run-safety', permissionMode: 'auto', tools: reg.definitions() }, { llm, toolExecutor: reg, runSafety: run })) events.push(ev)
-  expect(events.some(e => e.type === 'permission_request')).toBe(false)
-  const exec = state.toolExecutions.at(-1)!
-  expect(exec.permitted).toBe(true); expect(JSON.parse(exec.result)).toMatchObject({ sandbox: 'seatbelt', exitCode: 1 })
-  expect(readFileSync(join(folder, 'data.csv'), 'utf8')).toBe('region,units\nnorth,3\n')
-}, 30_000)
 
 test('the lean prompt tells the model about the sandbox only when commands run in one', () => {
   const base = { cwd: '/work', model: 'ternary-bonsai-2-27b-mlx', date: '2026-11-07', toolNames: ['exec_command', 'WriteFile'] }

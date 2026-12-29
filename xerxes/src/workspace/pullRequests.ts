@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { delimiter } from 'node:path'
 
@@ -21,8 +22,8 @@ export type GhRunner = (args: readonly string[], cwd: string) => Promise<ScmRunO
 
 const TIMEOUT_MS = 20_000, MAX_OUTPUT_BYTES = 2 * 1024 * 1024, CACHE_MS = 60_000, OPEN_LIMIT = 30
 const FIELDS = 'number,title,state,url,isDraft,statusCheckRollup'
-// A desktop-launched daemon often lacks the Homebrew directories on PATH.
-const EXTRA_PATHS = process.platform === 'win32' ? [] : ['/opt/homebrew/bin', '/usr/local/bin']
+// A desktop-launched daemon often lacks local binary directories on PATH.
+const EXTRA_PATHS = process.platform === 'win32' ? [] : ['/usr/local/bin']
 
 export const defaultGhRunner: GhRunner = async (args, cwd) => {
   const gh = Bun.which('gh', { PATH: [process.env.PATH ?? '', ...EXTRA_PATHS].filter(Boolean).join(delimiter) })

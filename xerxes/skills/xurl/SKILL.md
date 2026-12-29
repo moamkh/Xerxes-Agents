@@ -3,10 +3,11 @@ name: xurl
 description: X/Twitter via the official xurl CLI — raw post search, posting, DMs, media, and any v2 endpoint as JSON.
 version: 1.1.3
 author: xdevplatform + openclaw + Hermes Agent (adapted for Xerxes)
-platforms: [linux, macos]
+platforms: [linux]
 tags: [twitter, x, social-media, xurl, official-api]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/social-media/xurl/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # xurl — X (Twitter) API via the Official CLI
 
@@ -41,10 +42,8 @@ agent session. OAuth 2.0 tokens persist to `~/.xurl` (YAML) and auto-refresh.
 ## Installation
 
 ```bash
-# Shell script (installs to ~/.local/bin, no sudo; Linux + macOS)
+# Shell script (installs to ~/.local/bin, no sudo; Linux)
 curl -fsSL https://raw.githubusercontent.com/xdevplatform/xurl/main/install.sh | bash
-# Homebrew (macOS)
-brew install --cask xdevplatform/tap/xurl
 ```
 
 Verify with `xurl --help` and `xurl auth status`. If auth status shows no apps

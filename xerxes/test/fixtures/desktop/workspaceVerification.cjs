@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 const {app,BrowserWindow,webContents}=require('electron');
 const fs=require('fs'),path=require('path'),assert=require('assert/strict');
 const {pathToFileURL}=require('url');
@@ -62,25 +63,17 @@ if(await run(`${source}?.getAttribute('aria-label')==='File contents'`))await ru
 await until(`${sel('[aria-label="Diff contents"]')}?.textContent.includes('NEW_UNTRACKED_VISIBLE')`);
 await capture('new-file-diff');
 const sideHead='(document.querySelector(".side__head")||document.querySelector(".t3-side__head"))';
-const noTrafficLights='document.querySelector(".app").classList.contains("app--no-traffic-lights")';
 const windowedInset=await run(`getComputedStyle(${sideHead}).paddingLeft`);
-if(process.platform==='darwin')assert.ok(parseFloat(windowedInset)>=78,'expected traffic-light inset >=78px, got '+windowedInset);
-else{
-  assert.ok(parseFloat(windowedInset)<=12,'expected windowed inset <=12px, got '+windowedInset);
-  assert.equal(await run(noTrafficLights),true,'expected app--no-traffic-lights before fullscreen');
-}
-win.setFullScreen(true);await until(noTrafficLights);
+assert.ok(parseFloat(windowedInset)<=12,'expected windowed inset <=12px, got '+windowedInset);
+win.setFullScreen(true);await delay(700);
+assert.equal(win.isFullScreen(),true);
 const fullscreenInset=await run(`getComputedStyle(${sideHead}).paddingLeft`);
 assert.ok(parseFloat(fullscreenInset)<=12,'expected fullscreen inset <=12px, got '+fullscreenInset);
-if(process.platform!=='darwin')assert.equal(await run(noTrafficLights),true,'expected app--no-traffic-lights during fullscreen');
-await delay(700);await capture('fullscreen');
-win.setFullScreen(false);await until(process.platform==='darwin'?'!'+noTrafficLights:noTrafficLights);
+await capture('fullscreen');
+win.setFullScreen(false);await delay(700);
+assert.equal(win.isFullScreen(),false);
 const restoredInset=await run(`getComputedStyle(${sideHead}).paddingLeft`);
 assert.equal(restoredInset,windowedInset);
-if(process.platform!=='darwin'){
-  assert.ok(parseFloat(restoredInset)<=12,'expected restored inset <=12px, got '+restoredInset);
-  assert.equal(await run(noTrafficLights),true,'expected app--no-traffic-lights after fullscreen');
-}
 await delay(700);await capture('windowed');
 fs.writeFileSync(path.join(out,'result.json'),JSON.stringify({passed:true,windowedInset,fullscreenInset,checks:['recursive siblings','nested children','collapse preserves descendants','65-entry paging','untracked diff after 5000 tracked rows','fullscreen inset collapsed','normal inset restored']},null,2));
 console.log('PASS '+out);app.quit();

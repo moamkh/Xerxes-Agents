@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { appendFile, mkdir, rm, writeFile } from 'node:fs/promises'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
@@ -839,7 +840,7 @@ export class ClaudeCodeClient implements LlmClient {
     signal?.throwIfAborted()
     if (this.subscriptionSession && await this.subscriptionSession.stored()) return (await this.subscriptionSession.credential(signal)).access
     if (!this.environment.CLAUDE_CONFIG_DIR?.trim()) throw new ConfigurationError(CLAUDE_CODE_PROVIDER, 'An isolated account requires its own Claude Code directory.')
-    const login = await claudeCodeLogin({ environment: this.environment, readKeychain: async () => undefined })
+    const login = await claudeCodeLogin({ environment: this.environment })
     signal?.throwIfAborted()
     return login.accessToken
   }

@@ -1,14 +1,15 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 
-import { createHermesAdapter, createXerxesAdapter, hermesSandboxProfile, PROXY_DUMMY_KEY, XERXES_BENCH_PROFILE, type AdapterRunContext } from '../bench/swe/adapters.js'
+import { createHermesAdapter, createXerxesAdapter, PROXY_DUMMY_KEY, XERXES_BENCH_PROFILE, type AdapterRunContext } from '../bench/swe/adapters.js'
 import { parseHermesStream } from '../bench/swe/hermesStream.js'
-import { bunCommandRunner, type CommandResult } from '../bench/swe/types.js'
+import type { CommandResult } from '../bench/swe/types.js'
 
 const withTemp = async (fn: (dir: string) => Promise<void>): Promise<void> => {
   const dir = await mkdtemp(join(tmpdir(), 'bench-hermes-'))
@@ -70,110 +71,63 @@ test('parser: outcomes partial (max turns), error, interrupted, timeout', () => 
   expect(parseHermesStream(run('not json\n', { exitCode: 2 })).outcome).toBe('error')
 })
 
-test('sandbox profile walls off the account ~/.hermes for files and unix sockets', () => {
-  const accountHome = resolve('/Users/someone/.hermes'), quotedHome = JSON.stringify(accountHome)
-  const profile = hermesSandboxProfile(accountHome)
-  expect(profile).toContain('(allow default)')
-  expect(profile).toContain(`(deny file-read* file-write* (subpath ${quotedHome}))`)
-  expect(profile).toContain(`(deny network-outbound (remote unix-socket (subpath ${quotedHome})))`)
-})
-
-/** Fake sandbox-exec (drops `-p <profile>`, records it) and fake hermes (records argv/env, emits stream-json). */
-async function fakeBinaries(dir: string): Promise<{ sandboxExec: string; hermes: string; log: string }> {
-  const bin = join(dir, 'bin'); await mkdir(bin, { recursive: true })
-  const log = join(dir, 'log')
-  const sandboxExec = join(bin, 'sandbox-exec'), hermes = join(bin, 'hermes')
-  await writeFile(sandboxExec, `#!/bin/sh\n[ "$1" = "-p" ] || exit 64\nprintf '%s' "$2" > "${log}.profile"\nshift 2\nexec "$@"\n`)
-  await writeFile(hermes, [
-    '#!/bin/sh',
-    `for a in "$@"; do printf '%s\\n' "$a"; done > "${log}.argv"`,
-    `printf 'HOME=%s\\nHERMES_HOME=%s\\n' "$HOME" "$HERMES_HOME" > "${log}.env"`,
-    'touch "$HERMES_HOME/state.db"',
-    `echo '{"type":"system","subtype":"init","model":"m","session_id":""}'`,
-    `echo '{"type":"tool_use","name":"terminal","tool_call_id":"c1","input":{"command":"ls"}}'`,
-    `echo '{"type":"tool_result","name":"terminal","tool_call_id":"c1","output":"x","duration_ms":12,"is_error":false}'`,
-    `echo '{"type":"text","text":"DONE"}'`,
-    `echo '{"type":"result","session_id":"s1","exit_code":0,"text":"DONE","tokens":{"input":10,"output":2,"total":12,"cache_read":0,"cache_write":0},"duration_ms":5}'`,
-    '',
-  ].join('\n'))
-  await chmod(sandboxExec, 0o755); await chmod(hermes, 0o755)
-  return { sandboxExec, hermes, log }
-}
-
-const hermesPlatformTest = process.platform === 'win32' ? undefined : test.skipIf(process.platform !== 'darwin')
-if (process.platform === 'win32') {
-  test('Hermes uses a private Windows home for explicitly supplied benchmark commands', () => withTemp(async dir => {
-    const prompt = join(dir, 'prompt.md')
-    await mkdir(join(dir, 'ws'))
-    await writeFile(prompt, 'offline fixture')
-    const adapter = createHermesAdapter({ accountHome: join(dir, 'account'), argvTemplate: [
-      process.execPath, '-e', 'console.log(JSON.stringify([process.env.HOME,process.env.HERMES_HOME,await Bun.file(process.argv[1]).text()]))', '{prompt_file}',
-    ] })
-    const prepared = await adapter.prepare(ctxIn(dir, { contextWindow: 8192 }))
-    if (!prepared.env) throw new Error('Missing private Hermes environment')
-    const child = Bun.spawn([...prepared.argv], { cwd: prepared.cwd, env: prepared.env, windowsHide: true, stdout: 'pipe' })
-    const output = await new Response(child.stdout).text()
-    expect(await child.exited).toBe(0)
-    expect(JSON.parse(output)).toEqual([join(dir, 'home'), join(dir, 'home', '.hermes'), 'offline fixture'])
-    expect(await readFile(join(dir, 'home', '.hermes', 'config.yaml'), 'utf8')).toContain('8192')
-  }))
-  test('default Hermes on Windows refuses launch without its required sandbox', () => withTemp(async dir => {
-    const accountHome = join(dir, 'account'), adapter = createHermesAdapter({ accountHome })
+test('Windows refuses real Hermes executables before writing a profile or returning a launch command', () => withTemp(async dir => {
+  const accountHome = join(dir, 'account')
+  for (const adapter of [createHermesAdapter({ accountHome }), createHermesAdapter({ accountHome, executable: process.execPath })]) {
+    expect(adapter.confirmed).toBeFalse()
     await expect(adapter.prepare(ctxIn(dir))).rejects.toThrow('refusing to run unsandboxed')
     await expect(adapter.prepare(ctxIn(dir, { homeDir: accountHome }))).rejects.toThrow('hermes isolation')
     await expect(adapter.prepare(ctxIn(dir, { provider: 'anthropic' }))).rejects.toThrow('openai')
-  }))
-}
-hermesPlatformTest?.('hermes adapter: argv, private-home config and an end-to-end fake run', async () => withTemp(async dir => {
-  const { sandboxExec, hermes, log } = await fakeBinaries(dir)
-  const accountHome = join(dir, 'account'); await mkdir(join(accountHome, '.hermes'), { recursive: true })
-  await mkdir(join(dir, 'ws'), { recursive: true }); await writeFile(join(dir, 'prompt.md'), 'fix the bug')
-  const adapter = createHermesAdapter({ executable: hermes, accountHome, sandboxExec })
-  expect(adapter.confirmed).toBeTrue()
-  const spec = await adapter.prepare(ctxIn(dir, { contextWindow: 65_536 }))
-  const base = 'http://127.0.0.1:9/r/r/v1'
-  expect(spec.argv).toEqual([
-    sandboxExec, '-p', hermesSandboxProfile(join(accountHome, '.hermes')), hermes, 'chat',
-    '--query-file', join(dir, 'prompt.md'), '--oneshot', '--format', 'stream-json',
-    '--provider', 'custom', '--base-url', base, '--api-key', PROXY_DUMMY_KEY,
-    '-m', 'qwen/qwen3-4b-2507', '--max-turns', '40', '--yolo',
-  ])
-  expect(spec.argv).not.toContain('fix the bug') // prompt only via --query-file
-  expect(spec.env).toMatchObject({ HOME: join(dir, 'home'), HERMES_HOME: join(dir, 'home', '.hermes') })
-  expect(Object.entries(spec.env ?? {}).filter(([k]) => /API_KEY/.test(k)).every(([, v]) => v === PROXY_DUMMY_KEY)).toBeTrue()
-  expect(Object.keys(spec.env ?? {}).some(k => /^GIT_/.test(k))).toBeFalse()
+  }
+  await expect(stat(join(dir, 'home'))).rejects.toThrow()
+  await expect(stat(accountHome)).rejects.toThrow()
+}))
 
-  const yaml = await readFile(join(dir, 'home', '.hermes', 'config.yaml'), 'utf8')
+test('offline Hermes fixture keeps its prompt, gateway configuration and writes inside a private profile', () => withTemp(async dir => {
+  const accountHome = join(dir, 'account'), home = join(dir, 'home'), hermes = join(home, '.hermes')
+  await mkdir(join(accountHome, '.hermes'), { recursive: true })
+  await mkdir(join(dir, 'ws'))
+  await writeFile(join(dir, 'prompt.md'), 'offline fixture')
+  const adapter = createHermesAdapter({ accountHome, argvTemplate: [
+    process.execPath, '-e', [
+      'const env = process.env',
+      'await Bun.write(env.HERMES_HOME + "/state.db", "fixture")',
+      'console.log(JSON.stringify([env.HOME,env.USERPROFILE,env.HERMES_HOME,await Bun.file(process.argv[1]).text()]))',
+    ].join(';'), '{prompt_file}', '{model}', '{base_url}',
+  ] })
+  expect(adapter.confirmed).toBeFalse()
+  const prepared = await adapter.prepare(ctxIn(dir, { contextWindow: 65_536 }))
+  if (!prepared.env) throw new Error('Missing private Hermes environment')
+  const base = 'http://127.0.0.1:9/r/r/v1'
+  expect(prepared.argv.slice(-3)).toEqual([join(dir, 'prompt.md'), 'qwen/qwen3-4b-2507', base])
+  expect(prepared.argv).not.toContain('fix the bug')
+  expect(prepared.env).toMatchObject({ HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, HERMES_HOME: hermes, OPENAI_BASE_URL: base })
+  expect(Object.entries(prepared.env).filter(([k]) => /API_KEY/.test(k))).toEqual([['OPENAI_API_KEY', PROXY_DUMMY_KEY]])
+  expect(Object.keys(prepared.env).some(k => /^GIT_/.test(k))).toBeFalse()
+  const child = Bun.spawn([...prepared.argv], { cwd: prepared.cwd, env: prepared.env, windowsHide: true, stdout: 'pipe' })
+  const output = await new Response(child.stdout).text()
+  expect(await child.exited).toBe(0)
+  expect(JSON.parse(output)).toEqual([home, home, hermes, 'offline fixture'])
+  expect(await readFile(join(hermes, 'state.db'), 'utf8')).toBe('fixture')
+  await expect(stat(join(accountHome, '.hermes', 'state.db'))).rejects.toThrow()
+  const yaml = await readFile(join(hermes, 'config.yaml'), 'utf8')
   expect(yaml).toContain('  default: "qwen/qwen3-4b-2507"\n  provider: custom\n')
   expect(yaml).toContain(`  base_url: "${base}"\n  context_length: 65536\n`)
   expect(yaml).toContain('gateway:\n  unmanaged_idle_exit_seconds: 5\n')
   expect(yaml).toContain('  title_generation:\n    model_upgrade_enabled: false\n')
   expect(yaml).not.toMatch(/toolsets|skills|platforms|cron/)
-
-  const result = await bunCommandRunner(spec)
-  expect(result.exitCode).toBe(0)
-  expect(adapter.parse(result)).toMatchObject({ outcome: 'completed', finalText: 'DONE', toolCalls: [{ name: 'terminal', ok: true, durationMs: 12 }], usage: { inputTokens: 10, outputTokens: 2 } })
-  expect((await readFile(`${log}.argv`, 'utf8')).trim().split('\n')).toEqual(spec.argv.slice(4))
-  expect(await readFile(`${log}.env`, 'utf8')).toBe(`HOME=${join(dir, 'home')}\nHERMES_HOME=${join(dir, 'home', '.hermes')}\n`)
-  expect(await readFile(`${log}.profile`, 'utf8')).toBe(hermesSandboxProfile(join(accountHome, '.hermes')))
-  // Writes landed in the private home; the account home is untouched.
-  expect((await stat(join(dir, 'home', '.hermes', 'state.db'))).isFile()).toBeTrue()
-  await expect(stat(join(accountHome, '.hermes', 'state.db'))).rejects.toThrow()
+  expect(adapter.parse(run(LIVE_TOOL_RUN))).toMatchObject({ outcome: 'completed', finalText: 'DONE' })
+  await adapter.prepare(ctxIn(dir))
+  expect(await readFile(join(hermes, 'config.yaml'), 'utf8')).not.toContain('context_length')
 }))
 
-hermesPlatformTest?.('hermes adapter fails closed', async () => withTemp(async dir => {
-  const { sandboxExec, hermes } = await fakeBinaries(dir)
-  const accountHome = join(dir, 'account'); await mkdir(join(accountHome, '.hermes'), { recursive: true })
-  // No context window: no pin.
-  const plain = createHermesAdapter({ executable: hermes, accountHome, sandboxExec })
-  await plain.prepare(ctxIn(dir))
-  expect(await readFile(join(dir, 'home', '.hermes', 'config.yaml'), 'utf8')).not.toContain('context_length')
-  // Missing sandbox-exec: refuse rather than run unsandboxed.
-  await expect(createHermesAdapter({ executable: hermes, accountHome, sandboxExec: join(dir, 'nope') }).prepare(ctxIn(dir))).rejects.toThrow('refusing to run unsandboxed')
-  // A private home that is the account home or inside the real ~/.hermes is refused.
-  await expect(plain.prepare(ctxIn(dir, { homeDir: accountHome }))).rejects.toThrow('hermes isolation')
-  await expect(plain.prepare(ctxIn(dir, { homeDir: join(accountHome, '.hermes', 'x') }))).rejects.toThrow('hermes isolation')
-  await expect(plain.prepare(ctxIn(dir, { provider: 'anthropic' }))).rejects.toThrow('openai')
+test('offline fixture rejects the real account profile and its Hermes data, including case aliases', () => withTemp(async dir => {
+  const accountHome = join(dir, 'account')
+  const adapter = createHermesAdapter({ accountHome, argvTemplate: ['fixture'] })
+  for (const homeDir of [accountHome, join(accountHome, '.hermes'), join(accountHome, '.HERMES', 'x')]) {
+    await expect(adapter.prepare(ctxIn(dir, { homeDir }))).rejects.toThrow('hermes isolation')
+  }
+  await expect(stat(accountHome)).rejects.toThrow()
 }))
 
 test('xerxes adapter passes --context-window through a private profiles.json, and only when set', async () => withTemp(async dir => {

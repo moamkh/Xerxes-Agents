@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { PROFILE_CATEGORIES, PROFILE_SOURCE_LABELS as sources, PROFILE_TEXT_LIMIT, type ProfileDraft, type ProfileMutation, type ProfileNote, type ProfileSnapshot, type ProfileSuggestion } from '../../client/personalization.js'

@@ -3,7 +3,7 @@
   "version": "0.10.8",
   "private": true,
   "type": "module",
-  "description": "Bun-native coding agent with OpenTUI, persistent sessions, policy-controlled tools, MCP, and live multi-agent orchestration.",
+  "description": "Windows edition. Bun-native coding agent with OpenTUI, persistent sessions, policy-controlled tools, MCP, and live multi-agent orchestration.",
   "license": "Apache-2.0",
   "workspaces": [
     "xerxes"
@@ -13,7 +13,6 @@
     "build:runtime": "bun run --cwd xerxes build:runtime",
     "build:ui": "bun run --cwd xerxes build:ui",
     "build:vscode": "bun run --cwd xerxes build:vscode",
-    "publish:vscode": "bun run --cwd xerxes publish:vscode",
     "check": "bun ./xerxes/scripts/runParallel.ts --cwd . repo:check typecheck",
     "dev": "bun run --cwd xerxes dev",
     "docs:build": "bun run --cwd xerxes docs:build",
@@ -23,7 +22,6 @@
     "repo:check": "bun xerxes/scripts/assertBunOnly.ts",
     "release:check": "bun xerxes/scripts/releasePackage.ts check",
     "release:prepare": "bun xerxes/scripts/releasePackage.ts prepare",
-    "release:publish-dry-run": "bun xerxes/scripts/releasePackage.ts publish-dry-run",
     "release:smoke": "bun xerxes/scripts/smokeReleasePackage.ts",
     "smoke": "bun run --cwd xerxes smoke:ui",
     "test": "bun run --cwd xerxes test",

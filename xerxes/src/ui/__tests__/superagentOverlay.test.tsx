@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 /** @jsxImportSource @opentui/react */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -165,7 +166,7 @@ it('shows inline / slash autocomplete, actionable unconfigured model hint, and o
   const savedCalls: Array<Record<string, unknown>> = []
   makeHubOpener((m, p) => {
     if (m === 'supervisor.thread.open') return { thread_id: 'sup', messages: [], confirmations: [], working: false }
-    if (m === 'hub.machines.list') return { machines: [{ id: 'm1', label: 'Mac Studio', health: 'online', read_only: false, models_supported: true, workspace_ids: [] }] }
+    if (m === 'hub.machines.list') return { machines: [{ id: 'm1', label: 'Desktop PC', health: 'online', read_only: false, models_supported: true, workspace_ids: [] }] }
     if (m === 'supervisor.config.get') return { status: 'unconfigured', can_edit: true }
     if (m === 'supervisor.config.options') return {
       machine_id: 'm1', profiles: [{ name: 'cc', label: 'Claude Code', provider: 'anthropic', default_model: 'claude-opus-4-6' }],
@@ -174,7 +175,7 @@ it('shows inline / slash autocomplete, actionable unconfigured model hint, and o
     }
     if (m === 'supervisor.config.set') {
       savedCalls.push(p)
-      return { status: 'configured', can_edit: true, config: { machine_id: 'm1', machine_label: 'Mac Studio', profile: 'cc', model: p.model, effort: p.effort ?? null } }
+      return { status: 'configured', can_edit: true, config: { machine_id: 'm1', machine_label: 'Desktop PC', profile: 'cc', model: p.model, effort: p.effort ?? null } }
     }
     return undefined
   })
@@ -184,7 +185,7 @@ it('shows inline / slash autocomplete, actionable unconfigured model hint, and o
     await typeText(screen, '/mo')
     expectFrame(screen, ['/model', 'pick XERXES provider profile and model'])
     await pressKey(screen, 'RETURN')
-    expectFrame(await waitForFrame(screen, 'Claude Sonnet 4.6'), ['XERXES Model', 'Mac Studio', 'Claude Code', 'Claude Opus 4.6', 'Claude Sonnet 4.6'])
+    expectFrame(await waitForFrame(screen, 'Claude Sonnet 4.6'), ['XERXES Model', 'Desktop PC', 'Claude Code', 'Claude Opus 4.6', 'Claude Sonnet 4.6'])
     await pressEscape(screen)
     expectFrame(await waitForFrame(screen, f => !f.includes('STEP 1 profile')), [], ['STEP 1 profile'])
     expect(getOverlayState().superagent).toBe(true)
@@ -198,20 +199,20 @@ it('shows inline / slash autocomplete, actionable unconfigured model hint, and o
   }, { width: 120, height: 34 })
 })
 
-it('shows visible Machine strip with (this machine), jumps to local Mac on broken remote model, and resets profile on Tab switch', async () => {
+it('shows visible Machine strip with (this machine), jumps to local PC on broken remote model, and resets profile on Tab switch', async () => {
   const optionRequests: Array<Record<string, unknown>> = []
   makeHubOpener((m, p) => {
     if (m === 'supervisor.thread.open') return { thread_id: 'sup', messages: [{ id: 'err-1', role: 'system', text: 'XERXES could not reach its model: Not logged in', at: '2026-12-07T10:00:00Z', source: 'system' }], confirmations: [], working: false }
     if (m === 'hub.machines.list') return { machines: [
       { id: 'tpu-pod', label: 'demo-remote', health: 'online', read_only: false, models_supported: true, workspace_ids: [] },
-      { id: 'local', label: 'Local Mac', health: 'online', read_only: false, models_supported: true, workspace_ids: [] }
+      { id: 'local', label: 'Local PC', health: 'online', read_only: false, models_supported: true, workspace_ids: [] }
     ] }
     if (m === 'supervisor.config.get') return { status: 'configured', can_edit: true, config: { machine_id: 'tpu-pod', machine_label: 'demo-remote', profile: 'remote-tpu-prof', model: 'remote-broken', effort: 'high' } }
     if (m === 'supervisor.config.options') {
       optionRequests.push(p)
       if (p.machine_id === 'local') return {
-        machine_id: 'local', profiles: [{ name: 'mac-kimi', label: 'Mac Kimi', provider: 'kimi', default_model: 'k3' }, { name: 'mac-cc', label: 'Mac Claude', provider: 'anthropic', default_model: 'claude-opus-4-6' }],
-        profile: String(p.profile ?? 'mac-kimi'), models: [{ id: 'k3', label: 'K3 Local' }], model: 'k3', efforts: [], default_effort: null
+        machine_id: 'local', profiles: [{ name: 'win-kimi', label: 'PC Kimi', provider: 'kimi', default_model: 'k3' }, { name: 'win-cc', label: 'PC Claude', provider: 'anthropic', default_model: 'claude-opus-4-6' }],
+        profile: String(p.profile ?? 'win-kimi'), models: [{ id: 'k3', label: 'K3 Local' }], model: 'k3', efforts: [], default_effort: null
       }
       return { machine_id: 'tpu-pod', profiles: [{ name: 'remote-tpu-prof', label: 'TPU Profile', provider: 'anthropic', default_model: 'remote-broken' }], profile: 'remote-tpu-prof', models: [{ id: 'remote-broken', label: 'Remote Broken' }], model: 'remote-broken', efforts: [], default_effort: null }
     }
@@ -221,11 +222,11 @@ it('shows visible Machine strip with (this machine), jumps to local Mac on broke
   await withScreen(<SuperagentOverlay t={DARK_THEME} />, async ({ screen }) => {
     expectFrame(await waitForFrame(screen, '@demo-remote (remote)'), ['@demo-remote (remote)'])
     await pressKeys(screen, [{ type: '/model' }, 'RETURN'])
-    expectFrame(await waitForFrame(screen, 'K3 Local'), ['Machine:', 'Local Mac (this machine)', 'demo-remote (remote)', 'Mac Kimi', 'K3 Local'])
+    expectFrame(await waitForFrame(screen, 'K3 Local'), ['Machine:', 'Local PC (this machine)', 'demo-remote (remote)', 'PC Kimi', 'K3 Local'])
     expect(optionRequests.some(r => r.machine_id === 'local' && r.profile === 'remote-tpu-prof')).toBe(false)
     await pressKey(screen, 'TAB')
     expectFrame(await waitForFrame(screen, 'TPU Profile'), ['TPU Profile'])
-    expect(optionRequests.some(r => r.machine_id === 'tpu-pod' && r.profile === 'mac-kimi')).toBe(false)
+    expect(optionRequests.some(r => r.machine_id === 'tpu-pod' && r.profile === 'win-kimi')).toBe(false)
   }, { width: 130, height: 34 })
 })
 
@@ -234,7 +235,7 @@ it('runs local-first by default and mounts the exact CLI ModelPicker with local 
   const { run } = openLocal('sess-local', (m, p) => {
     if (m === 'superagent.open') return openReply({
       hostname: 'demo-host', config: { profile: 'openrouter', model: 'anthropic/claude-opus-4-6', effort: 'high' },
-      messages: [{ id: 'm1', role: 'xerxes', text: 'Local MacBook Superagent online.', created_at: 1700000000000 }], workspaces: [BASE_WS]
+      messages: [{ id: 'm1', role: 'xerxes', text: 'Local PC Superagent online.', created_at: 1700000000000 }], workspaces: [BASE_WS]
     })
     if (m === 'superagent.config') {
       if (p.profile && p.model) { savedConfigs.push(p); return { ok: true, config: { profile: String(p.profile), model: String(p.model), effort: (p.effort ?? null) as string | null } } }
@@ -251,7 +252,7 @@ it('runs local-first by default and mounts the exact CLI ModelPicker with local 
     return undefined
   }, { width: 120, height: 32 })
   await run(async ({ screen }) => {
-    expectFrame(await waitForFrame(screen, 'Local MacBook Superagent online.'), ['Superagent · demo-host', 'openrouter/anthropic/claude-opus-4-6 · high', 'Local MacBook Superagent online.'])
+    expectFrame(await waitForFrame(screen, 'Local PC Superagent online.'), ['Superagent · demo-host', 'openrouter/anthropic/claude-opus-4-6 · high', 'Local PC Superagent online.'])
     await pressKeys(screen, [{ type: '/model' }, 'RETURN'])
     expectFrame(await waitForFrame(screen, 'anthropic/claude-sonnet-4-6'), ['XERXES Model (Local)', 'OpenRouter', 'QwenPlan', 'anthropic/claude-sonnet-4-6', '(superagent)', 'Ctrl+E'], ['Claude-ACP', '(session)'])
     await pressKeys(screen, [{ arrow: 'right' }, { arrow: 'down' }, 'RETURN'])

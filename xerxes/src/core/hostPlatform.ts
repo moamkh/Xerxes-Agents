@@ -1,9 +1,10 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 //
 // Single source of truth for the host-OS facts that the runtime branches on.
 // Everything here takes `platform` and `env` as explicit parameters so a Windows
-// path can be exercised from a macOS or Linux test run: the CI matrix cannot
+// path can be exercised from a platform-injected test run: the CI matrix cannot
 // cover every branch on every OS, and a branch that only ever executes on the
 // host that happens to be running is a branch nobody reviews.
 //

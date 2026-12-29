@@ -3,10 +3,11 @@ name: weekly-review-planning
 description: Bounded weekly reset — collect commitments, flag stalled work, and build a capacity-aware next-week plan.
 version: 1.0.0
 author: Ben Barclay (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [weekly-review, planning, tasks, calendar, productivity]
 source: https://github.com/NousResearch/hermes-agent/tree/main/skills/productivity/weekly-review-planning
 ---
+<!-- Modified for the Windows edition. -->
 
 # Weekly Review and Planning
 

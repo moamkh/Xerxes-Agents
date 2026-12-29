@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 /** Generates Xerxes Agents' standalone Brand SVG & GIF89a asset pack into `assets/brand/`. */
 
@@ -16,7 +17,7 @@ import {
 } from '../src/desktop/renderer/XerxesSprites.js'
 
 const BRAND_DIR = join(import.meta.dir, '..', '..', 'assets', 'brand')
-const SANS_FONT = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+const SANS_FONT = "'Inter', 'Segoe UI', Roboto, sans-serif"
 const MONO_FONT = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace"
 
 const UI = {

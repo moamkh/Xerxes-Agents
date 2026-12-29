@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 /** Copies only the on-device speech packages this platform loads, in the layout their loaders expect. */
 
@@ -8,15 +9,10 @@ import { dirname, join } from 'node:path'
 
 import { PACKAGE_DIR } from './buildCommon.js'
 
-const ENGINES: Readonly<Record<string, string>> = {
-  'darwin-arm64': 'darwin-arm64-metal', 'darwin-x64': 'darwin-x64-cpu',
-  'linux-x64': 'linux-x64-cpu-vulkan', 'linux-arm64': 'linux-arm64-cpu-vulkan', 'win32-x64': 'win32-x64-cpu-vulkan',
-}
-
-/** Returns false where no prebuilt engine exists. A missing install on a supported platform is an error. */
+/** Only Windows x64 has a bundled engine in this edition. */
 export async function copySpeechEngine(destination: string, host = `${process.platform}-${process.arch}`): Promise<boolean> {
-  const engine = ENGINES[host]
-  if (!engine) return false
+  if (host !== 'win32-x64') return false
+  const engine = 'win32-x64-cpu-vulkan'
   const modules = join(destination, 'node_modules')
   const binding = dirname(dirname(Bun.resolveSync('transcribe-cpp', PACKAGE_DIR)))
   const koffi = dirname(Bun.resolveSync('koffi', binding))

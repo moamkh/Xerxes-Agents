@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
-import { expect, it, vi } from 'vitest'
+// Modified for the Windows edition.
+import { expect, it } from 'vitest'
 import { detectTerminalNotifyProtocol, envDisablesTerminalNotifications, formatTerminalNotificationSequence, sendTerminalNotification } from '../lib/terminalNotify.js'
 
 const send = (opts: Omit<Parameters<typeof sendTerminalNotification>[0], 'write'>) => {
@@ -8,12 +9,12 @@ const send = (opts: Omit<Parameters<typeof sendTerminalNotification>[0], 'write'
   return { res: sendTerminalNotification({ ...opts, write: c => { writes.push(c) } }), writes }
 }
 
-it('detects OSC 777/99/9 and Apple Terminal osascript by env and platform', () => {
+it('detects OSC 777/99/9 for Windows Terminal and compatible shells', () => {
   for (const [env, platform, want] of [
-    [{ TERM_PROGRAM: 'rex' }, 'darwin', 'osc777'], [{ TERM_PROGRAM: 'ghostty' }, 'darwin', 'osc777'],
-    [{ TERM_PROGRAM: 'WezTerm' }, 'darwin', 'osc777'], [{ KITTY_WINDOW_ID: '1' }, 'darwin', 'osc99'],
-    [{ TERM_PROGRAM: 'iTerm.app' }, 'darwin', 'osc9'], [{ TERM_PROGRAM: 'Apple_Terminal' }, 'darwin', 'osascript'],
-    [{ TERM_PROGRAM: 'Apple_Terminal' }, 'linux', 'osc777'],
+    [{ TERM_PROGRAM: 'rex' }, 'win32', 'osc777'], [{ TERM_PROGRAM: 'ghostty' }, 'win32', 'osc777'],
+    [{ TERM_PROGRAM: 'WezTerm' }, 'win32', 'osc777'], [{ KITTY_WINDOW_ID: '1' }, 'win32', 'osc99'],
+    [{ WT_SESSION: 'active' }, 'win32', 'osc9'], [{ TERM_PROGRAM: 'hyper' }, 'win32', 'osc9'],
+    [{ TERM_PROGRAM: 'unknown' }, 'linux', 'osc777'],
   ] as Array<[Record<string, string>, NodeJS.Platform, string]>) expect(detectTerminalNotifyProtocol(env, platform)).toBe(want)
 })
 
@@ -32,12 +33,10 @@ it('writes OSC notification and separate BEL when bell is enabled on a TTY', () 
   expect(writes).toEqual(['\x1b]777;notify;Task finished;All tests passed.\x07', '\x07'])
 })
 
-it('uses osascript on Apple Terminal with safely escaped quotes', () => {
-  const runOsascript = vi.fn()
-  const { res, writes } = send({ title: 'Plan "ready"', body: 'Approve \\ continue', bell: true, env: { TERM_PROGRAM: 'Apple_Terminal' }, platform: 'darwin', isTTY: true, runOsascript })
-  expect(res).toMatchObject({ sent: true, protocol: 'osascript' })
-  expect(runOsascript).toHaveBeenCalledWith('display notification "Approve \\\\ continue" with title "Plan \\"ready\\""')
-  expect(writes).toEqual(['\x07'])
+it('sends sanitized Windows Terminal notifications even with an invalid protocol override', () => {
+  const { res, writes } = send({ title: 'Plan "ready"', body: 'Approve\x07now', bell: true, env: { WT_SESSION: 'active', XERXES_NOTIFY_PROTOCOL: 'unknown' }, platform: 'win32', isTTY: true })
+  expect(res).toMatchObject({ sent: true, protocol: 'osc9' })
+  expect(writes).toEqual(['\x1b]9;Plan "ready" — Approve now\x07', '\x07'])
 })
 
 it('stays silent when stdout is not a TTY and respects XERXES_NOTIFICATIONS=0', () => {

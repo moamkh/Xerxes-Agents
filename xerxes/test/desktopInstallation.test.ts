@@ -1,11 +1,12 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from 'bun:test'
 
-import { installerName } from '../scripts/buildDesktopInstaller.js'
+import { installerName } from '../scripts/packageDesktopWindows.js'
 import { loadDesktopWorkspaces, localDesktopWorkspaces, saveDesktopWorkspace } from '../src/desktop/main/workspaceSettings.js'
 import { setupReadiness } from '../src/desktop/renderer/setupReadiness.js'
 import { withTempDir } from './support/tempWorkspace.js'
@@ -18,9 +19,9 @@ test('setup requires a real workspace, connected runtime, and selected model', (
 })
 
 test('installer naming distinguishes CPU architecture and rejects unsafe paths', () => {
-  expect(installerName('0.4.5', 'arm64')).toBe('Xerxes-Agents-0.4.5-macOS-arm64.dmg')
-  expect(installerName('0.4.5', 'x64')).toContain('x64.dmg')
-  expect(() => installerName('../escape', 'arm64')).toThrow('version')
+  expect(() => installerName('0.4.5', 'arm64')).toThrow('architecture')
+  expect(installerName('0.4.5', 'x64')).toBe('Xerxes-Agents-0.4.5-Windows-x64.zip')
+  expect(() => installerName('../escape', 'x64')).toThrow('version')
   expect(() => installerName('0.4.5', 'unknown')).toThrow('architecture')
 })
 

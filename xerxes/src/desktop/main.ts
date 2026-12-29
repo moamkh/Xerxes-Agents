@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Windows edition: native macOS integration has been removed for the moamkh/Xerxes-Agents Windows fork.
 
 import { app, protocol, BrowserWindow, WebContentsView, clipboard, dialog, ipcMain, nativeImage, Notification, powerMonitor, safeStorage, session as electronSession, shell, Menu, screen, systemPreferences, webContents, type IpcMainInvokeEvent } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
@@ -20,14 +21,12 @@ import { createArtemisSession, createVoiceHandoff, type ArtemisPorts } from './m
 import { chooseScreenLook } from './main/screenLook.js'
 import type { LookScope } from './screenLookShared.js'
 import { ProviderAccountRegistry } from '../auth/providerAccountRegistry.js'
-import { loadSystemDaemonConfig } from '../daemon/config.js'
 import { xerxesHome } from '../daemon/paths.js'
 import { isSshTarget, sshDestination } from '../daemon/sshTarget.js'
 import { sshFailure } from '../security/sshDiagnostics.js'
 import { IMAGE_DATA_CHANNEL, OPEN_EXTERNAL_CHANNEL, PROJECT_ICON_CHANNEL, chatImageRequestOf, externalUrlOf } from './chatMediaShared.js'
 import { FILE_ACTION_CHANNEL, fileActionRequestOf } from './fileActionShared.js'
 import { HUB_HEALTH_STATE_EVENT } from './hubHealthShared.js'
-import { MAC_PERMISSIONS_STATE_EVENT } from './macPermissionsShared.js'
 import { voiceCaptionOf, voiceViewOf, type VoiceView } from './voiceView.js'
 import { createWakeGate, wakeAllowed } from './main/wakeGate.js'
 import { createVoiceOverlay } from './main/voiceOverlay.js'
@@ -51,12 +50,6 @@ import { LiveSpeech } from './main/liveSpeech.js'
 import { forkSpeech, LocalSpeech } from './main/localSpeech.js'
 import { AGY_TERMS_URL, ensureLocalProviderClis, installLocalAgyCli } from './main/localProviderSetup.js'
 import { desktopMachineCommand } from './main/machines.js'
-import { macNotificationDelivered, readMacOsNotificationStatus } from './main/macosNotifyStatus.js'
-import { createMacPermissions, registerMacPermissionsIpc } from './main/macPermissions.js'
-import { electronMacPermissionsPort, startCuaDriverSetup } from './main/macPermissionsPort.js'
-import { installPermissionSetup } from './main/permissionSetupWindow.js'
-import { autoInstallDisabled } from '../runtime/companionInstall.js'
-import { autoSetupCuaDriver, CUA_DRIVER_AUTO_INSTALL_ENV, resolveCuaDriverPath } from '../runtime/cuaDriverConfig.js'
 import { notificationDedupKey, shouldNotify, unwrapAttentionEvent, type NotifyDecision, type NotifyTarget } from './main/notify.js'
 import { applyChromiumPerformanceSwitches, createIdleCacheTrimmer, pickEvictableBackgroundViews, planStartupSurfaces, setBoundedMapEntry } from './main/perfHygiene.js'
 import { localActiveProfile } from './main/profileSync.js'
@@ -75,16 +68,13 @@ import { SavedHostContexts } from './main/savedHosts.js'
 import { SavedLocalContexts } from './main/savedLocal.js'
 import { SpeechModelStore, type SpeechModelState } from './main/speechModel.js'
 import { SurfaceSession } from './main/surfaceSession.js'
-import { appleSpeechRunner, desktopDictation, renderLocalSpeech, voiceOptions } from './main/voice.js'
-import { checkSpeaker, desktopPhonon, phononHelperProblem, selectDesktopSpeech } from './main/phonon.js'
-import { speakerId, speakerModel } from './main/phononManifest.js'
+import { desktopDictation, voiceOptions } from './main/voice.js'
 import { desktopVoiceModels } from './main/voiceModels.js'
 import { WindowsSpeech } from './main/windowsSpeech.js'
 import { windowRecovery } from './main/windowRecovery.js'
 import { WindowRoutes } from './main/windowRoutes.js'
 import { loadWindowLayout, saveWindowLayout, visibleWindowBounds, WindowLayoutRecorder, type SavedWindow } from './main/windowState.js'
 import { activateWorkspaceView, freshWorkspaceTarget } from './main/workspaceNavigation.js'
-import { packagedBuildId, shouldQuitForUpdate, writeDesktopHealth } from './main/appUpdateQuit.js'
 import { parseFreshDraft, type FreshDraft } from './freshTask.js'
 import { loadDesktopWorkspace, localDesktopWorkspaces, rememberDesktopWorkspace, removeDesktopWorkspace, saveDesktopWorkspace } from './main/workspaceSettings.js'
 
@@ -94,12 +84,11 @@ sanitizeDesktopInheritedEnv()
 const APP_NAME = 'Xerxes Agents', REATTACH_GRACE_MS = 35_000, CONTEXT_READER_TTL_MS = 15_000, NOTIFICATION_DEDUP_MS = 2_500
 const MAX_GOAL_PHASE_ENTRIES = 256, MAX_RECENT_NOTIFICATIONS = 128
 const here = dirname(fileURLToPath(import.meta.url)), rendererHtml = join(here, 'renderer', 'index.html')
-const bundledBun = join(here, '..', process.platform === 'win32' ? 'bun.exe' : 'bun')
+if (process.platform !== 'win32') throw new Error('Xerxes Windows Edition requires Windows.')
+const bundledBun = join(here, '..', 'bun.exe')
 const bundledRuntime = join(here, '..', 'runtime', 'cli.js')
 if (!process.env.XERXES_TUI_BUN_DAEMON && !process.env.XERXES_BUN_DAEMON && existsSync(bundledRuntime)) process.env.XERXES_BUN_DAEMON = bundledRuntime
 if (!process.env.XERXES_TUI_BUN && !process.env.XERXES_BUN && existsSync(bundledBun)) process.env.XERXES_BUN = bundledBun
-const speechPath = join(here, 'xerxes-speech'), runSpeech = appleSpeechRunner()
-const speechHelper = process.platform === 'darwin' && Number.parseInt(process.getSystemVersion(), 10) >= 26 && existsSync(speechPath) ? speechPath : null
 const windowsSpeech = process.platform === 'win32' ? new WindowsSpeech() : null
 const speechWorker = join(here, 'speech', 'worker.js')
 
@@ -127,11 +116,9 @@ const superagentRemotesBySurface = new Map<number, SuperagentRemoteEntry>(), goa
 // Reserve the microphone across all desktop windows, including model setup.
 let voiceCall: { host: BrowserWindow; owner: number; orb: VoiceView; background: boolean; stop(): void } | undefined
 let artemis: ReturnType<typeof installArtemisPanel> | undefined
-let permissionSetup: ReturnType<typeof installPermissionSetup> | undefined
 let activeLook: AbortController | undefined
 let wakeBlockedUntil = 0
 let wakeStorageFailed = false
-const previewing = new Set<number>()
 const activeNotifications = new Set<Electron.Notification>(), recentNotifications = new Map<string, number>(), activeHubShares = new Set<() => void>()
 const windowRoutes = new WindowRoutes<IpcMainInvokeEvent>(), registeredChannels = new Set<string>(), cleanupWindows = new Set<() => void>()
 const workspaceSurfaces = new Map<number, WorkspaceSurface>(), activeSurfaces = new Map<number, number>()
@@ -140,14 +127,14 @@ const viewClosers = new Map<number, () => void>(), occludedSurfaces = new Set<nu
 const remoteTunnelPool = new SharedRemoteTunnelPool(), verifiedSshTargets = new Set<string>(), remoteProviderSetupStarted = new Set<string>()
 const windowStates = new WindowLayoutRecorder()
 
-const micPermission = () => speechHelper || windowsSpeech ? systemPreferences.getMediaAccessStatus('microphone') : 'denied'
-const wakeBlocked = () => quitting || wakeStorageFailed || systemSuspendedOrLocked || (!speechHelper && !windowsSpeech) || powerMonitor.getSystemIdleState(1) === 'locked'
-const wakeReady = async (): Promise<boolean> => Boolean(speechHelper || (windowsSpeech && (await windowsSpeech.status()).recognition))
+const micPermission = () => windowsSpeech ? systemPreferences.getMediaAccessStatus('microphone') : 'denied'
+const wakeBlocked = () => quitting || wakeStorageFailed || systemSuspendedOrLocked || (!windowsSpeech) || powerMonitor.getSystemIdleState(1) === 'locked'
+const wakeReady = async (): Promise<boolean> => Boolean(windowsSpeech && (await windowsSpeech.status()).recognition)
 const wakeGate = createWakeGate(scope => {
   const host = workspaceSurfaces.get(scope.owner)?.host
   if (!host || host.isDestroyed()) return false
   return wakeAllowed(scope, {
-    blocked: wakeBlocked() || !!voiceCall || !!previewing.size || Date.now() < wakeBlockedUntil,
+    blocked: wakeBlocked() || !!voiceCall || Date.now() < wakeBlockedUntil,
     permission: micPermission(), selected: activeSurfaces.get(host.id) === scope.owner,
     foreground: host.isFocused() && host.isVisible() && !isHostWindowHidden(host) ? scope.owner : undefined,
   })
@@ -207,12 +194,6 @@ function getLocalSuperagentDaemon(): DaemonRpc {
   if (localSuperagentDaemon !== null) return localSuperagentDaemon
   localSuperagentDaemon = new DaemonRpc({ projectDir: homedir(), personalDesktop: true })
   localSuperagentDaemon.onConnection(online => { if (online && superagentRemotesBySurface.size > 0) syncSuperagentRemotesToLocalDaemon() })
-  // Owner-confirmed update: quit gracefully only when the journal on disk names this exact transaction.
-  localSuperagentDaemon.onEvent((type, payload) => {
-    if (type !== 'superagent_event' || payload.kind !== 'app_update' || payload.phase !== 'quitting') return
-    // Give renderers a moment to stash drafts (they receive the same event), then quit gracefully.
-    void shouldQuitForUpdate(xerxesHome(), payload.transaction).then(ok => { if (ok) setTimeout(() => { persistWindows(); app.quit() }, 1500).unref?.() }).catch(() => undefined)
-  })
   if (superagentRemotesBySurface.size > 0) syncSuperagentRemotesToLocalDaemon()
   return localSuperagentDaemon
 }
@@ -238,7 +219,6 @@ app.on('second-instance', () => {
 function clearUnreadNotifications(): void {
   if (unreadNotificationCount === 0) return
   unreadNotificationCount = 0
-  if (process.platform === 'darwin') app.dock?.setBadge('')
 }
 function navigateNotificationTarget(win: BrowserWindow, contents: Electron.WebContents, target: NotifyTarget | undefined, stillBound: () => boolean): void {
   if (win.isDestroyed() || contents.isDestroyed() || !stillBound()) return
@@ -254,8 +234,7 @@ function deliverNotification(win: BrowserWindow, contents: Electron.WebContents,
   }
   if (!win.isFocused()) {
     unreadNotificationCount += 1
-    if (process.platform === 'darwin') { app.dock?.setBadge(String(unreadNotificationCount)); app.dock?.bounce(decision.urgent ? 'critical' : 'informational') }
-    else win.flashFrame(true)
+    win.flashFrame(true)
   }
   let resolved = false
   const finish = (delivered: boolean) => {
@@ -277,17 +256,10 @@ function deliverNotification(win: BrowserWindow, contents: Electron.WebContents,
     activeNotifications.add(ping)
     const release = () => { activeNotifications.delete(ping) }
     ping.once('close', release)
-    if (process.platform !== 'darwin') ping.once('show', () => finish(true))
+    ping.once('show', () => finish(true))
     ping.once('failed', (_e, err) => { release(); finish(false); console.warn('[desktop:notify] system notification failed:', err) })
     ping.once('click', () => { release(); finish(true); clearUnreadNotifications(); navigateNotificationTarget(win, contents, decision.target, stillBound) })
     try { ping.show() } catch (error) { release(); throw error }
-    // A macOS 'show' event alone does not establish that the alert reached Notification Center.
-    if (process.platform === 'darwin') {
-      void macNotificationDelivered(ping.id, () => Notification.getHistory()).then(delivered => {
-        if (!delivered) release()
-        finish(delivered)
-      })
-    }
     return true
   } catch (error) { finish(false); console.warn('[desktop:notify] could not show notification:', error); return false }
 }
@@ -321,14 +293,13 @@ function lockDownContents(contents: Electron.WebContents): void {
   })
 }
 function createWindow(saved?: SavedWindow): BrowserWindow {
-  const windowIcon = process.platform === 'darwin' ? undefined : appIcon()
+  const windowIcon = appIcon()
   const win = new BrowserWindow({
     title: APP_NAME, width: 1560, height: 980, minWidth: 760, minHeight: 560,
     ...(saved ? visibleWindowBounds(saved.bounds, screen.getAllDisplays().map(d => d.workArea)) : {}),
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default', trafficLightPosition: { x: 16, y: 19 },
+    titleBarStyle: 'default',
     ...(windowIcon ? { icon: windowIcon } : {}),
-    backgroundColor: process.platform === 'darwin' ? '#00000000' : '#000000',
-    ...(process.platform === 'darwin' ? { vibrancy: 'under-window' as const, visualEffectState: 'active' as const } : {}),
+    backgroundColor: '#000000',
     show: false, webPreferences: sharedWebPreferences(),
   })
   win.once('ready-to-show', () => { if (saved?.maximized) win.maximize(); if (saved?.fullscreen) win.setFullScreen(true); win.show() })
@@ -488,9 +459,6 @@ const discardLook = async (id: string) => { await getLocalSuperagentDaemon().cal
 
 async function captureLook(scope: LookScope, signal: AbortSignal): Promise<string> {
   if (activeLook || launcherBlocked()) throw new Error('Screen sharing is unavailable. Close any open preview first.')
-  if (process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('screen') !== 'granted') {
-    throw new Error('Allow Screen Recording in macOS settings, then relaunch Xerxes.')
-  }
   const controller = activeLook = new AbortController(), abort = () => controller.abort()
   signal.addEventListener('abort', abort, { once: true })
   const check = () => { signal.throwIfAborted(); controller.signal.throwIfAborted(); if (launcherBlocked()) throw new Error('Screen sharing stopped') }
@@ -622,7 +590,7 @@ function createWorkspaceWindow(initialWorkspace: string | null = null, saved?: S
     return globalAccounts
   }
   if (view) {
-    view.setBackgroundColor(process.platform === 'darwin' ? '#00000000' : '#181b23')
+    view.setBackgroundColor('#181b23')
     const fit = () => { if (!window.isDestroyed()) { const [width, height] = window.getContentSize(); view.setBounds({ x: 0, y: 0, width: width!, height: height! }) } }
     window.contentView.addChildView(view); fit(); window.on('resize', fit); contents.once('destroyed', () => window.removeListener('resize', fit))
     lockDownContents(contents); void contents.loadFile(rendererHtml).catch(e => console.error('Workspace view failed:', e))
@@ -640,13 +608,7 @@ function createWorkspaceWindow(initialWorkspace: string | null = null, saved?: S
     reload: async () => { await contents.loadFile(rendererHtml); if (!window.isDestroyed()) { window.show(); window.focus(); contents.focus() } },
     report: error => console.error('Desktop recovery failed:', error),
   })
-  const phononPath = join(here, 'xerxes-phonon')
-  // Re-checked per speaker: a missing, non-file or non-executable helper reports why instead of looking ready.
-  const makeSpeaker = (key?: string) => {
-    const problem = phononHelperProblem(phononPath)
-    return desktopPhonon(problem ? null : phononPath, xerxesHome(), undefined, key, problem)
-  }
-  let phonon = makeSpeaker(), preview: typeof phonon | undefined, switching: typeof phonon | undefined
+
   let voiceEpoch = 0
   let backgroundCheck: ReturnType<typeof setInterval> | undefined
   let renderingSpeech = false
@@ -654,7 +616,7 @@ function createWorkspaceWindow(initialWorkspace: string | null = null, saved?: S
   const closeVoice = () => {
     voiceLook?.abort(); voiceCommands?.close(); voiceCommands = undefined
     clearInterval(backgroundCheck); wakeGate.release(id)
-    voiceEpoch++; callModels.cancel(id); phonon.close(); preview?.close(); switching?.close()
+    voiceEpoch++; callModels.cancel(id)
     if (voiceCall?.owner === id) {
       const { background } = voiceCall
       wakeBlockedUntil = Date.now() + 1200
@@ -716,10 +678,7 @@ function createWorkspaceWindow(initialWorkspace: string | null = null, saved?: S
     if (!registeredChannels.has(channel)) { registeredChannels.add(channel); ipcMain.handle(channel, (event, ...args: unknown[]) => windowRoutes.invoke(channel, event, args)) }
   }
   const bindHandlers = (map: Record<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>): void => { for (const [ch, fn] of Object.entries(map)) handle(ch, fn) }
-  const chromeState = () => ({ trafficLights: process.platform === 'darwin' && !window.isFullScreen() })
-  const sendChrome = () => { if (!contents.isDestroyed()) contents.send('desktop:window-chrome', chromeState()) }
-  window.on('enter-full-screen', sendChrome); window.on('leave-full-screen', sendChrome)
-  contents.once('destroyed', () => { window.removeListener('enter-full-screen', sendChrome); window.removeListener('leave-full-screen', sendChrome) })
+
   function useProject(directory: string, sessionId: string | null = null): void {
     if (window.isDestroyed()) throw new Error('Workspace window is closed')
     saveDesktopWorkspace(workspaceFile(), directory); remoteAttempt?.abort(); remoteAttempt = null; closeProviderForwarding(); void remote?.close(); stopHubShare()
@@ -807,11 +766,10 @@ function createWorkspaceWindow(initialWorkspace: string | null = null, saved?: S
     return remoteMachine || saved?.remote ? [] : fn(workspaceFile(), dir)
   }
   handle('desktop:resume', () => session.current)
-  handle('native:notifications:status', async () => ({ enabled: notificationsEnabled, supported: Notification.isSupported(), os: await readMacOsNotificationStatus() }))
+  handle('native:notifications:status', () => ({ enabled: notificationsEnabled, supported: Notification.isSupported() }))
   handle('native:notifications:open-settings', async () => {
-    const url = process.platform === 'darwin' ? 'x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=dev.xerxes.agents' : process.platform === 'win32' ? 'ms-settings:notifications' : null
-    if (!url) return false
-    await shell.openExternal(url); return true
+    if (process.platform !== 'win32') return false
+    await shell.openExternal('ms-settings:notifications'); return true
   })
   handle('native:microphone:open-settings', async () => {
     if (process.platform !== 'win32') return false
@@ -824,7 +782,6 @@ function createWorkspaceWindow(initialWorkspace: string | null = null, saved?: S
     return (await shell.openPath(candidate)) === ''
   })
   bindHandlers({
-    'desktop:window-chrome': () => chromeState(),
     'desktop:workspace': () => selectedWorkspace,
     'desktop:occluded': () => occludedSurfaces.has(id),
     'desktop:starts-fresh': () => { const v = startsFresh; startsFresh = false; return v },
@@ -838,10 +795,6 @@ function createWorkspaceWindow(initialWorkspace: string | null = null, saved?: S
     'desktop:background-data': async (_e, name) => {
       if (typeof name !== 'string' || !/^backgrounds\/background-\d+\.jpg$/.test(name)) throw new TypeError('Invalid background')
       return `data:image/jpeg;base64,${(await readFile(join(here, 'renderer', name))).toString('base64')}`
-    },
-    'desktop:window-blur': (_e, on) => {
-      if (typeof on !== 'boolean') throw new TypeError('Invalid window blur')
-      if (process.platform === 'darwin' && !window.isDestroyed()) window.setVibrancy(on ? 'under-window' : null, { animationDuration: 0 })
     },
     [ATTACH_CHANNEL]: (event, source, extension) => {
       if (event.senderFrame !== contents.mainFrame) throw new Error('Local Desktop required')
@@ -938,9 +891,8 @@ function createWorkspaceWindow(initialWorkspace: string | null = null, saved?: S
       }
       if (action === 'wake-recognize') {
         if (liveSpeech.busy || voiceRequest || !isRecord(value) || !(value.bytes instanceof Uint8Array) || value.bytes.length > 16000 * 2 * 4) return ''
-        return wakeGate.recognize(id, value.token, signal => windowsSpeech
-          ? windowsSpeech.recognizeWake(value.bytes as Uint8Array, value.name, signal)
-          : desktopDictation('transcribe', { engine: 'apple', language: 'en-US', mediaType: 'audio/pcm', bytes: value.bytes }, signal, {}, speechHelper, runSpeech))
+        return wakeGate.recognize(id, value.token, signal => windowsSpeech?.recognizeWake(value.bytes as Uint8Array, value.name, signal) ?? Promise.resolve(''))
+
       }
       if (action === 'artemis-ready') { voiceHandoff.ready(); return true }
       if (action === 'artemis-voice' && isRecord(value)) {
@@ -1010,71 +962,42 @@ function createWorkspaceWindow(initialWorkspace: string | null = null, saved?: S
         } catch { if (voiceCall === reservation) stop(); return false }
         return true
       }
-      if (action === 'speaker-preview' || action === 'speaker-check') {
-        if (preview || !isRecord(value) || !speakerModel(value.id) || (voiceCall && action === 'speaker-preview')) return false
-        preview = makeSpeaker(speakerId(value.id))
-        if (action === 'speaker-preview') { previewing.add(id); wakeGate.revoke() }
-        try {
-          const result = await checkSpeaker(preview, action === 'speaker-preview')
-          if (result instanceof Float32Array) wakeBlockedUntil = Date.now() + 1500 + result.length / 24
-          return result
-        } finally { previewing.delete(id); preview = undefined }
-      }
+
       if (action === 'call-prepare') {
         const epoch = voiceEpoch
-        phonon.close(); phonon = makeSpeaker(speakerId(isRecord(value) ? value.speaker : null))
-        const ready = await phonon.prepare()
+        const native = windowsSpeech ? (await windowsSpeech.status()).synthesis : false
         if (voiceEpoch !== epoch) throw new Error('Voice cancelled.')
-        const probe = speechHelper ? async () => !!(await renderLocalSpeech(speechHelper, 'Ready.'))
-          : windowsSpeech ? async () => !!(await windowsSpeech.synthesize('Ready.')) : null
-        const selected = await selectDesktopSpeech(ready, probe, phonon.failure())
-        const selection = !speechHelper && selected.native && selected.engine === 'apple' ? { ...selected, engine: 'windows' } : selected
-        if (selection.engine !== 'phonon') console.warn(`Live voice is using the ${selection.engine} voice: ${selection.reason ?? 'unknown reason'}`)
-        if (voiceEpoch !== epoch) throw new Error('Voice cancelled.')
-        await callModels.prepare(id, selection.recognitionOnly)
+        await callModels.prepare(id, native)
         if (voiceEpoch !== epoch) throw new Error('Voice cancelled.')
         if (voiceCall?.background && voiceCall.owner === id && (wakeBlocked() || micPermission() !== 'granted')) {
           pauseWake(); throw new Error('Background wake stopped.')
         }
-        return selection
+        return { native, recognitionOnly: native, engine: native ? 'windows' : 'fallback', ...(native ? {} : { reason: 'No installed Windows Speech voice; using browser speech.' }) }
       }
-      if (action === 'call-phonon' && isRecord(value)) {
-        if (value.text && speakerModel(value.speaker) && value.speaker !== phonon.speaker) {
-          if (switching || voiceCall?.owner !== id) return null
-          const next = switching = makeSpeaker(speakerId(value.speaker))
-          try {
-            if (await next.prepare() && switching === next) { phonon.close(); phonon = next }
-            if (switching !== next) return null
-          } finally { if (switching === next) switching = undefined; if (phonon !== next) next.close() }
-        }
-        return phonon.read(value.id, value.text)
-      }
-      if (action === 'call-phonon-stop' && isRecord(value)) { switching?.close(); switching = undefined; phonon.cancel(value.id); return true }
       if (action === 'call-synthesize') {
         if (renderingSpeech || !isRecord(value)) return null
         renderingSpeech = true
-        try { return speechHelper ? await renderLocalSpeech(speechHelper, value.text) : windowsSpeech ? await windowsSpeech.synthesize(value.text) : null }
+        try { return windowsSpeech ? await windowsSpeech.synthesize(value.text) : null }
         finally { renderingSpeech = false }
       }
       if (action === 'call-progress') {
-        const models = callModels.progress(), speech = phonon.progress()
-        return { loaded: models.loaded + speech.loaded, total: models.total + speech.total }
+        return callModels.progress()
       }
       if (action === 'options') return {
-        ...voiceOptions(process.env, Boolean(speechHelper)), parakeet: Boolean(localSpeech),
+        ...voiceOptions(process.env), parakeet: Boolean(localSpeech),
         ...(windowsSpeech ? { windows: await windowsSpeech.status() } : {}),
       }
       if (typeof action === 'string' && action.startsWith('model-')) return speechModelAction(action)
       if (typeof action === 'string' && action.startsWith('stream-')) {
         if (voiceRequest && action === 'stream-start') throw new Error('Already dictating.')
-        return liveSpeech.handle(action, value, speechHelper, localSpeech ? () => localSpeech.open() : undefined)
+        return liveSpeech.handle(action, value, localSpeech ? () => localSpeech.open() : undefined)
       }
       if (action === 'cancel') { voiceRequest?.abort(); return true }
       if (action !== 'check' && action !== 'transcribe') throw new Error('Unknown dictation action')
       if (voiceRequest || liveSpeech.busy) throw new Error('Dictation is already transcribing')
       const controller = new AbortController(); voiceRequest = controller
       const timeout = setTimeout(() => controller.abort(), action === 'check' ? 240_000 : 120_000)
-      try { return await desktopDictation(action, value, controller.signal, process.env, speechHelper, runSpeech, localSpeech, windowsSpeech) }
+      try { return await desktopDictation(action, value, controller.signal, process.env, localSpeech, windowsSpeech) }
       catch (error) {
         if (controller.signal.aborted) throw new Error(isRecord(value) && value.engine === 'windows'
           ? 'Windows Speech timed out or was cancelled. Check the installed speech language and try again.'
@@ -1316,7 +1239,7 @@ function createWorkspaceWindow(initialWorkspace: string | null = null, saved?: S
       await Promise.race([pendingSessions, new Promise<void>(r => { timer = setTimeout(r, 1500); timer.unref?.() })]).finally(() => { if (timer !== undefined) clearTimeout(timer) })
     }
     const machine = remoteMachine ?? saved?.remote
-    if (!machine) return { id, label: process.platform === 'darwin' ? 'This Mac' : 'This computer', workspace: selectedWorkspace ?? '', remote: false, sessions: cachedSessions }
+    if (!machine) return { id, label: 'This computer', workspace: selectedWorkspace ?? '', remote: false, sessions: cachedSessions }
     const scoped = sessionsFor(cachedSessions, machine.workspacePath, savedHostContexts.folders(machine.target, openContextRemotes()))
     return {
       id, label: contextLabel(machine.alias, machine.workspacePath), workspace: selectedWorkspace ?? machine.workspacePath,
@@ -1359,25 +1282,7 @@ void app.whenReady().then(async () => {
     log: m => console.warn(m), onHubConfigured: () => { for (const r of [...activeHubShares]) r() },
   })
   registerHubCockpitIpc(ipcMain, hubCockpit, { onDestroyed: (senderId, cb) => { const c = webContents.fromId(senderId); if (c) c.once('destroyed', cb); else cb() } })
-  const driverSettings = process.platform === 'darwin' ? loadSystemDaemonConfig().runtime : {}
-  const macPermissions = createMacPermissions(electronMacPermissionsPort({
-    settingsDirectory: xerxesHome(), appName: APP_NAME, driverSettings,
-    openDriverSetup: async () => {
-      if (!permissionSetup) throw new Error('Screen-control setup is unavailable. Check your CuaDriver configuration.')
-      await permissionSetup.request('user')
-    },
-  }))
-  registerMacPermissionsIpc(ipcMain, macPermissions)
-  macPermissions.onChange(state => { for (const c of workspaceWebContents()) c.send(MAC_PERMISSIONS_STATE_EVENT, state) })
-  if (process.platform === 'darwin') {
-    macPermissions.check()
-    app.on('browser-window-focus', () => { if (!systemSuspendedOrLocked) macPermissions.recheckOnFocus() })
-    // Before the first workspace starts the runtime, which would otherwise open CuaDriver's own window.
-    try {
-      permissionSetup = installPermissionSetup({ directory: here, home: xerxesHome(), permissions: macPermissions,
-        driver: resolveCuaDriverPath(driverSettings, process.env), startDriver: signal => startCuaDriverSetup(driverSettings, signal), readLook })
-    } catch (error) { console.error('Could not prepare screen-control setup:', error) }
-  }
+
   const hubHealth = createHubHealth(createNodeHubHealthPort({ home: xerxesHome() }))
   registerHubHealthIpc(ipcMain, hubHealth)
   hubHealth.onChange(state => { for (const c of workspaceWebContents()) c.send(HUB_HEALTH_STATE_EVENT, state) })
@@ -1396,8 +1301,6 @@ void app.whenReady().then(async () => {
   screen.on('display-metrics-changed', overlay.position); screen.on('display-removed', overlay.position)
   app.on('did-become-active', () => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && !w.isMinimized() && w.isVisible()) hiddenWindows.delete(w); syncAllWindowVisibility() })
   app.on('did-resign-active', () => syncCacheTrimState())
-  const icon = appIcon()
-  if (icon && process.platform === 'darwin') app.dock?.setIcon(icon)
   const toFocused = (command: string) => () => {
     const win = BrowserWindow.getFocusedWindow()
     if (!win) return
@@ -1407,11 +1310,6 @@ void app.whenReady().then(async () => {
   }
   const sep = { type: 'separator' as const }
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(process.platform === 'darwin' ? [{ label: APP_NAME, submenu: [
-      { role: 'about' as const }, { label: 'Check for Updates…', click: () => { void appUpdates.check() } }, sep,
-      { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: toFocused('settings') }, sep, { role: 'services' as const }, sep,
-      { role: 'hide' as const }, { role: 'hideOthers' as const }, { role: 'unhide' as const }, sep, { role: 'quit' as const },
-    ] }] : []),
     { label: 'File', submenu: [
       { label: 'Ask Artemis…', click: () => artemis?.toggle() }, sep,
       { label: 'New Task', accelerator: 'CmdOrCtrl+N', click: toFocused('new-task') },
@@ -1419,7 +1317,7 @@ void app.whenReady().then(async () => {
       { label: 'New Window', accelerator: 'CmdOrCtrl+Shift+N', click: () => { createWorkspaceWindow() } },
       { label: 'Open Workspace in New Window…', accelerator: 'CmdOrCtrl+Shift+O', click: () => { void pickWorkspace().then(d => { if (d) createWorkspaceWindow(d) }) } }, sep,
       { label: 'Export Transcript…', accelerator: 'CmdOrCtrl+E', click: toFocused('export') }, sep,
-      ...(process.platform === 'win32' ? [{ label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: toFocused('settings') }, sep] : []),
+      { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: toFocused('settings') }, sep,
       { label: 'Close', accelerator: 'CmdOrCtrl+W', click: closeActiveSurface },
     ] },
     { label: 'Edit', submenu: [
@@ -1431,7 +1329,7 @@ void app.whenReady().then(async () => {
     { role: 'viewMenu' }, { role: 'windowMenu' },
     { role: 'help', submenu: [
       { label: 'Keyboard Shortcuts', accelerator: 'CmdOrCtrl+/', click: toFocused('shortcuts') },
-      ...(process.platform === 'win32' ? [{ label: 'Check for Updates…', click: () => { void appUpdates.check() } }] : []),
+      { label: 'Check for Updates…', click: () => { void appUpdates.check() } },
     ] },
   ]))
   const saved = loadWindowLayout(layoutFile())
@@ -1443,19 +1341,11 @@ void app.whenReady().then(async () => {
     }
     if (plans.length > 0 && plans.every(({ primary }) => Boolean(primary.remote))) void savedLocalContexts.refresh()
   } else createWorkspaceWindow(loadWorkspace())
-  // A runtime that was already running does not ask again, so the app checks at launch too.
-  try {
-    if (permissionSetup && autoSetupCuaDriver(driverSettings, process.env) && !autoInstallDisabled(process.env, CUA_DRIVER_AUTO_INSTALL_ENV)) {
-      void permissionSetup.request('startup').catch(error => console.error('Could not open screen-control setup:', error))
-    }
-  } catch (error) { console.error('Could not check the automatic screen-control setup settings:', error) }
+
   void savedHostContexts.refresh(openContextRemotes())
   const savedHostTimer = setInterval(() => { if (hasFocusedWindow()) void savedHostContexts.refresh(openContextRemotes()) }, 120_000)
   const idleViewTimer = setInterval(() => { if (!systemSuspendedOrLocked) evictBackgroundViews() }, 120_000)
   savedHostTimer.unref(); idleViewTimer.unref()
-  // Desktop half of the post-update health check (packaged builds only; no-op in development).
-  void packagedBuildId(process.resourcesPath, app.isPackaged).then(id => id ? writeDesktopHealth(xerxesHome(), id, process.pid, Date.now()) : undefined)
-    .catch(e => console.warn('Could not record desktop update health:', errorMessage(e)))
   app.once('will-quit', () => {
     clearInterval(savedHostTimer); clearInterval(idleViewTimer); appUpdates.dispose(); hubCockpit.dispose(); cacheTrimmer.dispose()
     localSpeech?.stop(); void speechModel.cancel()
@@ -1465,8 +1355,7 @@ void app.whenReady().then(async () => {
     screen.removeListener('display-metrics-changed', overlay.position); screen.removeListener('display-removed', overlay.position)
     savedHostContexts.dispose(); savedLocalContexts.dispose(); void remoteTunnelPool.closeAll()
   })
-  app.on('activate', () => { if (!workspaceSurfaces.size) createWorkspaceWindow(loadWorkspace()) })
 })
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
-app.on('before-quit', () => { persistWindows(); quitting = true; artemis?.dispose(); artemis = undefined; permissionSetup?.dispose(); permissionSetup = undefined; activeLook?.abort(); pauseWake() })
+app.on('window-all-closed', () => app.quit())
+app.on('before-quit', () => { persistWindows(); quitting = true; artemis?.dispose(); artemis = undefined; activeLook?.abort(); pauseWake() })
 app.on('will-quit', () => { for (const cleanup of [...cleanupWindows]) cleanup() })

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { isAbsolute, join } from 'node:path'
 
@@ -7,23 +8,23 @@ import { expandHome } from '../core/atomicFs.js'
 import { ValidationError } from '../core/errors.js'
 import { isRecord } from '../core/parse.js'
 import { xerxesHome } from '../daemon/paths.js'
-import { huggingFaceUrl, localModelCards, type LmStudioBuild, type MlxBuild } from '../llms/modelCards.js'
+import { huggingFaceUrl, localModelCards, type LmStudioBuild } from '../llms/modelCards.js'
 import type { HardwareProfile } from './hardware.js'
 
-export const GIB = 1024 ** 3, OS_RESERVE_BYTES = 4 * GIB, DEFAULT_LOCAL_PORT = 11581
+export const GIB = 1024 ** 3, DEFAULT_LOCAL_PORT = 11581
 
 export interface ModelSource { readonly url: string; readonly sha256: string; readonly bytes?: number }
 export interface CatalogEntry {
   readonly id: string; readonly label: string; readonly fileName: string
   readonly minMemoryBytes: number; readonly ctxSize: number; readonly nativeContext?: number
   readonly source?: ModelSource; readonly minLlamaCpp?: { readonly build: number; readonly version: string }
-  readonly mlx?: MlxBuild; readonly lmstudio?: LmStudioBuild
+  readonly lmstudio?: LmStudioBuild
 }
-export type LocalEngineName = 'llama-server' | 'mlx' | 'lmstudio'
-export const LOCAL_ENGINES: readonly LocalEngineName[] = ['llama-server', 'mlx', 'lmstudio']
+export type LocalEngineName = 'llama-server' | 'lmstudio'
+export const LOCAL_ENGINES: readonly LocalEngineName[] = ['llama-server', 'lmstudio']
 export type Catalog = readonly CatalogEntry[]
 export interface LocalConfig {
-  readonly engine?: LocalEngineName; readonly llamaServerPath?: string; readonly mlxServerPath?: string
+  readonly engine?: LocalEngineName; readonly llamaServerPath?: string
   readonly lmsPath?: string; readonly modelsDir: string; readonly port: number; readonly portExplicit: boolean
   readonly models: Readonly<Record<string, ModelSource>>; readonly ctxSize?: number
 }
@@ -37,13 +38,12 @@ export const BUILTIN_MODELS: Catalog = localModelCards()
       source: { url: huggingFaceUrl(card.llamaServer.published, card.llamaServer.fileName), sha256: card.llamaServer.published.sha256, bytes: card.llamaServer.published.bytes },
     }),
     ...(card.llamaServer.minLlamaCpp === undefined ? {} : { minLlamaCpp: card.llamaServer.minLlamaCpp }),
-    ...(card.mlx === undefined ? {} : { mlx: card.mlx }),
     ...(card.lmstudio === undefined ? {} : { lmstudio: card.lmstudio }),
   }])
   .sort((a, b) => a.minMemoryBytes - b.minMemoryBytes)
 
 type Env = Readonly<Record<string, string | undefined>>
-const LOCAL_KEYS = new Set(['engine', 'llama_server_path', 'mlx_server_path', 'lms_path', 'models_dir', 'port', 'models', 'ctx_size'])
+const LOCAL_KEYS = new Set(['engine', 'llama_server_path', 'lms_path', 'models_dir', 'port', 'models', 'ctx_size'])
 const MIN_CTX_SIZE = 2048, MAX_CTX_SIZE = 1_048_576, SHA256_PATTERN = /^[0-9a-f]{64}$/i
 
 function parseIntRange(value: unknown, field: string, min: number, max: number): number {
@@ -87,7 +87,6 @@ export function parseLocalConfig(runtime: Record<string, unknown>, env: Env): Lo
     if (!LOCAL_KEYS.has(key)) throw new ValidationError(`local.${key}`, `unknown key (allowed: ${[...LOCAL_KEYS].join(', ')})`, section[key])
   }
   const llamaServerPath = configString(env.XERXES_LOCAL_LLAMA_SERVER, section.llama_server_path, 'local.llama_server_path')
-  const mlxServerPath = configString(env.XERXES_LOCAL_MLX_SERVER, section.mlx_server_path, 'local.mlx_server_path', true)
   const lmsPath = configString(env.XERXES_LOCAL_LMS, section.lms_path, 'local.lms_path', true)
   const engine = envOrFile(env.XERXES_LOCAL_ENGINE, 'XERXES_LOCAL_ENGINE', section.engine, 'local.engine', parseEngine)
   const configuredDir = configString(env.XERXES_LOCAL_MODELS_DIR, section.models_dir, 'local.models_dir')
@@ -106,7 +105,7 @@ export function parseLocalConfig(runtime: Record<string, unknown>, env: Env): Lo
   }
   return {
     ...(engine === undefined ? {} : { engine }), ...(llamaServerPath === undefined ? {} : { llamaServerPath }),
-    ...(mlxServerPath === undefined ? {} : { mlxServerPath }), ...(lmsPath === undefined ? {} : { lmsPath }),
+    ...(lmsPath === undefined ? {} : { lmsPath }),
     modelsDir, port, portExplicit: Boolean(env.XERXES_LOCAL_PORT?.trim()) || section.port !== undefined, models,
     ...(ctxSize === undefined ? {} : { ctxSize }),
   }
@@ -114,7 +113,7 @@ export function parseLocalConfig(runtime: Record<string, unknown>, env: Env): Lo
 
 export function parseEngine(value: unknown, field: string): LocalEngineName {
   const name = typeof value === 'string' ? value.trim().toLowerCase() : value
-  if (name === 'llama-server' || name === 'mlx' || name === 'lmstudio') return name
+  if (name === 'llama-server' || name === 'lmstudio') return name
   throw new ValidationError(field, `must be one of ${LOCAL_ENGINES.join(', ')}`, value)
 }
 
@@ -131,14 +130,13 @@ export function launchCtxSize(entry: CatalogEntry, config: Pick<LocalConfig, 'ct
 export const catalogWithConfig = (config: { readonly models: Readonly<Record<string, ModelSource>> }): Catalog =>
   BUILTIN_MODELS.map(entry => { const source = config.models[entry.id]; return source === undefined ? entry : { ...entry, source } })
 
-export type BudgetBasis = 'vram' | 'unified-memory' | 'system-memory'
+export type BudgetBasis = 'vram' | 'system-memory'
 export type ModelSelection =
   | { readonly ok: true; readonly entry: CatalogEntry; readonly budgetBytes: number; readonly basis: BudgetBasis }
   | { readonly ok: false; readonly reason: string; readonly budgetBytes: number; readonly basis: BudgetBasis }
 
 export function memoryBudget(hw: HardwareProfile): { budgetBytes: number; basis: BudgetBasis } {
   if (hw.gpu.vendor === 'nvidia' && hw.gpu.vramBytes !== undefined) return { budgetBytes: hw.gpu.vramBytes, basis: 'vram' }
-  if (hw.appleSilicon) return { budgetBytes: Math.max(0, hw.totalMemBytes - OS_RESERVE_BYTES), basis: 'unified-memory' }
   return { budgetBytes: hw.totalMemBytes, basis: 'system-memory' }
 }
 

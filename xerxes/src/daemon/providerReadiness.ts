@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -23,9 +24,15 @@ export interface SignInReadinessDeps {
 }
 
 function codexExecutable(env: Readonly<Record<string, string | undefined>>): string | undefined {
-  const home = env.HOME?.trim() || homedir()
-  const extra = [join(home, '.local', 'bin'), join(env.BUN_INSTALL?.trim() || join(home, '.bun'), 'bin'), '/opt/homebrew/bin', '/usr/local/bin']
-  return Bun.which('codex', { PATH: [env.PATH ?? '', ...extra].filter(Boolean).join(delimiter) }) ?? undefined
+  const home = env.USERPROFILE?.trim() || env.HOME?.trim() || homedir()
+  const extra = [join(home, '.local', 'bin'), join(env.BUN_INSTALL?.trim() || join(home, '.bun'), 'bin')]
+  const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') ?? 'PATH'
+  const PATH = [env[pathKey] ?? '', ...extra].filter(Boolean).join(delimiter)
+  for (const name of process.platform === 'win32' ? ['codex.exe', 'codex.cmd', 'codex.bat'] : ['codex']) {
+    const binary = Bun.which(name, { PATH })
+    if (binary) return binary
+  }
+  return undefined
 }
 
 const parseAccountId = (target?: SignInReadinessTarget): string | undefined => {
@@ -78,7 +85,7 @@ export function createSignInReadinessProbe(deps: SignInReadinessDeps = {}): Sign
         const { AnthropicOAuthSession } = await import('../auth/anthropicOAuth.js')
         const stored = await new AnthropicOAuthSession({ xerxesHome: accountDir, environment: {} }).stored()
         if (stored && (stored.access.trim() || stored.refresh.trim())) return { state: 'ready' }
-        await claudeMod!.claudeCodeLogin({ environment: { ...env, CLAUDE_CONFIG_DIR: accountDir }, readKeychain: async () => undefined })
+        await claudeMod!.claudeCodeLogin({ environment: { ...env, CLAUDE_CONFIG_DIR: accountDir } })
         return { state: 'ready' }
       } catch (e) { return classifyClaudeError(e, true) }
     }

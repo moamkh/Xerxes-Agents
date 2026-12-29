@@ -1,10 +1,11 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { isPlainObject } from '../../client/wireSchema.js'
 import type { LocalDaemonBridge } from './localSuperagentClient.js'
-import { isMacPlatform, isWindowsPlatform } from './platform.js'
+import { isWindowsPlatform } from './platform.js'
 
 export interface ScreenControlState { readonly enabled: boolean; readonly available: boolean; readonly autonomous: boolean }
 
@@ -41,7 +42,7 @@ function useScreenControl(bridge: LocalDaemonBridge) {
 export function ScreenControlView({ state, busy, error, onChange }: {
   readonly state: ScreenControlState | undefined; readonly busy: boolean; readonly error?: string | undefined; readonly onChange: (enabled: boolean) => void
 }): ReactElement {
-  const on = state?.enabled === true, mac = isMacPlatform(), windows = isWindowsPlatform()
+  const on = state?.enabled === true, windows = isWindowsPlatform()
   return <section className="screen-control" aria-label="Superagent screen control">
     <h3>Screen control</h3>
     {windows
@@ -50,19 +51,17 @@ export function ScreenControlView({ state, busy, error, onChange }: {
     {windows
       ? <p>Keyboard shortcuts, pointer movement, mouse clicks, wheel scrolling and dragging require a shared window. Confirm each gesture even with autonomy on. Xerxes brings that window to the foreground. Leave the keyboard and mouse idle until the step finishes.</p>
       : <p>Confirm each step unless Autonomous computer control is on</p>}
-    {mac && <p>In your private chat, Superagent reads accessibility labels only. Click, type and scroll are limited to verified controls in Notes and TextEdit. Global keys and shortcuts are disabled there</p>}
-    {mac && <p>macOS Screen Recording and Accessibility are granted only by you in System Settings. Xerxes never changes them</p>}
     {windows && <p>In your private chat, Superagent reads UI Automation labels only. Click, type and scroll are limited to verified controls in Notepad. Password surfaces, global input and unsupported gestures are refused</p>}
     {windows && <p>Windows control uses trusted PowerShell 5.1 UI Automation. It never changes privileges or captures the whole screen. Windows key and app-switching shortcuts are blocked.</p>}
     <div className="screen-control__row">
-      <span role="status">{state === undefined ? 'Unavailable in this runtime' : on ? 'On. Turn off to stop and cancel pending steps' : state.available ? 'Off' : mac ? 'Off. Native computer use is not available on this Mac' : windows ? 'Off. Native computer use is not available in this Windows runtime' : 'Off. Native computer control is currently available on macOS and Windows only'}</span>
+      <span role="status">{state === undefined ? 'Unavailable in this runtime' : on ? 'On. Turn off to stop and cancel pending steps' : state.available ? 'Off' : windows ? 'Off. Native computer use is not available in this Windows runtime' : 'Off. Native computer control is available on Windows only'}</span>
       <button type="button" className={on ? 'btn' : 'btn btn--solid'} disabled={busy || state === undefined || (!on && !state.available)} aria-pressed={on} onClick={() => onChange(!on)}>{on ? 'Turn off' : 'Turn on'}</button>
     </div>
     {error && <p role="alert" className="studio-error">{error}</p>}
   </section>
 }
 
-export const AUTONOMOUS_COMPUTER_CONTROL_NOTE = 'Eligible local native agents can capture an allowed app window and use supported controls without asking each time. macOS can use background input and bring a window to the foreground; Windows uses UI Automation on the foreground app or a window you explicitly share. Stricter permission rules still apply. Superagent can skip Confirm only for your own typed or spoken requests in your private chat'
+export const AUTONOMOUS_COMPUTER_CONTROL_NOTE = 'Eligible local native agents can capture an allowed app window and use supported controls without asking each time. Windows uses UI Automation on the foreground app or a window you explicitly share. Stricter permission rules still apply. Superagent can skip Confirm only for your own typed or spoken requests in your private chat'
 export const AUTONOMOUS_COMPUTER_CONTROL_STILL_ASKS = 'Push, publish, delete, spending, credentials, permission changes, goal completion, external writes and app updates still need your Confirm'
 
 /** Owner switch for Autonomous computer control. Only usable while screen control is on. */

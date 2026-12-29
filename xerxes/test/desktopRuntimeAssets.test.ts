@@ -1,10 +1,11 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { copyDesktopRuntimeAssets } from '../scripts/packageDesktopMac.js'
+import { copyDesktopRuntimeAssets } from '../scripts/buildCommon.js'
 import { withTempDir } from './support/tempWorkspace.js'
 
 test('desktop runtime retains nested preset, skill and sandbox assets and rejects incomplete builds', () => withTempDir(async root => {

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
@@ -57,7 +58,7 @@ export const SKILL_FRONTMATTER_KEYS: ReadonlySet<string> = new Set([
 ])
 
 const activeSkills = new Set<string>()
-const PLATFORM_MAP: Readonly<Record<string, NodeJS.Platform>> = { macos: 'darwin', linux: 'linux', windows: 'win32' }
+const PLATFORM_MAP: Readonly<Record<string, NodeJS.Platform>> = { linux: 'linux', windows: 'win32' }
 const LEGACY_SKILL_ALIASES: Readonly<Record<string, string>> = Object.freeze({
   'swarm-coordinator': 'immortals-coordinator', 'swarm-monitor': 'immortals-monitor', 'swarm-narrator': 'immortals-narrator',
 })

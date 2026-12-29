@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -37,7 +38,7 @@ export function hardwareKey(hw: HardwareProfile): string {
   if (hw.gpu.vendor === 'nvidia' && hw.gpu.vramBytes !== undefined && hw.gpu.vramBytes > 0) {
     return `${hw.platform}-${arch}-nvidia-${memoryBucket(hw.gpu.vramBytes)}-vram`
   }
-  const kind = hw.gpu.vendor === 'apple' || hw.appleSilicon ? 'apple' : hw.gpu.vendor === 'nvidia' ? 'nvidia-novram' : 'cpu'
+  const kind = hw.gpu.vendor === 'nvidia' ? 'nvidia-novram' : 'cpu'
   return `${hw.platform}-${arch}-${kind}-${memoryBucket(hw.totalMemBytes)}`
 }
 

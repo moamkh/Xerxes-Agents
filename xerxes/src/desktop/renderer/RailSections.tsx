@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type RefObject } from 'react'
 import { T3Icon, type T3IconName } from './T3Icons.js'
@@ -14,7 +15,6 @@ import { agentKindLabel, agentState } from './AgentRoster.js'
 import { AgentInspector } from './AgentInspector.js'
 import { subscribeArtifactEvents } from './ArtifactCard.js'
 import { ChatImage } from './ImageView.js'
-import { isMacPlatform } from './runModeView.js'
 import { store } from './store.js'
 import type { SwarmStatusSnapshot } from './swarmState.js'
 import { WidgetFrame, decodeHtmlEntities } from './WidgetFrame.js'
@@ -184,7 +184,7 @@ export function ArtifactsSection({ sessionKey, sessionId, online, onTitle, onBac
             {isHtmlPreview && <button type="button" className="rsec__icon" aria-label="Reload preview" title="Reload preview" onClick={() => setWidgetKey(v => v + 1)}><T3Icon name="refresh" size={14} /></button>}
             <button type="button" className="rsec__icon" aria-pressed={row.pinned} disabled={!online} aria-description={row.title} aria-label={row.pinned ? 'Unpin artifact' : 'Pin artifact'} title={row.pinned ? 'Unpin' : 'Pin'} onClick={() => pin(row)}><T3Icon name={row.pinned ? 'pinOff' : 'pin'} size={14} /></button>
             {!isImage && !row.id.startsWith('agy:') && <button type="button" className="rsec__icon" aria-label="Edit artifact" title="Edit" disabled={!online} onClick={() => setDraft(open.content)}><T3Icon name="edit" size={14} /></button>}
-            {!isImage && <button type="button" className="rsec__icon" data-copied={copied} aria-label={copied === 'copied' ? 'Copied' : 'Copy artifact'} title={copied === 'copied' ? 'Copied' : copied === 'failed' ? `Copy failed. Select and press ${isMacPlatform() ? '⌘C' : 'Ctrl+C'}` : 'Copy'} onClick={() => copy(open.content)}><T3Icon name={copied === 'copied' ? 'check' : copied === 'failed' ? 'alertCircle' : 'copy'} size={14} /></button>}
+            {!isImage && <button type="button" className="rsec__icon" data-copied={copied} aria-label={copied === 'copied' ? 'Copied' : 'Copy artifact'} title={copied === 'copied' ? 'Copied' : copied === 'failed' ? `Copy failed. Select and press ${'Ctrl+C'}` : 'Copy'} onClick={() => copy(open.content)}><T3Icon name={copied === 'copied' ? 'check' : copied === 'failed' ? 'alertCircle' : 'copy'} size={14} /></button>}
           </>}
         </span>
       </div>

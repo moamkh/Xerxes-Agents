@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { chmod, lstat, open, readFile, rename, rm } from 'node:fs/promises'
 import { createConnection, createServer, type Socket } from 'node:net'

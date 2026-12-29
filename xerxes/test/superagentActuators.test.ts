@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { Database } from 'bun:sqlite'
 import { createHash } from 'node:crypto'
@@ -60,7 +61,7 @@ async function runGit(cwd: string, args: readonly string[]): Promise<void> {
   const proc = Bun.spawn(['git', '-c', 'core.hooksPath=/dev/null', ...args], {
     cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe',
     env: {
-      PATH: process.env.PATH ?? '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin', HOME: process.env.HOME ?? tmpdir(), GIT_TERMINAL_PROMPT: '0',
+      PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin', HOME: process.env.HOME ?? tmpdir(), GIT_TERMINAL_PROMPT: '0',
       GIT_AUTHOR_NAME: 'Test Author', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test Author', GIT_COMMITTER_EMAIL: 'test@example.com',
       LC_ALL: 'C'
     }

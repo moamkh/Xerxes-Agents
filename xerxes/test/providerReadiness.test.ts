@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
@@ -27,7 +28,7 @@ test('the probe reports whether this machine\'s own Claude Code sign-in works, a
     [installed, async () => { throw new ConfigurationError('claude_code', 'No Claude Code sign-in found.') }, 'not_signed_in'],
     // Only the short-lived token lapsed: Claude Code renews it itself.
     [installed, async () => { throw new Error("You're signed in, but Claude Code's saved access token lapsed Oct 23.") }, 'ready'],
-    [installed, async () => { throw new Error('macOS keychain access was denied') }, 'unknown'],
+    [installed, async () => { throw new Error('Windows credential file access was denied') }, 'unknown'],
   ]
   for (const [executable, login, state] of cases) {
     const probe = createSignInReadinessProbe({ environment: {}, executable, login })

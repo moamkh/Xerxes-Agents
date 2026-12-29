@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
@@ -21,7 +22,7 @@ let dir: string
 beforeEach(async () => { dir = await makeTempDir('xerxes-local-cmd-') })
 afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
 
-const hw16: HardwareProfile = { platform: 'linux', arch: 'x64', totalMemBytes: 16 * GIB, appleSilicon: false, gpu: { vendor: 'none' } }
+const hw16: HardwareProfile = { platform: 'linux', arch: 'x64', totalMemBytes: 16 * GIB, gpu: { vendor: 'none' } }
 const hw8: HardwareProfile = { ...hw16, totalMemBytes: 8 * GIB }
 const payload = new TextEncoder().encode('GGUF-model'.repeat(50))
 const sha = createHash('sha256').update(payload).digest('hex')
@@ -155,7 +156,7 @@ test("llama.cpp's context overflow error is classified as an overflow, so compac
 
 describe('runLocalCommand with LM Studio', () => {
   const KEY = 'ternary-bonsai-2-27b-mlx'
-  const mac24: HardwareProfile = { platform: 'darwin', arch: 'arm64', totalMemBytes: 24 * GIB, appleSilicon: true, gpu: { vendor: 'apple', name: 'Apple M4 Pro' } }
+  const windows24: HardwareProfile = { platform: 'win32', arch: 'x64', totalMemBytes: 24 * GIB, gpu: { vendor: 'none' } }
   function lmHarness(hardware: HardwareProfile, runtime: Record<string, unknown> = {}) {
     const base = harness(hardware, runtime), starts: LmStudioStartOptions[] = []
     const h = { status: { ...idle } as ServerStatus, library: [KEY, 'qwen/qwen3-8b'], lms: '/opt/lmstudio/bin/lms' as string | undefined, loadedWindow: 16384 }
@@ -168,24 +169,24 @@ describe('runLocalCommand with LM Studio', () => {
     return Object.assign(h, { base, starts, ports: { ...base.ports, lmstudio } })
   }
 
-  test('setup --engine lmstudio loads the 27B MLX pack with one slot and saves the window LM Studio loaded', async () => {
-    const h = lmHarness(mac24); expect(await run(['setup', '--engine', 'lmstudio', '--json'], h.ports)).toBe(0)
+  test('setup --engine lmstudio loads the 27B model with one slot and saves the window LM Studio loaded', async () => {
+    const h = lmHarness(windows24); expect(await run(['setup', '--engine', 'lmstudio', '--json'], h.ports)).toBe(0)
     expect(h.starts).toHaveLength(1); expect(h.starts[0]).toMatchObject({ modelKey: KEY, identifier: KEY, contextLength: 16384 }); expect(h.starts[0]?.port).toBeUndefined()
     expect(json(h.base)).toMatchObject({ ok: true, engine: 'lmstudio', model: KEY, model_id: 'ternary-bonsai-2-27b', base_url: 'http://127.0.0.1:1234/v1', context_length: 16384, started: true })
     expect(h.base.profiles).toEqual([{ name: 'bonsai-local', baseUrl: 'http://127.0.0.1:1234/v1', model: KEY, provider: 'custom', dataTrust: 'local', promptProfile: 'lean', contextLimit: 16384 }])
     expect(h.base.starts).toEqual([]); expect(h.base.fetched).toEqual([])
   })
   test('the runtime.local.engine key, ctx_size and port select the same path without flags', async () => {
-    const h = lmHarness(mac24, { local: { engine: 'lmstudio', ctx_size: 42752, port: 1234 } }); h.loadedWindow = 42752
+    const h = lmHarness(windows24, { local: { engine: 'lmstudio', ctx_size: 42752, port: 1234 } }); h.loadedWindow = 42752
     expect(await run(['setup', '--json'], h.ports)).toBe(0); expect(h.starts[0]).toMatchObject({ modelKey: KEY, contextLength: 42752, port: 1234 }); expect(h.base.profiles[0]?.contextLimit).toBe(42752)
   })
   test('--ctx-size wins over the config and is bounded by the model', async () => {
-    const h = lmHarness(mac24, { local: { engine: 'lmstudio', ctx_size: 8192 } }), tooBig = lmHarness(mac24)
+    const h = lmHarness(windows24, { local: { engine: 'lmstudio', ctx_size: 8192 } }), tooBig = lmHarness(windows24)
     expect(await run(['start', '--ctx-size', '32768', '--json'], h.ports)).toBe(0); expect(h.starts[0]?.contextLength).toBe(32768)
     expect(await run(['setup', '--engine', 'lmstudio', '--ctx-size', '300000'], tooBig.ports)).toBe(2); expect(tooBig.starts).toEqual([])
   })
   test('--model-key loads any LM Studio model; a key not in the library is refused with the keys that are', async () => {
-    const h = lmHarness(mac24), missing = lmHarness(mac24)
+    const h = lmHarness(windows24), missing = lmHarness(windows24)
     expect(await run(['setup', '--engine', 'lmstudio', '--model-key', 'qwen/qwen3-8b', '--json'], h.ports)).toBe(0)
     expect(h.starts[0]).toMatchObject({ modelKey: 'qwen/qwen3-8b', identifier: 'qwen/qwen3-8b' }); expect(h.starts[0]?.contextLength).toBeUndefined()
     expect(h.base.profiles[0]).toMatchObject({ model: 'qwen/qwen3-8b', contextLimit: 16384 })
@@ -194,35 +195,35 @@ describe('runLocalCommand with LM Studio', () => {
     expect(missing.starts).toEqual([]); expect(missing.base.profiles).toEqual([])
   })
   test('a model with no LM Studio build, and llama-only or LM-Studio-only flags, are refused', async () => {
-    const h = lmHarness(mac24)
+    const h = lmHarness(windows24)
     expect(await run(['setup', '--engine', 'lmstudio', '--model', 'bonsai-9b'], h.ports)).toBe(1); expect(h.base.err.join('')).toContain('--model-key')
     for (const args of [['setup', '--engine', 'lmstudio', '--model-file', '/m.gguf'], ['setup', '--engine', 'llama-server', '--model-key', KEY], ['setup', '--engine', 'ollama']]) expect(await run(args, h.ports)).toBe(2)
     expect(h.starts).toEqual([])
   })
   test('--model-key alone picks LM Studio, the only engine it belongs to', async () => {
-    const h = lmHarness(mac24); expect(await run(['setup', '--model-key', KEY, '--json'], h.ports)).toBe(0); expect(h.starts[0]).toMatchObject({ modelKey: KEY }); expect(h.base.starts).toEqual([])
+    const h = lmHarness(windows24); expect(await run(['setup', '--model-key', KEY, '--json'], h.ports)).toBe(0); expect(h.starts[0]).toMatchObject({ modelKey: KEY }); expect(h.base.starts).toEqual([])
   })
   test('without lms the guidance names LM Studio and nothing starts', async () => {
-    const h = lmHarness(mac24); h.lms = undefined; expect(await run(['setup', '--engine', 'lmstudio', '--json'], h.ports)).toBe(1)
+    const h = lmHarness(windows24); h.lms = undefined; expect(await run(['setup', '--engine', 'lmstudio', '--json'], h.ports)).toBe(1)
     expect(json(h.base)).toMatchObject({ ok: false, error: { code: 'BINARY_NOT_FOUND' } }); expect(h.starts).toEqual([])
   })
-  test('a 16 GB Mac is below the MLX build budget unless --yes', async () => {
-    const mac16: HardwareProfile = { ...mac24, totalMemBytes: 16 * GIB }, refused = lmHarness(mac16)
+  test('a 12 GB PC is below the model budget unless --yes', async () => {
+    const windows12: HardwareProfile = { ...windows24, totalMemBytes: 12 * GIB }, refused = lmHarness(windows12)
     expect(await run(['setup', '--engine', 'lmstudio'], refused.ports)).toBe(1); expect(refused.base.err.join('')).toContain('--model-key')
-    expect(await run(['setup', '--engine', 'lmstudio', '--model', 'ternary-bonsai-2-27b', '--yes'], lmHarness(mac16).ports)).toBe(0)
+    expect(await run(['setup', '--engine', 'lmstudio', '--model', 'ternary-bonsai-2-27b', '--yes'], lmHarness(windows12).ports)).toBe(0)
   })
   test('status and stop find the LM Studio load without --engine', async () => {
-    const h = lmHarness(mac24); h.status = { running: true, healthy: true, stale: false, port: 1234, model: KEY, startedAt: 't', contextLength: 16384 }
+    const h = lmHarness(windows24); h.status = { running: true, healthy: true, stale: false, port: 1234, model: KEY, startedAt: 't', contextLength: 16384 }
     expect(await run(['status', '--json'], h.ports)).toBe(0); expect(json(h.base)).toMatchObject({ ok: true, running: true, engine: 'lmstudio', model: KEY, context_length: 16384 })
     h.base.out.length = 0; expect(await run(['status'], h.ports)).toBe(0); expect(h.base.out.join('')).toContain('LM Studio, port 1234')
     h.base.out.length = 0; expect(await run(['stop', '--json'], h.ports)).toBe(0); expect(json(h.base)).toMatchObject({ ok: true, stopped: true, engine: 'lmstudio', unloaded: true, server_stopped: true })
   })
   test('setup while Xerxes holds another LM Studio load is refused', async () => {
-    const h = lmHarness(mac24); h.status = { running: true, healthy: true, stale: false, port: 1234, model: 'qwen/qwen3-8b', contextLength: 8192 }
+    const h = lmHarness(windows24); h.status = { running: true, healthy: true, stale: false, port: 1234, model: 'qwen/qwen3-8b', contextLength: 8192 }
     expect(await run(['setup', '--engine', 'lmstudio'], h.ports)).toBe(1); expect(h.base.err.join('')).toContain('xerxes local stop --engine lmstudio'); expect(h.starts).toEqual([])
   })
   test('doctor --engine lmstudio reports lms, the library entry and readiness', async () => {
-    const h = lmHarness(mac24); expect(await run(['doctor', '--engine', 'lmstudio', '--json'], h.ports)).toBe(0)
+    const h = lmHarness(windows24); expect(await run(['doctor', '--engine', 'lmstudio', '--json'], h.ports)).toBe(0)
     expect(json(h.base)).toMatchObject({ engine: 'lmstudio', ready: true, selection: { ok: true, model_key: KEY, model: 'ternary-bonsai-2-27b', context_length: 16384 }, lms: { found: true }, lmstudio_server: { running: false, port: 1234 }, model: { key: KEY, present: true, max_context_length: 262144 } })
   })
 })

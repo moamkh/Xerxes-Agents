@@ -3,10 +3,11 @@ name: dogfood
 description: Exploratory QA of Xerxes itself to find bugs with evidence.
 version: 1.0.0
 author: Nous Research (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [qa, testing, dogfood, cli, evidence]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/software-development/dogfood/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # Dogfood: Systematic QA Testing of Xerxes
 

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Windows edition: native macOS integration has been removed for the moamkh/Xerxes-Agents Windows fork.
 
 /** Shared desktop renderer types: wire events, transcript blocks, workspace surfaces, and `window.xerxes` bridge. */
 
@@ -10,7 +11,6 @@ import type { FreshDraft, WorkspaceWindowOptions } from '../freshTask.js'
 import type { AttachmentListener } from '../superagentDrop.js'
 import type { ReflectionNotice } from './learning.js'
 import type { CockpitProgress, HubSocketEvent } from '../hubShared.js'
-import type { MacPermissionAction, MacPermissionsState } from '../macPermissionsShared.js'
 import type { HubHealthAction, HubHealthState } from '../hubHealthShared.js'
 import type { ChatImageRequestWire, ChatImageResult } from '../chatMediaShared.js'
 import type { FileAction, FileActionResult } from '../fileActionShared.js'
@@ -30,8 +30,6 @@ export interface XerxesBridge {
   onSuperagentFiles?(listener: AttachmentListener): () => void
   superagentCall?(method: string, params?: Record<string, unknown>): Promise<Record<string, unknown>>
   onSuperagentEvent?(handler: (event: DaemonEvent) => void): () => void
-  getWindowChrome?(): Promise<{ trafficLights: boolean }>
-  onWindowChrome?(handler: (state: { trafficLights: boolean }) => void): () => void
   onMenuCommand?(handler: (command: string) => void): () => void
   onArtemis?(handler: (command: WorkspaceAction) => void): () => void
   onNavigate?(handler: (target: { sessionId?: string; panel?: 'docs' | 'xerxes'; artifactId?: string }) => void): () => void
@@ -59,8 +57,6 @@ export interface XerxesBridge {
   appUpdate?(action: 'state' | 'check' | 'install' | 'skip' | 'dismiss' | 'open-release'): Promise<unknown>
   onAppUpdate?(handler: (state: unknown) => void): () => void
   onProviderRelay?(handler: () => void): () => void
-  macPermissions?(action: MacPermissionAction, params?: Record<string, unknown>): Promise<unknown>
-  onMacPermissions?(handler: (state: MacPermissionsState) => void): () => void
   hubHealth?(action: HubHealthAction, params?: Record<string, unknown>): Promise<unknown>
   onHubHealth?(handler: (state: HubHealthState) => void): () => void
   openInEditor?(path: string, line?: number): Promise<boolean>
@@ -82,7 +78,6 @@ export interface XerxesBridge {
   startsFresh?(): Promise<boolean>
   freshPreset?(): Promise<string | null>
   setZoomFactor?(factor: number): void
-  setWindowBlur?(on: boolean): void
   backgroundData?(name: string): Promise<string>
   isOccluded?(): Promise<boolean>
   onOccluded?(handler: (occluded: boolean) => void): () => void
@@ -92,10 +87,6 @@ export interface XerxesBridge {
   testNotification?(): Promise<boolean>
   getNotificationStatus?(): Promise<{
     readonly enabled: boolean; readonly supported: boolean
-    readonly os?: {
-      readonly permission: 'allowed' | 'disabled' | 'none_style' | 'not_determined' | 'unknown'
-      readonly bundleId: string; readonly alertStyle?: 'banner' | 'alert' | 'none'; readonly message?: string
-    }
   }>
   openNotificationSettings?(): Promise<boolean>
   openMicrophoneSettings?(): Promise<boolean>
@@ -302,7 +293,7 @@ export interface SessionSearchHit {
 
 export interface SessionSearchStats { readonly sessions: number; readonly indexedMessages: number; readonly searchableMessages: number }
 
-export type SettingsTab = 'general' | 'personalization' | 'voice' | 'models' | 'intelligence' | 'agents' | 'permissions' | 'mcp' | 'channels' | 'terminals' | 'lsp' | 'hub' | 'macos'
+export type SettingsTab = 'general' | 'personalization' | 'voice' | 'models' | 'intelligence' | 'agents' | 'permissions' | 'mcp' | 'channels' | 'terminals' | 'lsp' | 'hub' | 'windows'
 
 export interface McpServerStatus {
   readonly connected: boolean; readonly tools: number; readonly resources: number

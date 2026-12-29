@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
@@ -21,10 +22,6 @@ const actionPins: Readonly<
     sha: "34e114876b0b11c390a56381ad16ebd13914f8d5",
     version: "v4",
   }),
-  "actions/download-artifact": Object.freeze({
-    sha: "d3f86a106a0bac45b974a628896c90dbdf5c8093",
-    version: "v4",
-  }),
   "actions/upload-artifact": Object.freeze({
     sha: "ea165f8d65b6e75b540449e92b4886f43607fa02",
     version: "v4",
@@ -33,24 +30,21 @@ const actionPins: Readonly<
     sha: "0c5077e51419868618aeaa5fe8019c62421857d6",
     version: "v2",
   }),
-  "softprops/action-gh-release": Object.freeze({
-    sha: "3bb12739c298aeb8a4eeaf626c5b8d85266b0e65",
-    version: "v2",
-  }),
 });
 
 describe("native Bun workflow contracts", () => {
-  test("container runtime dependencies agree with its frozen lockfile", async () => {
-    const runtimeDirectory = resolve(repositoryRoot, "packaging/runtime");
+  test("Windows runtime dependencies and version agree with the frozen workspace lockfile", async () => {
+    const runtimeDirectory = resolve(repositoryRoot, "xerxes");
     const manifest = record(
       await Bun.file(resolve(runtimeDirectory, "package.json")).json(),
       "runtime manifest",
     );
     const lock = record(
-      Bun.JSONC.parse(await Bun.file(resolve(runtimeDirectory, "bun.lock")).text()),
+      Bun.JSONC.parse(await Bun.file(resolve(repositoryRoot, "bun.lock")).text()),
       "runtime lockfile",
     );
-    const workspace = record(record(lock.workspaces, "lock workspaces")[""], "runtime workspace");
+    const workspace = record(record(lock.workspaces, "lock workspaces")["xerxes"], "runtime workspace");
+    expect(workspace.version).toBe(manifest.version);
     expect(workspace.dependencies).toEqual(manifest.dependencies);
   });
 
@@ -62,53 +56,44 @@ describe("native Bun workflow contracts", () => {
     expect(workflow).toContain(pinnedUse("oven-sh/setup-bun"));
     expect(workflow).toContain("bun install --frozen-lockfile");
     expect(workflow).toContain("bun run verify");
-    expect(workflow).toContain("bun pm pack");
+    expect(workflow).toContain("bun run smoke");
+    expect(workflow).toContain("bun run docs:build");
     expect(workflow).toContain(pinnedUse("actions/upload-artifact"));
     expect(workflow).not.toMatch(/\b(?:python|pip|pypi|uv)\b/iu);
   });
 
-  test("Bun CI builds and smokes the experimental Windows x64 desktop package", async () => {
+  test("Bun CI builds and smokes the Windows x64 desktop package", async () => {
     const workflow = await readWorkflow("bun-ci.yml");
     const commands = [
       "bun ./node_modules/electron/install.js",
-      "bun run --cwd xerxes build:desktop",
+      "bun run --cwd xerxes build:installer",
       "bun xerxes/scripts/smokeDesktopDaemon.ts './xerxes/dist/Xerxes Agents-win32-x64'",
     ];
+    expect(workflow).toContain("bun run build:vscode");
+    expect(workflow).toContain("Xerxes-Agents-*-Windows-x64.zip");
+    expect(workflow).toContain("xerxes-agents-*-win32-x64.vsix");
     for (const command of commands) expect(workflow).toContain(command);
     expect(commands.map(command => workflow.indexOf(command))).toEqual(
       commands.map(command => workflow.indexOf(command)).toSorted((a, b) => a - b),
     );
   });
 
-  test("Bun release stages a private artifact with write permission isolated to attachment", async () => {
-    const workflow = await readWorkflow("bun-release.yml");
-    const parsed = record(Bun.YAML.parse(workflow), "release workflow");
-    const jobs = record(parsed.jobs, "release jobs");
-    const packageJob = record(jobs.package, "release package job");
-    const attachJob = record(
-      jobs["attach-github-release"],
-      "release attachment job",
-    );
-
-    expect(() => Bun.YAML.parse(workflow)).not.toThrow();
-    expect(record(parsed.permissions, "workflow permissions").contents).toBe(
-      "read",
-    );
-    expect(record(packageJob.permissions, "package permissions").contents).toBe(
-      "read",
-    );
-    expect(
-      record(attachJob.permissions, "attachment permissions").contents,
-    ).toBe("write");
-    expect(workflow.match(/contents:\s+write/gu)).toHaveLength(1);
-    expectPinnedActions(workflow);
-    expect(workflow).toContain("bun run release:prepare");
-    expect(workflow).toContain("bun run release:check");
-    expect(workflow).toContain("bun pm pack");
-    expect(workflow).toContain(pinnedUse("actions/upload-artifact"));
-    expect(workflow).toContain(pinnedUse("softprops/action-gh-release"));
-    expect(workflow).toContain("inputs.publish == true");
-    expect(workflow).not.toMatch(/\b(?:python|pip|pypi|npm publish)\b/iu);
+  test("Windows CI has no publication jobs or repository write permissions", async () => {
+    const workflow = await readWorkflow("bun-ci.yml");
+    const parsed = record(Bun.YAML.parse(workflow), "CI workflow");
+    const jobs = record(parsed.jobs, "jobs");
+    expect(Object.keys(jobs)).toEqual(["windows"]);
+    expect(record(jobs.windows, "Windows job")["runs-on"]).toBe("windows-latest");
+    expect(parsed.permissions).toEqual({ contents: "read" });
+    expect(record(parsed.env, "env").BUN_VERSION).toBe("1.3.12");
+    for (const event of ["push", "pull_request"]) {
+      expect(record(record(parsed.on, "events")[event], event).branches).toEqual(["windows"]);
+    }
+    expect(workflow).toContain("persist-credentials: false");
+    expect(workflow).not.toMatch(/contents:\s*write|\bpublish\b|\bsecrets\.|action-gh-release/iu);
+    for (const name of ["bun-release.yml", "vscode-marketplace.yml"]) {
+      expect(await Bun.file(joinWorkflowPath(name)).exists()).toBeFalse();
+    }
   });
 });
 

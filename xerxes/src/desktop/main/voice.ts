@@ -1,7 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
-import { execFile } from 'node:child_process'
 import { OpenAiCompatibleTranscriptionPort, type TranscriptionPort } from '../../tools/transcription.js'
 import type { LocalSpeech } from './localSpeech.js'
 import type { WindowsSpeech } from './windowsSpeech.js'
@@ -35,56 +35,12 @@ export function dictationLanguage(value: unknown): string {
   return value
 }
 
-export function voiceOptions(env: Environment, apple: boolean) {
+export function voiceOptions(env: Environment) {
   let host = ''
   if (env.XERXES_DICTATION_BASE_URL && env.XERXES_DICTATION_API_KEY) {
     try { host = new URL(env.XERXES_DICTATION_BASE_URL).hostname } catch {}
   }
-  return { apple, host, model: host ? env.XERXES_DICTATION_MODEL || 'whisper-1' : '' }
-}
-
-// Audio stays in the pipe. Use a fixed bundled binary, never a renderer-supplied path.
-export function runAppleSpeech(helper: string, language: string, signal: AbortSignal, bytes?: Uint8Array): Promise<string> {
-  return new Promise((resolve, reject) => {
-    signal.throwIfAborted()
-    const child = execFile(helper, [bytes ? 'transcribe' : 'prepare', language], { signal, encoding: 'utf8', maxBuffer: 256 * 1024 }, (err, stdout, stderr) => {
-      if (err) reject(new Error(signal.aborted ? 'Apple Speech stopped.' : stderr.trim().slice(-600) || 'Apple Speech could not start on this Mac.'))
-      else resolve(stdout.trim())
-    })
-    child.stdin?.on('error', (error: NodeJS.ErrnoException) => { if (error.code !== 'EPIPE') { child.kill(); reject(error) } })
-    child.stdin?.end(bytes)
-  })
-}
-
-/** A single bounded utterance to a fixed local helper. No shell, user
- * selected paths or provider fallback. A missing voice selects Kokoro. */
-export async function renderLocalSpeech(helper: string | null, text: unknown): Promise<{ samples: Float32Array; sampleRate: number } | null> {
-  if (!helper || typeof text !== 'string' || !text.trim() || text.length > 300) return null
-  return new Promise(resolve => {
-    const child = execFile(helper, ['synthesize'], { encoding: 'buffer', timeout: 5000, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024 }, (err, data) => {
-      if (err || data.length < 8 || data.length % 4) return resolve(null)
-      const sampleRate = data.readUInt32LE(0)
-      if (sampleRate < 8000 || sampleRate > 96000) return resolve(null)
-      const samples = new Float32Array(data.buffer.slice(data.byteOffset + 4, data.byteOffset + data.byteLength))
-      resolve({ samples, sampleRate })
-    })
-    child.stdin?.on('error', () => { child.kill(); resolve(null) })
-    child.stdin?.end(text)
-  })
-}
-
-export function appleSpeechRunner(run = runAppleSpeech): typeof runAppleSpeech {
-  let ready: { language: string; until: number } | null = null
-  return async (helper, language, signal, bytes) => {
-    signal.throwIfAborted()
-    if (!bytes && ready?.language === language && Date.now() < ready.until) return ''
-    try {
-      const result = await run(helper, language, signal, bytes)
-      signal.throwIfAborted()
-      ready = { language, until: Date.now() + 300_000 }
-      return result
-    } catch (error) { ready = null; throw error }
-  }
+  return { host, model: host ? env.XERXES_DICTATION_MODEL || 'whisper-1' : '' }
 }
 
 function microphonePcm(row: Record<string, unknown>): Uint8Array {
@@ -106,7 +62,7 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 
 export async function desktopDictation(
   action: 'check' | 'transcribe', value: unknown, signal: AbortSignal,
-  env: Environment, helper: string | null, local = runAppleSpeech,
+  env: Environment,
   parakeet: Pick<LocalSpeech, 'warm' | 'transcribe'> | null = null,
   windows: Pick<WindowsSpeech, 'check' | 'transcribe'> | null = null,
 ): Promise<string | boolean> {
@@ -122,12 +78,7 @@ export async function desktopDictation(
     if (action === 'check') return windows.check(language, signal)
     return windows.transcribe(microphonePcm(row), language, signal)
   }
-  if (row.engine === 'apple') {
-    if (!helper) throw new Error('On-device speech requires macOS 26 or later and a build with Apple Speech.')
-    if (action === 'check') { await local(helper, language, signal); return true }
-    return local(helper, language, signal, microphonePcm(row))
-  }
-  if (row.engine !== 'provider') throw new Error('Choose a transcription method in Settings → Voice.')
+  if (row.engine !== 'provider') throw new Error('Choose Windows Speech, Parakeet, or a configured transcription provider in Settings → Voice.')
   const port = dictationPort(env)
   return action === 'check' ? true : transcribeDictation(value, port, signal)
 }

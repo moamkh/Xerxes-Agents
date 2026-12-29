@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -130,7 +131,7 @@ export async function gitUpdateStatus(options: GitUpdateStatusOptions = {}): Pro
   }
   let upstream = ''
   try { upstream = await runGit(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']) } catch {
-    for (const ref of new Set([...(branch && branch !== 'HEAD' ? [`origin/${branch}`] : []), 'origin/main', 'origin/master'])) {
+    for (const ref of branch && branch !== 'HEAD' ? [`origin/${branch}`] : []) {
       try { await runGit(['rev-parse', '--verify', ref]); upstream = ref; break } catch { /* probe next */ }
     }
   }
@@ -170,13 +171,26 @@ export function resolveUpdateCheckoutDirectory(startDirectory?: string): string 
   }
 }
 
+// Check the resolved fetch URL, including any Git insteadOf rewrites, before installing dependencies.
+async function requireWindowsOrigin(cwd: string, runner: UpdateProcessRunner, timeout: number): Promise<void> {
+  const result = await runner(['git', 'remote', 'get-url', 'origin'], { cwd, timeout })
+  const origin = result.stdout.trim().toLowerCase().replace(/\.git$/, '')
+  if (result.exitCode !== 0 || result.timedOut || ![
+    'https://github.com/moamkh/xerxes-agents', 'git@github.com:moamkh/xerxes-agents', 'ssh://git@github.com/moamkh/xerxes-agents',
+  ].includes(origin)) throw new UpdateCommandError('Windows updates require origin to point to moamkh/Xerxes-Agents on GitHub.')
+}
+
 export async function planGitUpdate(options: GitUpdatePlanOptions = {}): Promise<GitUpdatePlan> {
   const checkout = resolve(options.cwd ?? resolveUpdateCheckoutDirectory())
   const timeout = validateTimeout(options.timeout ?? DEFAULT_GIT_TIMEOUT)
   const status = options.status ?? await gitUpdateStatus({ cwd: checkout, timeout, ...(options.runner === undefined ? {} : { runner: options.runner }) })
   if (!status.isGit) throw new UpdateCommandError(`${checkout} is not a git checkout; a git update requires the managed clone (installs from XERXES_SOURCE_DIRECTORY must be updated at their source).`)
   if (!status.upstream) throw new UpdateCommandError(`git checkout at ${checkout} has no upstream ref; cannot plan a fast-forward update.`)
-  const remote = status.upstream.split('/', 1)[0] || 'origin'
+  if (status.branch !== 'windows' || status.upstream !== 'origin/windows') {
+    throw new UpdateCommandError('Windows updates require the windows branch tracking origin/windows. Review upstream changes separately.')
+  }
+  await requireWindowsOrigin(checkout, options.runner ?? runUpdateProcess, timeout)
+  const remote = 'origin'
   const bunExe = options.bunExecutable === undefined ? process.execPath : normalizeExecutable(options.bunExecutable)
   return {
     checkout, remote, upstream: status.upstream,
@@ -204,6 +218,7 @@ export async function executeGitUpdate(plan: GitUpdatePlan, options: GitUpdateEx
     if (res.exitCode !== 0 || res.timedOut) throw new UpdateCommandError(`git update step "${step.name}" failed: ${processFailure(res)}`)
     completedSteps.push(step.name)
   }
+  await requireWindowsOrigin(plan.checkout, runner, gitTimeout)
   await runStep(fetchStep)
   const counts = await runner(['git', 'rev-list', '--left-right', '--count', `HEAD...${plan.upstream}`], { cwd: plan.checkout, timeout: gitTimeout })
   if (counts.exitCode !== 0 || counts.timedOut) throw new UpdateCommandError(`git update divergence check failed: ${processFailure(counts)}`)

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { cleanFolder, contextLabel, contextSessions, inFolder, latestSessionIn, sessionsFor, type ContextSession, type WorkspaceContext } from './contextNavigation.js'
 
@@ -63,7 +64,7 @@ export class SavedLocalContexts {
     for (const folder of allFolders) {
       if (options?.coveredFolders?.has(folder)) continue
       result.push({
-        id: this.idFor(folder), label: contextLabel(process.platform === 'darwin' ? 'This Mac' : 'This computer', folder), workspace: folder, remote: false, saved: true,
+        id: this.idFor(folder), label: contextLabel('This computer', folder), workspace: folder, remote: false, saved: true,
         sessions: includeSessions ? sessionsFor(this.cachedSessions, folder, allFolders) : [],
       })
     }

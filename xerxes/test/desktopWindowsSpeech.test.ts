@@ -129,17 +129,16 @@ test('abort kills the helper and oversized output is refused', async () => {
   expect(oversized.killed()).toBe(true)
 })
 
-test('Windows dictation uses only its injected local engine and preserves Apple dispatch', async () => {
+test('Windows dictation uses only its injected local engine and rejects unsupported engines', async () => {
   const signal = new AbortController().signal, bytes = new Uint8Array([1, 0])
-  const apple = async (): Promise<string> => { throw new Error('Apple must not run') }
   const windows = {
     async check(value: unknown, abort: AbortSignal) { expect(value).toBe('en-US'); expect(abort).toBe(signal); return true as const },
     async transcribe(audio: Uint8Array, value: unknown, abort: AbortSignal) {
       expect(audio).toBe(bytes); expect(value).toBe('en-US'); expect(abort).toBe(signal); return 'Windows text'
     },
   }
-  expect(await desktopDictation('check', { engine: 'windows', language: 'en-US' }, signal, {}, null, apple, null, windows)).toBe(true)
-  expect(await desktopDictation('transcribe', { engine: 'windows', language: 'en-US', mediaType: 'audio/pcm', bytes }, signal, {}, null, apple, null, windows)).toBe('Windows text')
-  await expect(desktopDictation('check', { engine: 'windows' }, signal, {}, null, apple)).rejects.toThrow('installed speech recognition language')
-  expect(await desktopDictation('transcribe', { engine: 'apple', language: '', mediaType: 'audio/pcm', bytes }, signal, {}, '/apple', async () => 'Apple text')).toBe('Apple text')
+  expect(await desktopDictation('check', { engine: 'windows', language: 'en-US' }, signal, {}, null, windows)).toBe(true)
+  expect(await desktopDictation('transcribe', { engine: 'windows', language: 'en-US', mediaType: 'audio/pcm', bytes }, signal, {}, null, windows)).toBe('Windows text')
+  await expect(desktopDictation('check', { engine: 'windows' }, signal, {})).rejects.toThrow('installed speech recognition language')
+  await expect(desktopDictation('transcribe', { engine: 'unsupported', language: '', mediaType: 'audio/pcm', bytes }, signal, {}, null, windows)).rejects.toThrow('Choose Windows Speech')
 })

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -26,19 +27,6 @@ test('Bun doctor checks use injected host facts and do not expose credential val
   expect(hasDoctorFailures(report)).toBe(false)
 })
 
-test('computer_use doctor check reports platform fit, a missing CuaDriver, and permission guidance', () => {
-  const linux = checkComputerUse({ platform: 'linux' })
-  expect(linux.severity).toBe('ok')
-  expect(linux.message).toContain('not applicable')
-  const missing = checkComputerUse({ platform: 'darwin', environment: {}, runtime: {}, fileExists: () => false })
-  expect(missing.severity).toBe('warn')
-  expect(missing.message).toContain('CuaDriver is not installed')
-  expect(missing.fixHint).toContain('xerxes install --cua-driver')
-  const ready = checkComputerUse({ platform: 'darwin', environment: {}, runtime: {}, fileExists: () => true })
-  expect(ready.severity).toBe('ok')
-  for (const s of ['CuaDriver found', 'Accessibility', 'Screen Recording']) expect(ready.message).toContain(s)
-})
-
 test('computer_use doctor reports Windows PowerShell/UIA availability without launching or probing CuaDriver', () => {
   const path = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', probed: string[] = []
   const ready = checkComputerUse({
@@ -61,49 +49,12 @@ test('computer_use doctor reports Windows PowerShell/UIA availability without la
   expect(disabled.message).toContain('disabled')
 })
 
-test('computer_use doctor checks the runtime path unless the environment overrides it', () => {
-  const runtime = { computer_use_cua_driver: '/configured/driver' }
-  const options = { platform: 'darwin', runtime, fileExists: (path: string) => path === '/configured/driver' } as const
-  const configured = checkComputerUse({ ...options, environment: {} })
-  expect(configured.severity).toBe('ok')
-  expect(configured.message).toContain('/configured/driver')
-  const missing = checkComputerUse({ ...options, environment: { XERXES_CUA_DRIVER: '/override/driver' } })
-  expect(missing.severity).toBe('warn')
-  expect(missing.message).toContain('/override/driver')
-  expect(missing.fixHint).toContain('XERXES_CUA_DRIVER')
-  expect(missing.fixHint).not.toContain('xerxes install')
-  const absent = checkComputerUse({ ...options, environment: {}, fileExists: () => false })
-  expect(absent.fixHint).toContain('computer_use_cua_driver')
-  expect(absent.fixHint).not.toContain('xerxes install')
-})
-
-test('computer_use doctor checks a saved path is an executable file without launching it', () => withTempDir(async home => {
-  const path = join(home, 'driver')
-  await mkdir(join(home, 'daemon'))
-  await writeFile(join(home, 'daemon', 'config.json'), JSON.stringify({ runtime: { computer_use_cua_driver: path } }))
-  if (process.platform === 'win32') await mkdir(path)
-  else await writeFile(path, 'not executable', { mode: 0o600 })
-  const result = checkComputerUse({ home, platform: 'darwin', environment: {} })
-  expect(result.message).toContain(path)
-  expect(result.severity).toBe('warn')
-  expect(result.fixHint).toContain('computer_use_cua_driver')
-  expect(checkComputerUse({ home, platform: 'darwin', environment: { XERXES_CUA_DRIVER: home } }).severity).toBe('warn')
-}))
-
-test('computer_use doctor skips disabled controls and warns on invalid paths without probing', () => {
-  const options = { platform: 'darwin', fileExists: () => { throw new Error('unexpected probe') } } as const
-  for (const disabled of [
-    { environment: { XERXES_COMPUTER_USE: ' Off ' }, runtime: {} },
-    { environment: {}, runtime: { computer_use_enabled: false } },
-  ]) {
-    const result = checkComputerUse({ ...options, ...disabled })
-    expect(result.severity).toBe('ok')
-    expect(result.message).toContain('disabled')
+test('Windows screen control honors the opt-out and never probes on unsupported hosts', () => {
+  const fileExists = () => { throw new Error('unexpected probe') }
+  for (const environment of [{ XERXES_COMPUTER_USE: 'off' }, { XERXES_COMPUTER_USE: '0' }]) {
+    expect(checkComputerUse({ platform: 'win32', runtime: {}, environment, fileExists }).message).toContain('disabled')
   }
-  const invalid = checkComputerUse({ ...options, environment: { XERXES_CUA_DRIVER: 'relative' }, runtime: {} })
-  expect(invalid.severity).toBe('warn')
-  expect(invalid.fixHint).toContain('XERXES_CUA_DRIVER')
-  expect(invalid.fixHint).not.toContain('xerxes install')
+  expect(checkComputerUse({ platform: 'linux', fileExists }).message).toContain('not applicable')
 })
 
 test('Bun doctor warns for absent optional setup', () => {

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { utimesSync, writeFileSync } from 'node:fs'
 import { mkdir, rename, stat, symlink, unlink, writeFile } from 'node:fs/promises'

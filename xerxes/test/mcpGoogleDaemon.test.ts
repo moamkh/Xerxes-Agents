@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
@@ -42,7 +43,7 @@ test('Google settings require Desktop proof; only the authenticated local turn c
       hub_id: 'remote-hub', workspace_id: 'remote-workspace', principal_kind: 'user', principal_id: 'remote-user',
       display_name: 'Remote user', scopes: [], request_id: 'remote-request',
     }, () => client.call('mcp.google', { action: 'status' }))
-    expect(remote).toEqual({ ok: false, error: 'Google sign-in requires a local macOS or Windows Desktop workspace.' })
+    expect(remote).toEqual({ ok: false, error: 'Google sign-in requires a local Windows Desktop workspace.' })
     expect(calls).toHaveLength(0)
     const init = await host.call('initialize', { session_key })
     expect((await host.call('mcp.google', { action: 'status', session_key })).ok).toBe(true)

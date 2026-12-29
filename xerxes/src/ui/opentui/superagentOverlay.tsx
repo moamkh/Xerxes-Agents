@@ -1,8 +1,10 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 /** @jsxImportSource @opentui/react */
 import { hostname } from 'node:os'
-import { MacOSScrollAccel, type ScrollBoxRenderable } from '@opentui/core'
+import { type ScrollBoxRenderable } from '@opentui/core'
+import { createWheelAcceleration } from '../lib/wheelAcceleration.js'
 import { useKeyboard, usePaste, useTerminalDimensions } from '@opentui/react'
 import { useStore } from '@nanostores/react'
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
@@ -164,7 +166,7 @@ const HintLine = ({ hints, t }: { hints: readonly KeyboardHint[]; t: Theme }) =>
 )
 
 const PaneScroll = ({ children, scrollAcceleration, scrollRef, sticky = false }: {
-  children: ReactNode; scrollAcceleration: MacOSScrollAccel; scrollRef: RefObject<ScrollBoxRenderable | null>; sticky?: boolean
+  children: ReactNode; scrollAcceleration: ReturnType<typeof createWheelAcceleration>; scrollRef: RefObject<ScrollBoxRenderable | null>; sticky?: boolean
 }) => (
   <scrollbox
     contentOptions={{ flexDirection: 'column', paddingTop: 1, ...(sticky ? {} : { gap: 1 }) }}
@@ -581,7 +583,7 @@ export function SuperagentOverlay({ t }: { t: Theme }) {
   const [slashIdx, setSlashIdx] = useState(0), [agentIdx, setAgentIdx] = useState(0), [inboxIdx, setInboxIdx] = useState(0)
   const [openInboxId, setOpenInboxId] = useState<string | null>(null), [elapsedSeconds, setElapsedSeconds] = useState(0)
   const scrollRef = useRef<ScrollBoxRenderable | null>(null)
-  const scrollAcceleration = useMemo(() => new MacOSScrollAccel({ A: 0.75, maxMultiplier: 5, tau: 3.2 }), [])
+  const scrollAcceleration = useMemo(createWheelAcceleration, [])
 
   const slashSuggestions = useMemo(() => (composing && !activePicker ? filterSuperagentSlashCommands(draft) : []), [activePicker, composing, draft])
   useEffect(() => { setSlashIdx(i => clampIndex(i, slashSuggestions.length)) }, [slashSuggestions.length])

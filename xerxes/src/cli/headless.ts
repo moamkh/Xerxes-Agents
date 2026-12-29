@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { join, resolve } from 'node:path'
 
@@ -61,7 +62,7 @@ import { deriveDataTrust, parseDataBoundaryConfig } from '../security/dataBounda
 import { createAgentState } from '../streaming/events.js'
 import { DEFAULT_PERMISSION_MODE, type PermissionBroker, type PermissionMode } from '../streaming/permissions.js'
 import { registerAgentPresetTools } from '../tools/agentPresets.js'
-import { MacOSComputerUseHost } from '../tools/computerUse/host.js'
+import { WindowsComputerUseHost } from '../tools/computerUse/host.js'
 import { registerCreatorForgeTool } from '../tools/creatorForge.js'
 import { extraToolOptions, parseExtraTools, registerClaudeAgentTools, registerClaudeSkillTool, registerClaudeWorkflowTools, registerCoreTools } from '../tools/index.js'
 import { addLspToolToBuiltinAgents, registerConfiguredLspTool } from '../tools/lspTools.js'
@@ -234,7 +235,7 @@ async function createHeadlessWorkspace(input: {
   const connection = runtimeConnection(config, profileStore.active(), { claudeCodeChosen: profileStore.activeIsExplicit() })
   if (!connection) throw input.missingConnectionError()
   const permissionMode = input.permissionModeOverride ?? input.permissionModeFor?.(connection.permissionMode) ?? connection.permissionMode
-  const mcpManager = new MCPManager(), lspManager = loadConfiguredLsp(xerxesHome()), computerUseHost = new MacOSComputerUseHost()
+  const mcpManager = new MCPManager(), lspManager = loadConfiguredLsp(xerxesHome()), computerUseHost = new WindowsComputerUseHost()
   const settingsStore = new AgentSettingsStore(join(xerxesHome(), 'daemon', 'agent-settings.sqlite'))
   const disposeBase = async () => {
     try { await computerUseHost.dispose() } finally {

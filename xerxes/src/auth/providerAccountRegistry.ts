@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
@@ -231,7 +232,7 @@ export class ProviderAccountRegistry {
     }
     if (account.kind === 'codex') return fetchCodexUsage(codexAuthHeaders(await sessions.codexSession.credential(options.signal).catch(signedOut)), request)
     if (account.kind === 'claude-code' && !await sessions.anthropicOAuthSession.stored()) {
-      return fetchClaudeUsage((await claudeCodeLogin({ environment: { CLAUDE_CONFIG_DIR: this.directory(id) }, readKeychain: async () => undefined }).catch(signedOut)).accessToken, request)
+      return fetchClaudeUsage((await claudeCodeLogin({ environment: { CLAUDE_CONFIG_DIR: this.directory(id) } }).catch(signedOut)).accessToken, request)
     }
     return fetchClaudeUsage((await sessions.anthropicOAuthSession.credential(options.signal).catch(signedOut)).access, request)
   }

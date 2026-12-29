@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -64,7 +65,6 @@ function runTool(binary: string, args: readonly string[], timeoutMs = 4000): Pro
 }
 
 async function defaultHasKeyringEntry(): Promise<boolean> {
-  if (process.platform === 'darwin') return (await runTool('/usr/bin/security', ['find-generic-password', '-s', 'gemini', '-a', 'antigravity'])).code === 0
   if (process.platform === 'linux' && process.env.DBUS_SESSION_BUS_ADDRESS) {
     const res = await runTool('gdbus', ['call', '--session', '--dest', 'org.freedesktop.secrets', '--object-path', '/org/freedesktop/secrets', '--method', 'org.freedesktop.Secret.Service.SearchItems', "{'service': 'gemini', 'account': 'antigravity'}"])
     return res.code === 0 && res.stdout.includes('/org/freedesktop/secrets/')

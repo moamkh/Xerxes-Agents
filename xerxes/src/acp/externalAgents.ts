@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { accessSync, constants as fsConstants, readdirSync, readFileSync, statSync, type Dirent } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -285,7 +286,7 @@ export function discoverExternalAcpAgents(options: DiscoverExternalAcpAgentsOpti
   const env = options.env ?? process.env
   const home = options.homeDir ?? ((process.platform === 'win32' ? env.USERPROFILE?.trim() || env.HOME?.trim() : env.HOME?.trim()) || homedir())
   const bunBin = join(env.BUN_INSTALL?.trim() || join(home, '.bun'), 'bin')
-  const systemDirs = process.platform === 'win32' ? [] : ['/opt/homebrew/bin', '/usr/local/bin']
+  const systemDirs = process.platform === 'win32' ? [] : ['/usr/local/bin']
   const claudeExtraDirs = [join(home, '.local', 'bin'), join(home, '.claude', 'local'), bunBin, ...systemDirs]
   const antigravityExtraDirs = [join(home, '.local', 'bin'), join(home, '.gemini', 'antigravity', 'bin'), bunBin, ...systemDirs]
 
@@ -411,13 +412,7 @@ function discoverCodexAgent(
     return discoverEnvOverride('codex', 'Codex', 'codex', 'XERXES_CODEX_ACP_CMD', overrideRaw,
       CODEX_INSTALL_HINT, 'OpenAI Codex via configured ACP command (XERXES_CODEX_ACP_CMD)', extraDirs, resolveBin)
   }
-  const foundCli = resolveBin('codex', extraDirs)
-  // Finder can inherit Homebrew PATH without ~/.local/bin; prefer standalone Codex there.
-  const userBin = join(home, '.local', 'bin')
-  const guiSystemCli = process.platform === 'darwin' && isAbsolute(home)
-    && (foundCli === '/opt/homebrew/bin/codex' || foundCli === '/usr/local/bin/codex')
-    && !(env.PATH ?? '').split(delimiter).includes(userBin)
-  const codexBin = guiSystemCli ? resolveBin(join(userBin, 'codex'), []) ?? foundCli : foundCli
+  const codexBin = resolveBin('codex', extraDirs)
   const adapterEnv = !env.CODEX_PATH && codexBin && isAbsolute(codexBin)
     && (process.platform !== 'win32' || /\.exe$/i.test(codexBin)) ? { env: { CODEX_PATH: codexBin } } : {}
 
@@ -425,8 +420,7 @@ function discoverCodexAgent(
     const found = resolveBin(acpBin, extraDirs)
     if (found) return { id: 'codex', name: 'Codex', provider: 'codex', transport: 'acp', available: true, command: found, args: [], binaryPath: found, ...adapterEnv, description: `OpenAI Codex via native ACP stdio bridge (${acpBin})`, usageSource: 'codex' }
   }
-  const dataDir = process.platform === 'darwin' ? join(home, 'Library', 'Application Support', 'Zed')
-    : process.platform === 'linux' ? join(env.XDG_DATA_HOME || join(home, '.local', 'share'), 'zed') : undefined
+  const dataDir = process.platform === 'linux' ? join(env.XDG_DATA_HOME || join(home, '.local', 'share'), 'zed') : undefined
   if (dataDir && isAbsolute(dataDir)) {
     const script = join(dataDir, 'external_agents', 'registry', 'npx', 'codex-acp', 'node_modules', '@agentclientprotocol', 'codex-acp', 'dist', 'index.js')
     const adapter = resolveBin(script, [])

@@ -1,3 +1,4 @@
+<!-- Modified for the Windows edition. -->
 # Xerxes in GitHub Actions
 
 Xerxes runs headless in CI exactly like it runs in your terminal: one Bun
@@ -7,8 +8,8 @@ automation through the one-shot CLI path.
 
 ## Quick start: PR review
 
-Copy [`examples/github-action-pr-review.yml`](https://github.com/erfanzar/Xerxes-Agents/blob/main/examples/github-action-pr-review.yml)
-to `.github/workflows/xerxes-review.yml` in your repository. On every pull
+The upstream example targets its published package. For this edition, use a Windows runner and build from the fork’s windows branch. Review [`examples/github-action-pr-review.yml`](../examples/github-action-pr-review.yml)
+before adapting it to `.github/workflows/xerxes-review.yml` in your repository. On every pull
 request it:
 
 1. checks out the PR and collects the diff (capped at 200 KB),

@@ -3,10 +3,11 @@ name: pdf
 description: PDF files — create, merge, split, extract text and tables, fill forms, encrypt with pypdf, pdfplumber, and reportlab.
 version: 1.0.0
 author: Nous Research (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [pdf, documents, forms, text-extraction, reportlab, pypdf, pdfplumber, productivity]
 source: https://github.com/NousResearch/hermes-agent/tree/main/skills/productivity/pdf
 ---
+<!-- Modified for the Windows edition. -->
 
 # PDF
 

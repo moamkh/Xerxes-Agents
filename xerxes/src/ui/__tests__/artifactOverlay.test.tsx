@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 /** @jsxImportSource @opentui/react */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -34,7 +35,7 @@ describe('ArtifactOverlay and /artifacts slash command', () => {
   it.each([[180, 45], [40, 18]])('lists, previews styled markdown, copies, pins, filters, and closes at %ix%i', async (width, height) => {
     patchUiState({ sid: 'sess-art-1' })
     patchOverlayState({ artifacts: true })
-    const copyFn = vi.fn(async () => ({ ok: true as const, method: 'pbcopy', chars: 42 }))
+    const copyFn = vi.fn(async () => ({ ok: true as const, method: 'powershell', chars: 42 }))
     const rpc = async (method: string, params?: Record<string, unknown>) => {
       if (method === 'artifacts.list') return { ok: true, artifacts: [...sampleArtifacts] }
       if (method === 'artifacts.read') {

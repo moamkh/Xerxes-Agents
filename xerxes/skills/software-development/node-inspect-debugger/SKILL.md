@@ -3,10 +3,11 @@ name: node-inspect-debugger
 description: Debug Node.js via --inspect plus Chrome DevTools Protocol.
 version: 1.0.0
 author: Nous Research (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [debugging, nodejs, node-inspect, cdp, breakpoints]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/software-development/node-inspect-debugger/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # Node.js Inspect Debugger
 

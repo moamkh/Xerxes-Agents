@@ -1,11 +1,11 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 // Opt-in native acceptance. Run bun run --cwd xerxes build:desktop first.
 import {mkdtemp, mkdir, writeFile, readdir, readFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
-// Short owned home keeps the macOS Unix socket below its path-length limit.
-const out=await mkdtemp(join(process.platform==='darwin'?'/tmp':tmpdir(),'xerxes-ui-native-'))
+const out=await mkdtemp(join(tmpdir(),'xerxes-ui-native-'))
 const workspace=join(out,'workspace'),home=join(out,'home')
 await mkdir(workspace);await mkdir(home)
 for(const folder of ['f1','f2','f3','f4','f5','f6','f7/p1'])await mkdir(join(workspace,folder),{recursive:true})
@@ -21,9 +21,7 @@ await writeFile(join(home,'desktop.json'),JSON.stringify({workspace}))
 console.log(out)
 
 const repo=resolve(import.meta.dir,'../..')
-const electronExecutable=process.platform==='darwin'
-  ?join(repo,'node_modules','electron','dist','Electron.app','Contents','MacOS','Electron')
-  :join(repo,'node_modules','electron','dist',process.platform==='win32'?'electron.exe':'electron')
+const electronExecutable=join(repo,'node_modules','electron','dist','electron.exe')
 const child=Bun.spawn([electronExecutable,join(repo,'xerxes','test','fixtures','desktop','workspaceVerification.cjs')],{env:{...process.env,XERXES_HOME:home,XERXES_AUTO_INSTALL_COMPANIONS:'0',XERXES_BUN:process.execPath,XERXES_BUN_DAEMON:join(repo,'xerxes','dist','cli.js'),XERXES_QA_ROOT:out,XERXES_QA_ENTRY:join(repo,'xerxes','dist','desktop','main.js')},stdout:'inherit',stderr:'inherit'})
 try {
   process.exitCode=await child.exited

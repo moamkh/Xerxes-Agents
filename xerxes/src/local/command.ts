@@ -1,36 +1,36 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { join } from 'node:path'
 
 import { ValidationError } from '../core/errors.js'
 import { errorMessage } from '../core/parse.js'
-import { huggingFaceUrl } from '../llms/modelCards.js'
 import {
   catalogWithConfig, formatGiB, launchCtxSize, memoryBudget, parseCtxSize, parseEngine, parseLocalConfig, selectModel,
   type Catalog, type CatalogEntry, type LocalConfig, type LocalEngineName, type ModelSource,
 } from './catalog.js'
 import { DownloadError, ensureModelFile, useExistingModelFile, verifyModelFile, type FetchPort } from './download.js'
-import { checkLlamaCpp, checkMlxLm, parseLlamaCppVersion, parseMlxLmVersion, type VersionCheck } from './engineVersion.js'
+import { checkLlamaCpp, parseLlamaCppVersion, type VersionCheck } from './engineVersion.js'
 import type { GgufAttention } from './ggufMetadata.js'
 import type { HardwareProfile } from './hardware.js'
 import { LMS_INSTALL_HELP, type LmStudioEngine, type LmStudioModel } from './lmstudio.js'
 import { windowFor, type LoadedWindows } from './loadedWindow.js'
 import { fitWindow } from './memoryFit.js'
-import { BINARY_INSTALL_HELP, MLX_INSTALL_HELP, ServerError, type LocalServer, type ServerStatus } from './server.js'
+import { BINARY_INSTALL_HELP, ServerError, type LocalServer, type ServerStatus } from './server.js'
 
 export const LOCAL_PROFILE_NAME = 'bonsai-local'
 export const NO_ENGINE_HELP =
-  'No local engine was found. Install one, in the order Xerxes prefers them: llama.cpp (`brew install llama.cpp`, ' +
-  'v0.7.0 or newer for Ternary local-model 2 27B), mlx-lm on Apple silicon (`uv tool install mlx-lm`, 0.32.2 or newer), ' +
+  'No local engine was found. Install the Windows build of llama.cpp from https://github.com/ggml-org/llama.cpp/releases ' +
+  '(v0.7.0 or newer for Ternary local-model 2 27B) ' +
   'or LM Studio (https://lmstudio.ai). Then run `xerxes local setup` again.'
 
 export const LOCAL_USAGE = [
   'Usage: xerxes local <command> [options]', '',
-  "Run a local-model on this machine with llama.cpp's llama-server, mlx-lm's mlx_lm.server or LM Studio. Nothing runs until you ask.", '',
+  "Run a local-model on this machine with llama.cpp's llama-server or LM Studio. Nothing runs until you ask.", '',
   'Commands:',
-  `  setup   Probe hardware, pick a model, download/verify (llama-server/mlx) or load (lmstudio --parallel 1), start engine, save "${LOCAL_PROFILE_NAME}" profile.`,
-  '            --engine <name>      llama-server | mlx | lmstudio (default: first installed; mlx on Apple silicon)',
+  `  setup   Probe hardware, pick a model, download/verify (llama-server) or load (lmstudio --parallel 1), start engine, save "${LOCAL_PROFILE_NAME}" profile.`,
+  '            --engine <name>      llama-server | lmstudio (default: first installed)',
   '            --model <id>         bonsai-9b | ternary-bonsai-2-27b (default: largest that fits)',
   '            --model-file <path>  llama-server: use an existing .gguf instead of downloading',
   '            --model-key <key>    lmstudio: load this LM Studio model key (see `lms ls`)',
@@ -38,12 +38,12 @@ export const LOCAL_USAGE = [
   '            --yes                continue past memory or engine-version warnings',
   '            --json               print one JSON object',
   '  start   Start the engine with an already-downloaded model (same options as setup).',
-  '  stop    Stop what Xerxes started (llama-server, mlx_lm.server, or the LM Studio load/server).',
+  '  stop    Stop what Xerxes started (llama-server or the LM Studio load/server).',
   '  status  Show whether the engine is running and healthy (exit 0 running, 1 not). --json',
   '  doctor  Report hardware, chosen model, engine binary/version, model and server health. --json', '',
-  "Ternary local-model 2 27B downloads from Prism's Hugging Face repos at a pinned commit (Q2_0 GGUF for llama.cpp >= v0.7.0/b11555; 2-bit MLX for mlx-lm >= 0.32.2).",
+  "Ternary local-model 2 27B downloads from Prism's Hugging Face repos at a pinned commit (Q2_0 GGUF for llama.cpp >= v0.7.0/b11555).",
   'Other models need ~/.xerxes/daemon/config.json: { "runtime": { "local": { "models": { "bonsai-9b": { "url": "https://…", "sha256": "…" } } } } }',
-  'Settings under runtime.local: engine, llama_server_path, mlx_server_path, lms_path, models_dir, port (default 11581), ctx_size (up to 262144 for 27B).', '',
+  'Settings under runtime.local: engine, llama_server_path, lms_path, models_dir, port (default 11581), ctx_size (up to 262144 for 27B).', '',
 ].join('\n')
 
 export interface SaveLocalProfileInput {
@@ -52,11 +52,11 @@ export interface SaveLocalProfileInput {
 }
 export interface LocalCommandPorts {
   readonly hardware: () => Promise<HardwareProfile>; readonly fetch: FetchPort
-  readonly server: LocalServer; readonly mlx?: LocalServer; readonly lmstudio?: LmStudioEngine
+  readonly server: LocalServer; readonly lmstudio?: LmStudioEngine
   readonly catalog?: (config: LocalConfig) => Catalog; readonly loadedWindow?: (baseUrl: string) => Promise<LoadedWindows>
   readonly memoryFit?: {
     freeBytes(hw: HardwareProfile): Promise<number | undefined>; attention(modelPath: string): Promise<GgufAttention>
-    weightsBytes(modelPath: string): number; mlxAttention?(modelDir: string): Promise<GgufAttention>
+    weightsBytes(modelPath: string): number
   }
   saveProfile(input: SaveLocalProfileInput): Promise<void>; stdout(text: string): void; stderr(text: string): void
   readonly config: Record<string, unknown>; readonly env?: Record<string, string | undefined>
@@ -69,14 +69,13 @@ interface ParsedArgs {
 }
 interface LmTarget { readonly modelKey: string; readonly entry?: CatalogEntry; readonly contextLength?: number }
 type Chosen = { readonly ok: true; readonly entry: CatalogEntry; readonly warning?: string } | { readonly ok: false; readonly code: string; readonly message: string }
-type ManagedKind = 'llama-server' | 'mlx'
+type ManagedKind = 'llama-server'
 
 class CommandFailure extends Error {
   constructor(readonly code: string, message: string, readonly exit = 1) { super(message) }
 }
 
-const ENGINE_LABELS: Readonly<Record<LocalEngineName, string>> = { 'llama-server': 'llama-server', mlx: 'mlx_lm.server', lmstudio: 'LM Studio' }
-const mlxDir = (entry: CatalogEntry, cfg: LocalConfig): string => join(cfg.modelsDir, entry.mlx!.dirName)
+const ENGINE_LABELS: Readonly<Record<LocalEngineName, string>> = { 'llama-server': 'llama-server', lmstudio: 'LM Studio' }
 const startLmArgs = (t: LmTarget, cfg: LocalConfig, onProgress: (text: string) => void) => ({
   modelKey: t.modelKey, identifier: t.modelKey, ...(t.contextLength === undefined ? {} : { contextLength: t.contextLength }),
   ...(cfg.portExplicit ? { port: cfg.port } : {}), onProgress,
@@ -105,7 +104,7 @@ function parseArgs(argv: readonly string[]): ParsedArgs {
     if (flag === '--help' || flag === '-h') { help = true; continue }
     const spec = STRING_FLAGS[flag]
     if (spec !== undefined) { const raw = val(), v = spec[2] ? raw?.trim() : raw; if (!v) return err(spec[1]); opts[spec[0]] = v; continue }
-    if (flag === '--engine') { try { opts.engine = parseEngine(val(), '--engine'); continue } catch { return err('--engine must be llama-server, mlx or lmstudio') } }
+    if (flag === '--engine') { try { opts.engine = parseEngine(val(), '--engine'); continue } catch { return err('--engine must be llama-server or lmstudio') } }
     if (flag === '--ctx-size') { try { opts.ctxSize = parseCtxSize(val(), '--ctx-size'); continue } catch (e) { return err(e instanceof Error ? e.message : '--ctx-size needs a number') } }
     if (arg.startsWith('-')) return err(`Unknown option: ${arg}`)
     if (opts.sub !== undefined) return err(`Unexpected argument: ${arg}`)
@@ -119,7 +118,7 @@ const describeError = (e: unknown): { code: string; message: string } =>
     : e instanceof ValidationError ? { code: 'INVALID_CONFIG', message: e.message } : { code: 'ERROR', message: errorMessage(e) }
 
 const hardwareJson = (hw: HardwareProfile): Record<string, unknown> => ({
-  platform: hw.platform, arch: hw.arch, total_mem_bytes: hw.totalMemBytes, apple_silicon: hw.appleSilicon,
+  platform: hw.platform, arch: hw.arch, total_mem_bytes: hw.totalMemBytes, apple_silicon: false,
   gpu: { vendor: hw.gpu.vendor, ...(hw.gpu.name === undefined ? {} : { name: hw.gpu.name }), ...(hw.gpu.vramBytes === undefined ? {} : { vram_bytes: hw.gpu.vramBytes }) },
 })
 const hardwareLine = (hw: HardwareProfile): string =>
@@ -201,19 +200,18 @@ export async function runLocalCommand(argv: string[], ports: LocalCommandPorts):
       const engine = chosen ?? await defaultEngine(args)
       if (engine !== 'lmstudio' && args.modelKey !== undefined) return fail('USAGE', `--model-key applies to --engine lmstudio; ${ENGINE_LABELS[engine]} takes --model.`, 2)
       if (engine !== 'llama-server' && args.modelFile !== undefined) {
-        return fail('USAGE', `--model-file applies to llama-server; ${ENGINE_LABELS[engine]} ${engine === 'lmstudio' ? 'loads from its own library (use --model-key)' : 'downloads its model folder'}.`, 2)
+        return fail('USAGE', `--model-file applies to llama-server; ${ENGINE_LABELS[engine]} loads from its own library (use --model-key).`, 2)
       }
       if (chosen === undefined) progress(`Engine: ${ENGINE_LABELS[engine]} (set --engine or runtime.local.engine to choose another)`)
       const table: Record<LocalEngineName, Record<'setup' | 'start' | 'doctor', () => Promise<number>>> = {
         'llama-server': { setup: () => setupManaged('llama-server', ports.server, args, cfg, catalog, chosen === undefined), start: () => startManaged('llama-server', ports.server, args, cfg, catalog), doctor: () => doctorLlama(args, cfg, catalog) },
-        mlx: { setup: () => setupManaged('mlx', requirePort(ports.mlx, 'mlx'), args, cfg, catalog, false), start: () => startManaged('mlx', requirePort(ports.mlx, 'mlx'), args, cfg, catalog), doctor: () => doctorMlx(args, cfg, catalog, requirePort(ports.mlx, 'mlx')) },
         lmstudio: { setup: () => setupLmStudio(args, cfg, catalog, requirePort(ports.lmstudio, 'LM Studio')), start: () => startLmStudio(args, cfg, catalog, requirePort(ports.lmstudio, 'LM Studio')), doctor: () => doctorLmStudio(args, cfg, catalog, requirePort(ports.lmstudio, 'LM Studio')) },
       }
       return await table[engine][args.sub]()
     }
     if (args.sub === 'stop') {
       const rec = await recordedEngine(chosen)
-      return rec.engine === 'lmstudio' ? await stopLmStudio(requirePort(ports.lmstudio, 'LM Studio')) : await stopManaged(rec.engine === 'mlx' ? requirePort(ports.mlx, 'mlx') : ports.server)
+      return rec.engine === 'lmstudio' ? await stopLmStudio(requirePort(ports.lmstudio, 'LM Studio')) : await stopManaged(ports.server)
     }
     if (args.sub === 'status') {
       const rec = await recordedEngine(chosen)
@@ -229,17 +227,14 @@ export async function runLocalCommand(argv: string[], ports: LocalCommandPorts):
   async function defaultEngine(parsed: ParsedArgs): Promise<LocalEngineName> {
     if (parsed.modelKey !== undefined) return 'lmstudio'
     if (parsed.modelFile !== undefined || (await ports.server.findBinary()) !== undefined) return 'llama-server'
-    if (ports.mlx !== undefined && (await ports.hardware()).appleSilicon && (await ports.mlx.findBinary()) !== undefined) return 'mlx'
     if (ports.lmstudio !== undefined && (await ports.lmstudio.findBinary()) !== undefined) return 'lmstudio'
     return 'llama-server'
   }
 
   async function recordedEngine(explicit: LocalEngineName | undefined): Promise<{ engine: LocalEngineName; status: ServerStatus }> {
     if (explicit === 'lmstudio') return { engine: 'lmstudio', status: await requirePort(ports.lmstudio, 'LM Studio').status() }
-    if (explicit === 'mlx') return { engine: 'mlx', status: await requirePort(ports.mlx, 'mlx').status() }
     const llama = await ports.server.status()
     if (explicit === 'llama-server' || llama.running || llama.stale) return { engine: 'llama-server', status: llama }
-    if (ports.mlx !== undefined) { const s = await ports.mlx.status(); if (s.running || s.stale) return { engine: 'mlx', status: s } }
     if (ports.lmstudio !== undefined) { const s = await ports.lmstudio.status(); if (s.running || s.stale) return { engine: 'lmstudio', status: s } }
     return { engine: 'llama-server', status: llama }
   }
@@ -251,28 +246,23 @@ export async function runLocalCommand(argv: string[], ports: LocalCommandPorts):
     throw new CommandFailure(result.reason === 'too-old' ? 'ENGINE_TOO_OLD' : 'ENGINE_VERSION_UNKNOWN', `${problem} ${upgrade} If this build does run the model (Prism's own builds report other numbers), pass --yes.`)
   }
 
-  async function checkEngineVersion(engine: ManagedKind, entry: CatalogEntry, server: LocalServer, parsed: ParsedArgs): Promise<void> {
-    if (engine === 'llama-server' && entry.minLlamaCpp !== undefined) {
+  async function checkEngineVersion(entry: CatalogEntry, server: LocalServer, parsed: ParsedArgs): Promise<void> {
+    if (entry.minLlamaCpp !== undefined) {
       const min = entry.minLlamaCpp, text = await server.version()
       requireVersion('llama-server', text === undefined ? { ok: false, reason: 'unknown' } : checkLlamaCpp(parseLlamaCppVersion(text), min),
         `llama.cpp build b${min.build} (release v${min.version}) or newer; older builds load it and write gibberish`,
-        'Update llama.cpp (`brew upgrade llama.cpp`, or a release from https://github.com/ggml-org/llama.cpp/releases).', parsed)
-    } else if (engine === 'mlx' && entry.mlx?.minMlxLm !== undefined) {
-      const text = await server.version()
-      requireVersion('mlx-lm', checkMlxLm(text === undefined ? undefined : parseMlxLmVersion(text), entry.mlx.minMlxLm),
-        `mlx-lm ${entry.mlx.minMlxLm} or newer`, 'Update it with `uv tool upgrade mlx-lm` (or `pip install -U mlx-lm`).', parsed)
+        'Update llama.cpp from https://github.com/ggml-org/llama.cpp/releases.', parsed)
     }
   }
 
-  async function engineWindow(engine: ManagedKind, entry: CatalogEntry, cfg: LocalConfig, hw: HardwareProfile, modelPath: string): Promise<number> {
+  async function engineWindow(entry: CatalogEntry, cfg: LocalConfig, hw: HardwareProfile, modelPath: string): Promise<number> {
     const fixed = launchCtxSize(entry, cfg), fit = ports.memoryFit
-    const readShape = engine === 'llama-server' ? (fit ? () => fit.attention(modelPath) : undefined) : (fit?.mlxAttention ? () => fit.mlxAttention!(modelPath) : undefined)
-    if (cfg.ctxSize !== undefined || fit === undefined || readShape === undefined) return fixed
+    if (cfg.ctxSize !== undefined || fit === undefined) return fixed
     let shape: GgufAttention
-    try { shape = await readShape() } catch (e) { progress(`Using the ${fixed}-token window: ${errorMessage(e)}`); return fixed }
+    try { shape = await fit.attention(modelPath) } catch (e) { progress(`Using the ${fixed}-token window: ${errorMessage(e)}`); return fixed }
     const free = await fit.freeBytes(hw)
     if (free === undefined) { progress(`Using the ${fixed}-token window: free memory could not be measured.`); return fixed }
-    const weightsBytes = engine === 'llama-server' ? fit.weightsBytes(modelPath) : entry.mlx!.files.reduce((s, f) => s + f.bytes, 0)
+    const weightsBytes = fit.weightsBytes(modelPath)
     const res = fitWindow({ freeBytes: free, weightsBytes, kvBytesPerToken: shape.kvBytesPerToken, maxWindow: entry.nativeContext ?? shape.contextLength ?? fixed })
     progress(res.fits
       ? `Window: ${res.ctxSize} tokens, sized from ${formatGiB(free)} free (${Math.round(shape.kvBytesPerToken / 1024)} KiB of cache per token). Set runtime.local.ctx_size to choose another.`
@@ -284,44 +274,30 @@ export async function runLocalCommand(argv: string[], ports: LocalCommandPorts):
     if (ports.confirm !== undefined && !parsed.yes && !(await ports.confirm(prompt))) throw new CommandFailure('CANCELLED', 'Setup cancelled; nothing was downloaded.')
   }
 
-  function downloadFile(destDir: string, fileName: string, source: ModelSource, label: string, minBytes = 0) {
+  function downloadFile(destDir: string, fileName: string, source: ModelSource, label: string) {
     let lastStep = -1
     return ensureModelFile({
       destDir, fileName, source, fetch: ports.fetch, ...(ports.signal === undefined ? {} : { signal: ports.signal }),
       onProgress: ({ receivedBytes, totalBytes }) => {
-        if (totalBytes === undefined || totalBytes < minBytes) return
+        if (totalBytes === undefined || totalBytes <= 0) return
         const step = Math.floor((receivedBytes / totalBytes) * 20)
         if (step !== lastStep) { lastStep = step; progress(`Downloading ${label}: ${step * 5}% (${formatGiB(receivedBytes)} / ${formatGiB(totalBytes)})`) }
       },
     })
   }
 
-  async function verifyMlxBuild(entry: CatalogEntry, cfg: LocalConfig) {
-    const build = entry.mlx!, dir = mlxDir(entry, cfg)
-    const items = await Promise.all(build.files.map(async file => {
-      const source: ModelSource = { url: huggingFaceUrl(build, file.path), sha256: file.sha256, bytes: file.bytes }
-      return { file, path: join(dir, file.path), source, check: await verifyModelFile(join(dir, file.path), source) }
-    }))
-    return { build, dir, items }
-  }
-
-  function selectBuildEntry(parsed: ParsedArgs, catalog: readonly CatalogEntry[], hw: HardwareProfile, kind: 'mlx' | 'lmstudio'): CatalogEntry {
+  function selectLmStudioEntry(parsed: ParsedArgs, catalog: readonly CatalogEntry[], hw: HardwareProfile): CatalogEntry {
     if (parsed.model !== undefined) {
       const named = catalog.find(c => c.id === parsed.model)
-      if (named !== undefined && named[kind] === undefined) {
-        throw new CommandFailure(kind === 'mlx' ? 'NO_MLX_BUILD' : 'NO_LMSTUDIO_BUILD',
-          kind === 'mlx' ? `${named.id} has no MLX build in the catalog. Use --engine llama-server or lmstudio.` : `${named.id} has no LM Studio model key in the catalog. Pass --model-key with its key from \`lms ls\`.`)
+      if (named !== undefined && named.lmstudio === undefined) {
+        throw new CommandFailure('NO_LMSTUDIO_BUILD',
+          `${named.id} has no LM Studio model key in the catalog. Pass --model-key with its key from \`lms ls\`.`)
       }
     }
-    const chosen = chooseEntry(parsed.model, catalog.flatMap(e => e[kind] === undefined ? [] : [{ ...e, minMemoryBytes: e[kind]!.minMemoryBytes }]), hw, parsed.yes)
-    if (!chosen.ok) throw new CommandFailure(chosen.code, kind === 'lmstudio' ? `${chosen.message} A smaller LM Studio model can be loaded with --model-key <key from \`lms ls\`>.` : chosen.message)
+    const chosen = chooseEntry(parsed.model, catalog.flatMap(e => e.lmstudio === undefined ? [] : [{ ...e, minMemoryBytes: e.lmstudio.minMemoryBytes }]), hw, parsed.yes)
+    if (!chosen.ok) throw new CommandFailure(chosen.code, `${chosen.message} A smaller LM Studio model can be loaded with --model-key <key from \`lms ls\`>.`)
     if (chosen.warning !== undefined) progress(chosen.warning)
     return chosen.entry
-  }
-
-  function mlxEntry(parsed: ParsedArgs, catalog: readonly CatalogEntry[], hw: HardwareProfile): CatalogEntry {
-    if (!hw.appleSilicon && !parsed.yes) throw new CommandFailure('UNSUPPORTED', 'mlx_lm.server runs on Apple silicon only. Use --engine llama-server on this machine.')
-    return selectBuildEntry(parsed, catalog, hw, 'mlx')
   }
 
   async function probedWindow(baseUrl: string, model: string): Promise<number | undefined> {
@@ -333,103 +309,79 @@ export async function runLocalCommand(argv: string[], ports: LocalCommandPorts):
 
   async function setupManaged(engine: ManagedKind, server: LocalServer, parsed: ParsedArgs, cfg: LocalConfig, catalog: readonly CatalogEntry[], auto: boolean): Promise<number> {
     const hw = await probeHw()
-    let entry: CatalogEntry
-    if (engine === 'llama-server') {
-      const chosen = chooseEntry(parsed.model, catalog, hw, parsed.yes)
-      if (!chosen.ok) return fail(chosen.code, chosen.message, 1, { hardware: hardwareJson(hw) })
-      if (chosen.warning !== undefined) progress(chosen.warning)
-      entry = chosen.entry
-    } else entry = mlxEntry(parsed, catalog, hw)
-    progress(`Model: ${entry.id}${engine === 'mlx' ? ' (MLX)' : ''}`)
-    if ((await server.findBinary()) === undefined) throw new CommandFailure('BINARY_NOT_FOUND', engine === 'mlx' ? MLX_INSTALL_HELP : auto ? NO_ENGINE_HELP : BINARY_INSTALL_HELP)
-    await checkEngineVersion(engine, entry, server, parsed)
+    const chosen = chooseEntry(parsed.model, catalog, hw, parsed.yes)
+    if (!chosen.ok) return fail(chosen.code, chosen.message, 1, { hardware: hardwareJson(hw) })
+    if (chosen.warning !== undefined) progress(chosen.warning)
+    const entry = chosen.entry
+    progress(`Model: ${entry.id}`)
+    if ((await server.findBinary()) === undefined) throw new CommandFailure('BINARY_NOT_FOUND', auto ? NO_ENGINE_HELP : BINARY_INSTALL_HELP)
+    await checkEngineVersion(entry, server, parsed)
 
     let modelPath: string, downloaded = false
-    if (engine === 'llama-server') {
-      if (parsed.modelFile !== undefined) modelPath = (await useExistingModelFile(parsed.modelFile)).path
-      else {
-        const source = entry.source
-        if (source === undefined) return fail('NO_SOURCE', noSourceGuidance(entry), 1, { model: entry.id })
-        if (!(await verifyModelFile(join(cfg.modelsDir, entry.fileName), source)).verified) {
-          await confirmDownload(`Download ${entry.id} (${source.bytes === undefined ? 'a large file' : formatGiB(source.bytes)}) from ${new URL(source.url).host}?`, parsed)
-        }
-        const file = await downloadFile(cfg.modelsDir, entry.fileName, source, entry.id)
-        modelPath = file.path; downloaded = !file.reused
-        progress(file.reused ? 'Model already downloaded and verified.' : 'Download verified (sha256 ok).')
+    if (parsed.modelFile !== undefined) modelPath = (await useExistingModelFile(parsed.modelFile)).path
+    else {
+      const source = entry.source
+      if (source === undefined) return fail('NO_SOURCE', noSourceGuidance(entry), 1, { model: entry.id })
+      if (!(await verifyModelFile(join(cfg.modelsDir, entry.fileName), source)).verified) {
+        await confirmDownload(`Download ${entry.id} (${source.bytes === undefined ? 'a large file' : formatGiB(source.bytes)}) from ${new URL(source.url).host}?`, parsed)
       }
-    } else {
-      const { build, dir, items } = await verifyMlxBuild(entry, cfg), missing = items.filter(i => !i.check.verified)
-      if (missing.length === 0) progress('Model already downloaded and verified.')
-      else {
-        await confirmDownload(`Download ${entry.id}'s MLX build (${formatGiB(missing.reduce((s, i) => s + i.file.bytes, 0))}) from huggingface.co (${build.repo})?`, parsed)
-        for (const item of missing) await downloadFile(dir, item.file.path, item.source, item.file.path, 100 * 1024 * 1024)
-        progress(`Download verified (sha256 ok for ${missing.length} file${missing.length === 1 ? '' : 's'}).`); downloaded = true
-      }
-      modelPath = dir
+      const file = await downloadFile(cfg.modelsDir, entry.fileName, source, entry.id)
+      modelPath = file.path; downloaded = !file.reused
+      progress(file.reused ? 'Model already downloaded and verified.' : 'Download verified (sha256 ok).')
     }
 
     const current = await server.status()
     let started = false, port = cfg.port, ctxSize = launchCtxSize(entry, cfg)
     if (current.running) {
-      if (current.model !== modelPath) return fail('ALREADY_RUNNING', `${engine === 'mlx' ? 'mlx_lm.server' : 'A local server'} is already running with another model (${current.model}). Run \`xerxes local stop\` first.`, 1)
-      port = current.port ?? cfg.port; progress(`${engine === 'mlx' ? 'mlx_lm.server' : 'Server'} already running on port ${port}.`)
+      if (current.model !== modelPath) return fail('ALREADY_RUNNING', `A local server is already running with another model (${current.model}). Run \`xerxes local stop\` first.`, 1)
+      port = current.port ?? cfg.port; progress(`Server already running on port ${port}.`)
     } else {
-      ctxSize = await engineWindow(engine, entry, cfg, hw, modelPath)
+      ctxSize = await engineWindow(entry, cfg, hw, modelPath)
       progress(`Starting ${ENGINE_LABELS[engine]} on 127.0.0.1:${cfg.port} (loading the model can take a while)…`)
       port = (await server.start({ modelPath, port: cfg.port, ctxSize })).port ?? cfg.port; started = true
     }
 
-    const baseUrl = `http://127.0.0.1:${port}/v1`, contextLimit = engine === 'llama-server' ? (await probedWindow(baseUrl, entry.id)) ?? ctxSize : ctxSize
-    const profileModel = engine === 'llama-server' ? entry.id : modelPath
+    const baseUrl = `http://127.0.0.1:${port}/v1`, contextLimit = (await probedWindow(baseUrl, entry.id)) ?? ctxSize
+    const profileModel = entry.id
     await saveLocal(baseUrl, profileModel, contextLimit)
     return emit(
-      { engine, model: profileModel, ...(engine === 'llama-server' ? { model_path: modelPath } : { model_id: entry.id }), port, base_url: baseUrl, profile: LOCAL_PROFILE_NAME, context_length: contextLimit, downloaded, started },
-      `Local engine ready: ${entry.id} ${engine === 'llama-server' ? `at ${baseUrl}` : `in mlx_lm.server at ${baseUrl}`} (${contextLimit}-token window)\nSaved provider profile "${LOCAL_PROFILE_NAME}" (data trust: local, prompt profile: lean).`,
+      { engine, model: profileModel, model_path: modelPath, port, base_url: baseUrl, profile: LOCAL_PROFILE_NAME, context_length: contextLimit, downloaded, started },
+      `Local engine ready: ${entry.id} at ${baseUrl} (${contextLimit}-token window)\nSaved provider profile "${LOCAL_PROFILE_NAME}" (data trust: local, prompt profile: lean).`,
     )
   }
 
   async function startManaged(engine: ManagedKind, server: LocalServer, parsed: ParsedArgs, cfg: LocalConfig, catalog: readonly CatalogEntry[]): Promise<number> {
-    const current = await server.status(), ef = engine === 'llama-server' ? {} : { engine }
-    if (current.running) return emit({ already_running: true, ...ef, ...statusJson(current) }, `Already running: ${statusLine(current, engine)}`)
+    const current = await server.status()
+    if (current.running) return emit({ already_running: true, ...statusJson(current) }, `Already running: ${statusLine(current, engine)}`)
     const hw = await ports.hardware()
-    let entry: CatalogEntry, modelPath: string
-    if (engine === 'llama-server') {
-      const chosen = chooseEntry(parsed.model, catalog, hw, parsed.yes)
-      if (!chosen.ok) throw new CommandFailure(chosen.code, chosen.message)
-      if (chosen.warning !== undefined) progress(chosen.warning)
-      entry = chosen.entry
-      if (parsed.modelFile !== undefined) modelPath = (await useExistingModelFile(parsed.modelFile)).path
-      else {
-        modelPath = join(cfg.modelsDir, entry.fileName)
-        if (entry.source !== undefined) {
-          const c = await verifyModelFile(modelPath, entry.source)
-          if (!c.present) throw new CommandFailure('MODEL_MISSING', `${entry.id} is not downloaded (${modelPath}). Run \`xerxes local setup\` first.`)
-          if (!c.verified) throw new CommandFailure('MODEL_NOT_VERIFIED', `${modelPath} does not match the configured sha256. Delete it and run \`xerxes local setup\` again.`)
-        } else {
-          if ((await useExistingModelFile(modelPath).catch(() => undefined)) === undefined) throw new CommandFailure('MODEL_MISSING', `No model file at ${modelPath}. ${noSourceGuidance(entry)}`)
-          progress(`Using ${modelPath} without a configured sha256, so it is not verified.`)
-        }
+    const chosen = chooseEntry(parsed.model, catalog, hw, parsed.yes)
+    if (!chosen.ok) throw new CommandFailure(chosen.code, chosen.message)
+    if (chosen.warning !== undefined) progress(chosen.warning)
+    const entry = chosen.entry
+    let modelPath: string
+    if (parsed.modelFile !== undefined) modelPath = (await useExistingModelFile(parsed.modelFile)).path
+    else {
+      modelPath = join(cfg.modelsDir, entry.fileName)
+      if (entry.source !== undefined) {
+        const c = await verifyModelFile(modelPath, entry.source)
+        if (!c.present) throw new CommandFailure('MODEL_MISSING', `${entry.id} is not downloaded (${modelPath}). Run \`xerxes local setup\` first.`)
+        if (!c.verified) throw new CommandFailure('MODEL_NOT_VERIFIED', `${modelPath} does not match the configured sha256. Delete it and run \`xerxes local setup\` again.`)
+      } else {
+        if ((await useExistingModelFile(modelPath).catch(() => undefined)) === undefined) throw new CommandFailure('MODEL_MISSING', `No model file at ${modelPath}. ${noSourceGuidance(entry)}`)
+        progress(`Using ${modelPath} without a configured sha256, so it is not verified.`)
       }
-    } else {
-      entry = mlxEntry(parsed, catalog, hw)
-      const { dir, items } = await verifyMlxBuild(entry, cfg)
-      for (const i of items) {
-        if (!i.check.present) throw new CommandFailure('MODEL_MISSING', `${entry.id}'s MLX build is not downloaded (${i.path} is missing). Run \`xerxes local setup --engine mlx\` first.`)
-        if (!i.check.verified) throw new CommandFailure('MODEL_NOT_VERIFIED', `${i.path} does not match its pinned sha256. Delete it and run \`xerxes local setup --engine mlx\` again.`)
-      }
-      modelPath = dir
     }
-    await checkEngineVersion(engine, entry, server, parsed)
+    await checkEngineVersion(entry, server, parsed)
     progress(`Starting ${ENGINE_LABELS[engine]} on 127.0.0.1:${cfg.port}…`)
-    const result = await server.start({ modelPath, port: cfg.port, ctxSize: await engineWindow(engine, entry, cfg, hw, modelPath) })
-    return emit({ already_running: false, ...ef, model_id: entry.id, ...statusJson(result) }, `Started: ${statusLine(result, engine)}`)
+    const result = await server.start({ modelPath, port: cfg.port, ctxSize: await engineWindow(entry, cfg, hw, modelPath) })
+    return emit({ already_running: false, model_id: entry.id, ...statusJson(result) }, `Started: ${statusLine(result, engine)}`)
   }
 
   async function stopManaged(server: LocalServer): Promise<number> {
-    const label = ENGINE_LABELS[server.engine], ef = server.engine === 'llama-server' ? {} : { engine: server.engine }, r = await server.stop()
-    if (r.stopped) return emit({ stopped: true, ...ef, pid: r.pid, forced: r.forced }, `Stopped local ${label} (pid ${r.pid}).`)
+    const label = ENGINE_LABELS[server.engine], r = await server.stop()
+    if (r.stopped) return emit({ stopped: true, pid: r.pid, forced: r.forced }, `Stopped local ${label} (pid ${r.pid}).`)
     const text = r.reason === 'not-running' ? 'No local server is running.' : r.reason === 'stale' ? 'The recorded local server was already gone; cleaned up its record.' : `Pid ${r.pid} is no longer the Xerxes ${label}, so it was NOT signalled; its record was removed.`
-    return emit({ stopped: false, ...ef, reason: r.reason, ...(r.pid === undefined ? {} : { pid: r.pid }) }, text)
+    return emit({ stopped: false, reason: r.reason, ...(r.pid === undefined ? {} : { pid: r.pid }) }, text)
   }
 
   function lmStudioTarget(parsed: ParsedArgs, cfg: LocalConfig, catalog: readonly CatalogEntry[], hw: HardwareProfile): LmTarget {
@@ -439,7 +391,7 @@ export async function runLocalCommand(argv: string[], ports: LocalCommandPorts):
       const contextLength = entry === undefined ? cfg.ctxSize : launchCtxSize(entry, cfg)
       return { modelKey: parsed.modelKey, ...(entry === undefined ? {} : { entry }), ...(contextLength === undefined ? {} : { contextLength }) }
     }
-    const entry = selectBuildEntry(parsed, catalog, hw, 'lmstudio'), modelKey = entry.lmstudio?.modelKey
+    const entry = selectLmStudioEntry(parsed, catalog, hw), modelKey = entry.lmstudio?.modelKey
     if (modelKey === undefined) throw new CommandFailure('NO_LMSTUDIO_BUILD', `${entry.id} has no LM Studio model key.`)
     return { modelKey, entry, contextLength: launchCtxSize(entry, cfg) }
   }
@@ -510,26 +462,6 @@ export async function runLocalCommand(argv: string[], ports: LocalCommandPorts):
       `LM Studio:    ${info === undefined ? 'n/a' : info.running ? `server running on port ${info.port ?? '?'}` : 'server not running'}`,
       `Model:        ${target === undefined ? 'n/a' : found !== undefined ? `in LM Studio's library (${target.modelKey})` : `missing from LM Studio's library (${target.modelKey})`}`,
       `Xerxes load:  ${statusLine(server, 'lmstudio')}`, ready ? 'Ready: run `xerxes local setup --engine lmstudio`.' : 'Not ready yet.',
-    ])
-  }
-
-  async function doctorMlx(parsed: ParsedArgs, cfg: LocalConfig, catalog: readonly CatalogEntry[], server: LocalServer): Promise<number> {
-    const hw = await ports.hardware(), picked = tryCommand(() => mlxEntry(parsed, catalog, hw)), entry = picked.value
-    const binary = await server.findBinary(), vText = binary === undefined ? undefined : await server.version()
-    const version = vText === undefined ? undefined : parseMlxLmVersion(vText), vc = entry?.mlx === undefined ? undefined : checkMlxLm(version, entry.mlx.minMlxLm)
-    const built = entry?.mlx === undefined ? undefined : await verifyMlxBuild(entry, cfg)
-    const verified = built ? built.items.filter(i => i.check.verified).length : 0, total = built ? built.items.length : 0, status = await server.status()
-    const ready = entry !== undefined && binary !== undefined && vc?.ok === true && verified === total
-    return emitDoctor('mlx', hw, ready, status, {
-      selection: entry === undefined ? { ok: false, reason: picked.error ?? 'no model' } : { ok: true, model: entry.id },
-      mlx_server: { found: binary !== undefined, ...(binary === undefined ? {} : { path: binary }), ...(version === undefined ? {} : { mlx_lm_version: version }), ...(vc === undefined || binary === undefined ? {} : { new_enough: vc.ok }) },
-      model: entry === undefined ? { id: null, present: false } : { id: entry.id, label: entry.label, path: mlxDir(entry, cfg), files_verified: verified, files_total: total, ...(entry.mlx === undefined ? {} : { bytes: entry.mlx.files.reduce((s, f) => s + f.bytes, 0) }) },
-    }, [
-      `Hardware:      ${hardwareLine(hw)}`,
-      `Model choice:  ${entry === undefined ? `none (${picked.error ?? 'no model'})` : `${entry.id} (MLX)`}`,
-      `mlx_lm.server: ${binary === undefined ? `NOT FOUND (${MLX_INSTALL_HELP})` : `${binary}${version === undefined ? ' (version unreadable)' : ` (mlx-lm ${version}${vc?.ok === false ? `, needs ${entry?.mlx?.minMlxLm} or newer` : ''})`}`}`,
-      `Model files:   ${entry === undefined ? 'n/a' : `${verified} of ${total} verified (${mlxDir(entry, cfg)})`}`,
-      `Server:        ${statusLine(status, 'mlx')}`, ready ? 'Ready: run `xerxes local start --engine mlx`.' : 'Not ready yet: run `xerxes local setup --engine mlx`.',
     ])
   }
 

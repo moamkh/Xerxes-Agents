@@ -13,7 +13,7 @@ import { installWindowsAppUpdate, validateWindowsPackage, windowsSwapScript, typ
 
 const CURRENT = '0.8.9', NEXT = '0.9.0', TAG = `v${NEXT}`
 const ASSET_NAME = `Xerxes-Agents-${NEXT}-Windows-x64.zip`
-const ASSET_URL = `https://github.com/erfanzar/Xerxes-Agents/releases/download/${TAG}/${ASSET_NAME}`
+const ASSET_URL = `https://github.com/moamkh/Xerxes-Agents/releases/download/${TAG}/${ASSET_NAME}`
 const roots: string[] = []
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
 
@@ -99,7 +99,7 @@ function options(installRoot: string, payload: Buffer, spawned: string[][], over
 
 function release(extra: Record<string, unknown> = {}) {
   return {
-    tag_name: TAG, draft: false, prerelease: false, html_url: `https://github.com/erfanzar/Xerxes-Agents/releases/tag/${TAG}`, body: 'Windows update', assets: [{ name: ASSET_NAME, browser_download_url: ASSET_URL, size: 1234, digest: `sha256:${'a'.repeat(64)}` }], ...extra,
+    tag_name: TAG, draft: false, prerelease: false, html_url: `https://github.com/moamkh/Xerxes-Agents/releases/tag/${TAG}`, body: 'Windows update', assets: [{ name: ASSET_NAME, browser_download_url: ASSET_URL, size: 1234, digest: `sha256:${'a'.repeat(64)}` }], ...extra,
   }
 }
 const github = (body: unknown) => async () => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
@@ -114,11 +114,22 @@ describe('Windows release selection', () => {
     await expect(checkForAppUpdate({ currentVersion: CURRENT, platform: 'win32', arch: 'x64', fetch: github(release({ tag_name: 'v0.9.0-rc.1' })) })).rejects.toThrow('unexpected tag')
   })
 
+  test('rejects upstream ZIP assets, oversized metadata, and downgrades', async () => {
+    const options = { currentVersion: CURRENT, platform: 'win32', arch: 'x64' }
+    const asset = { name: ASSET_NAME, browser_download_url: ASSET_URL, size: 1234, digest: `sha256:${'a'.repeat(64)}` }
+    const upstream = { ...asset, browser_download_url: ASSET_URL.replace('/moamkh/', '/erfanzar/') }
+    await expect(checkForAppUpdate({ ...options, fetch: github(release({ assets: [upstream] })) })).rejects.toThrow('trusted moamkh/Xerxes-Agents')
+    for (const size of [0, -1, 123.5, 1024 ** 3 + 1]) {
+      await expect(checkForAppUpdate({ ...options, fetch: github(release({ assets: [{ ...asset, size }] })) })).rejects.toThrow('size')
+    }
+    expect(await checkForAppUpdate({ ...options, currentVersion: '1.0.0', fetch: github(release()) })).toEqual({ kind: 'current', version: '1.0.0' })
+  })
+
   test('reports a missing artifact and rejects an untrusted URL or missing GitHub digest', async () => {
     const missing = await checkForAppUpdate({ currentVersion: CURRENT, platform: 'win32', arch: 'x64', fetch: github(release({ assets: [] })) })
     expect(missing).toMatchObject({ kind: 'available', release: { version: NEXT } })
     expect(missing.kind === 'available' && missing.release.asset).toBeUndefined()
-    await expect(checkForAppUpdate({ currentVersion: CURRENT, platform: 'win32', arch: 'x64', fetch: github(release({ assets: [{ name: ASSET_NAME, browser_download_url: 'https://example.com/update.zip', size: 1234, digest: `sha256:${'a'.repeat(64)}` }] })) })).rejects.toThrow('trusted Xerxes-Agents')
+    await expect(checkForAppUpdate({ currentVersion: CURRENT, platform: 'win32', arch: 'x64', fetch: github(release({ assets: [{ name: ASSET_NAME, browser_download_url: 'https://example.com/update.zip', size: 1234, digest: `sha256:${'a'.repeat(64)}` }] })) })).rejects.toThrow('trusted moamkh/Xerxes-Agents')
     await expect(checkForAppUpdate({ currentVersion: CURRENT, platform: 'win32', arch: 'x64', fetch: github(release({ assets: [{ name: ASSET_NAME, browser_download_url: ASSET_URL, size: 1234 }] })) })).rejects.toThrow('SHA-256 digest')
   })
 })
@@ -147,7 +158,9 @@ describe('Windows package install', () => {
     await expect(installWindowsAppUpdate({ ...base, asset: { ...base.asset, sha256: 'b'.repeat(64) } })).rejects.toThrow('checksum')
     await expect(installWindowsAppUpdate({ ...base, asset: { ...base.asset, size: payload.length + 1 } })).rejects.toThrow('incomplete')
     await expect(installWindowsAppUpdate({ ...base, asset: { ...base.asset, size: 1024 * 1024 * 1024 + 1 } })).rejects.toThrow('size')
-    await expect(installWindowsAppUpdate({ ...base, asset: { ...base.asset, url: 'https://example.com/update.zip' } })).rejects.toThrow('trusted URL')
+    for (const url of ['https://example.com/update.zip', ASSET_URL.replace('/moamkh/', '/erfanzar/')]) {
+      await expect(installWindowsAppUpdate({ ...base, asset: { ...base.asset, url } })).rejects.toThrow('trusted URL')
+    }
     await expect(installWindowsAppUpdate(options(install, zip(packageEntries('0.9.1')), spawned))).rejects.toThrow(`version is not ${NEXT}`)
     const invalid = await installed('Xerxes Agents\n')
     let fetched = false

@@ -1,8 +1,9 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { completionEdit, completionItemsOf, completionPrefix, cursorPosition, filterCompletions, newlineIndent, shouldComplete } from '../src/desktop/renderer/codeCompletion.js'
@@ -83,9 +84,31 @@ test('the host completes on unsaved text and answers workspace/configuration wit
 test('the Python server install refuses low disk and checksum mismatches without leaving files', () => withTempDir(async home => {
   let fetched = 0
   const fetchFake = async () => { fetched++; return new Response('not the pinned archive') }
-  await expect(installPythonLsp(home, { platform: 'darwin', arch: 'arm64', freeBytes: async () => 2 * 1024 ** 3, fetch: fetchFake })).rejects.toThrow('less than 3 GB')
+  await expect(installPythonLsp(home, { platform: 'win32', arch: 'x64', freeBytes: async () => 2 * 1024 ** 3, fetch: fetchFake })).rejects.toThrow('less than 3 GB')
   expect(fetched).toBe(0)
-  await expect(installPythonLsp(home, { platform: 'darwin', arch: 'arm64', freeBytes: async () => 50 * 1024 ** 3, fetch: fetchFake })).rejects.toThrow('checksum mismatch')
+  await expect(installPythonLsp(home, { platform: 'win32', arch: 'x64', freeBytes: async () => 50 * 1024 ** 3, fetch: fetchFake })).rejects.toThrow('checksum mismatch')
   expect(await Array.fromAsync(new Bun.Glob('**/*').scan({ cwd: join(home, 'lsp', 'python'), onlyFiles: true }))).toEqual([])
   await expect(installPythonLsp(home, { platform: 'plan9', arch: 'mips' })).rejects.toThrow('not available')
 }, 'xerxes-pylsp-'))
+
+test('Windows completion installs the verified x64 ZIP member once and uses node.exe', () => withTempDir(async home => {
+  const digest = new Bun.CryptoHasher('sha256').update('fixture').digest('hex')
+  const downloads: string[] = []
+  const ports = {
+    platform: 'win32', arch: 'x64', freeBytes: async () => 10 * 1024 ** 3,
+    digests: { node: { 'win32-x64': digest }, basedpyright: digest },
+    fetch: async (url: string) => { downloads.push(url); return new Response('fixture') },
+    extract: async (archive: string, dest: string, members: readonly string[]) => {
+      const zip = archive.endsWith('.zip')
+      const dir = zip ? 'node-v22.21.1-win-x64' : 'package'
+      expect(members).toEqual(zip ? [dir + '/node.exe'] : [])
+      await mkdir(join(dest, dir))
+      await writeFile(join(dest, dir, zip ? 'node.exe' : 'langserver.index.js'), 'fixture')
+    },
+  }
+  const paths = await installPythonLsp(home, ports)
+  expect(paths.node).toEndWith('node.exe')
+  expect(await installPythonLsp(home, ports)).toEqual(paths)
+  expect(downloads).toHaveLength(2)
+  expect(downloads[0]).toBe('https://nodejs.org/dist/v22.21.1/node-v22.21.1-win-x64.zip')
+}, 'xerxes-completion-win-'))

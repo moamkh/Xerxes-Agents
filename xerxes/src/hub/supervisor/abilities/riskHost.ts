@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { lstatSync, realpathSync } from 'node:fs'
 import { lstat, realpath, rmdir, unlink } from 'node:fs/promises'
@@ -119,7 +120,7 @@ export async function executeSafeGitPush(request: Pick<GitPushRequest, 'workspac
   const canonicalRoot = await realpath(request.workspaceRoot), bounded = boundedAbort(signal, Math.max(1000, Math.min(timeoutMs, 120_000)))
   const env: Record<string, string> = {}
   for (const k of SCRUBBED_ENV) { const v = process.env[k]; if (typeof v === 'string' && v.length > 0) env[k] = v }
-  env.PATH ??= '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin'; env.GIT_TERMINAL_PROMPT = '0'; env.LC_ALL = 'C'
+  env.PATH ??= '/usr/local/bin:/usr/bin:/bin'; env.GIT_TERMINAL_PROMPT = '0'; env.LC_ALL = 'C'
   const child = Bun.spawn(['git', '-c', 'core.hooksPath=/dev/null', 'push', request.remote, `HEAD:refs/heads/${request.branch}`], { cwd: canonicalRoot, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', env, windowsHide: true })
   const kill = () => { try { child.kill('SIGKILL') } catch { /* ignore */ } }
   bounded.addEventListener('abort', kill, { once: true })

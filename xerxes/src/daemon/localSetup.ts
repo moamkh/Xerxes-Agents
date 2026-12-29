@@ -1,17 +1,18 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { randomUUID } from 'node:crypto'
 
 const NO_ENGINE_HELP =
-  'No local engine was found. Install one, in the order Xerxes prefers them: llama.cpp (`brew install llama.cpp`, ' +
-  'v0.7.0 or newer for Ternary local-model 2 27B), mlx-lm on Apple silicon (`uv tool install mlx-lm`, 0.32.2 or newer), ' +
+  'No local engine was found. Install the Windows build of llama.cpp from https://github.com/ggml-org/llama.cpp/releases ' +
+  '(v0.7.0 or newer for Ternary local-model 2 27B) ' +
   'or LM Studio (https://lmstudio.ai). Then run `xerxes local setup` again.'
-const ENGINE_LABELS: Record<LocalEngine, string> = { 'llama-server': 'llama.cpp', mlx: 'MLX', lmstudio: 'LM Studio' }
+const ENGINE_LABELS: Record<LocalEngine, string> = { 'llama-server': 'llama.cpp', lmstudio: 'LM Studio' }
 const PERCENT = /:\s(\d{1,3})% \(/
 
 export type LocalCommandRunner = (argv: readonly string[], io: { stdout(text: string): void; stderr(text: string): void; readonly signal: AbortSignal }) => Promise<number>
-export type LocalEngine = 'llama-server' | 'mlx' | 'lmstudio'
+export type LocalEngine = 'llama-server' | 'lmstudio'
 interface JobBase { readonly id: string; readonly startedAt: number; readonly step: string }
 export type LocalSetupJob =
   | (JobBase & { readonly state: 'running'; readonly percent: number | null })
@@ -52,15 +53,14 @@ export function parseCommandJson(stdout: string): { ok: true; payload: Record<st
 }
 
 export function localStatusFromDoctor(payload: Readonly<Record<string, unknown>>): LocalStatus {
-  const name: LocalEngine = payload.engine === 'mlx' || payload.engine === 'lmstudio' ? payload.engine : 'llama-server'
-  const binary = rec(name === 'mlx' ? payload.mlx_server : name === 'lmstudio' ? payload.lms : payload.llama_server)
+  const name: LocalEngine = payload.engine === 'lmstudio' ? payload.engine : 'llama-server'
+  const binary = rec(name === 'lmstudio' ? payload.lms : payload.llama_server)
   const found = binary.found === true, newEnough = typeof binary.new_enough === 'boolean' ? binary.new_enough : null
-  const version = name === 'mlx' ? text(binary.mlx_lm_version) : text(binary.version) ?? (count(binary.build) === null ? null : `build ${String(binary.build)}`)
+  const version = text(binary.version) ?? (count(binary.build) === null ? null : `build ${String(binary.build)}`)
   const model = rec(payload.model), server = rec(payload.server), selection = rec(payload.selection), label = ENGINE_LABELS[name]
-  const downloaded = name === 'mlx' ? count(model.files_total) !== null && model.files_total !== 0 && model.files_verified === model.files_total
-    : name === 'lmstudio' ? model.present === true : model.verified === true || (model.verified === null && model.present === true)
+  const downloaded = name === 'lmstudio' ? model.present === true : model.verified === true || (model.verified === null && model.present === true)
   const blocker = !found ? NO_ENGINE_HELP
-    : newEnough === false ? `${label} ${version ?? ''} is older than this model needs. Update it (\`brew upgrade llama.cpp\` or \`uv tool upgrade mlx-lm\`), then check again.`.replace('  ', ' ')
+    : newEnough === false ? `${label} ${version ?? ''} is older than this model needs. Install the current Windows release, then check again.`.replace('  ', ' ')
       : selection.ok === false ? text(selection.reason) ?? 'No model fits this machine.' : null
   return {
     ready: payload.ready === true, engine: { name, label, found, version, newEnough },

@@ -1,8 +1,10 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 /** @jsxImportSource @opentui/react */
 import { compactObj, isPlainObject } from '../../client/wireSchema.js'
-import { MacOSScrollAccel, type KeyBinding, type KeyEvent, type ScrollBoxRenderable, type TextareaRenderable } from '@opentui/core'
+import { type KeyBinding, type KeyEvent, type ScrollBoxRenderable, type TextareaRenderable } from '@opentui/core'
+import { createWheelAcceleration } from '../lib/wheelAcceleration.js'
 import { useKeyboard, usePaste, useTerminalDimensions } from '@opentui/react'
 import { useStore } from '@nanostores/react'
 import { memo, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -1285,7 +1287,7 @@ function LiveTailFollower({ scrollRef }: { scrollRef: AppLayoutProps['transcript
   return null
 }
 
-export const createTranscriptScrollAcceleration = () => new MacOSScrollAccel({ A: 0.75, maxMultiplier: 5, tau: 3.2 })
+export const createTranscriptScrollAcceleration = createWheelAcceleration
 
 const MemoTranscriptRow = memo(function MemoTranscriptRow({
   cols, measureRef, row, t

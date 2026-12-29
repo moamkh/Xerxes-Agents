@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { afterEach, describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
@@ -166,9 +167,8 @@ describe('Desktop Settings, Dialogs & Copy UX fixes', () => {
     expect(busy).toContain('New blank task')
     expect(busy).not.toContain('New task…')
     const html = render(createElement(CommandPalette, { snap: makeSnapshot({ paletteOpen: true }) }))
-    const mac = process.platform === 'darwin'
-    expectMarkupContainsAll(html, [`<span class="command-palette__label">New task…</span><span class="prow__kbd">${mac ? '⌥⌘N' : 'Ctrl+Alt+N'}</span>`, `<span class="command-palette__label">New blank task</span><span class="prow__kbd">${mac ? '⌘N' : 'Ctrl+N'}</span>`, `<span class="command-palette__label">Settings…</span><span class="prow__kbd">${mac ? '⌘,' : 'Ctrl+,'}</span>`])
-    expect(html).not.toContain(`<span class="command-palette__label">New task…</span><span class="prow__kbd">${mac ? '⇧⌘N' : 'Ctrl+Shift+N'}</span>`)
+    expectMarkupContainsAll(html, [`<span class="command-palette__label">New task…</span><span class="prow__kbd">${'Ctrl+Alt+N'}</span>`, `<span class="command-palette__label">New blank task</span><span class="prow__kbd">${'Ctrl+N'}</span>`, `<span class="command-palette__label">Settings…</span><span class="prow__kbd">${'Ctrl+,'}</span>`])
+    expect(html).not.toContain(`<span class="command-palette__label">New task…</span><span class="prow__kbd">${'Ctrl+Shift+N'}</span>`)
   })
 
   test('Fix 9: Destructive & bulk actions use inline two-step confirmation without blocking window.confirm', () => {
@@ -277,9 +277,9 @@ describe('Desktop Settings, Dialogs & Copy UX fixes', () => {
     expect(intelSrc).not.toContain('this Mac')
     expect(AgentIntelligenceCard).toBeDefined()
 
-    setNavigatorPlatform('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
-    expect(localMachineLabel()).toBe('this Mac')
-    expect(localMachineLabel(true)).toBe('This Mac')
-    expect(localMachineNoun(true)).toBe('Mac')
+    setNavigatorPlatform('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')
+    expect(localMachineLabel()).toBe('this computer')
+    expect(localMachineLabel(true)).toBe('This computer')
+    expect(localMachineNoun(true)).toBe('Computer')
   })
 })

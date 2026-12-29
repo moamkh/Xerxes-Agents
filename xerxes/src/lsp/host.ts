@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { constants } from 'node:fs'
 import { openRegularFile } from '../security/regularFile.js'
 import { realpath } from 'node:fs/promises'

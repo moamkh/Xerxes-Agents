@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
@@ -35,9 +36,10 @@ describe('Desktop CSS & design system fixes', () => {
     expect(atelierCss).toContain('.scm-branches :is(input,button):focus-visible{outline:2px solid var(--x-accent)')
   })
 
-  test('macOS traffic-light clearance works in focus mode and scales with --ui-zoom', () => {
-    expectMarkupContainsAll(vibesCss, ['.atelier.atelier--focus:not(.app--no-traffic-lights) .chat__head.t3-topbar{padding-left:calc(84px / var(--ui-zoom, 1))}', '.atelier .t3-side__head{', 'padding:0 10px 0 calc(84px / var(--ui-zoom, 1))'])
-    expectNone(vibesCss, ['.atelier .atelier--focus', 'padding:0 10px 0 74px'])
+  test('Windows sidebars use compact insets without a reserved area for window controls', () => {
+    expect(atelierCss).toMatch(/\.side__head\{[^}]*padding:0 8px;/)
+    expect(vibesCss).toMatch(/\.t3-side__head\{[^}]*padding:0 10px;/)
+    for (const css of [atelierCss, vibesCss]) expectNone(css, ['app--no-traffic-lights', 'calc(84px / var(--ui-zoom', 'padding:0 10px 0 74px'])
   })
 
   test('Vibes & Neo pane backgrounds yield to [data-backdrop] and inset corner notches are neutralized', () => {
@@ -175,7 +177,7 @@ describe('Desktop CSS & design system fixes', () => {
   })
 
   test('data-font (--ui-small / --ui-font / --ui-large) scaling and peer CSS hooks are wired', () => {
-    expectMarkupContainsAll(vibesCss, ['.t3-thread__title{font:400 var(--ui-large)/1.3 var(--sans)', '.t3-breadcrumb__project{', 'font:400 var(--ui-large)/1 var(--sans)', '.menu .menu__item{min-height:30px;padding:0 10px;font:400 var(--ui-large)/1.2 var(--sans)}', '.t3-mpop__row.is-focused{background:var(--mac-control);color:var(--x-title)}', '.t3-breadcrumb__actions{width:24px;height:24px;min-width:24px}', '.vq__other-toggle{'])
+    expectMarkupContainsAll(vibesCss, ['.t3-thread__title{font:400 var(--ui-large)/1.3 var(--sans)', '.t3-breadcrumb__project{', 'font:400 var(--ui-large)/1 var(--sans)', '.menu .menu__item{min-height:30px;padding:0 10px;font:400 var(--ui-large)/1.2 var(--sans)}', '.t3-mpop__row.is-focused{background:var(--window-control);color:var(--x-title)}', '.t3-breadcrumb__actions{width:24px;height:24px;min-width:24px}', '.vq__other-toggle{'])
     expect(layoutCss).toContain('.modal__main :is(.modal__title,.hubphone>h3){font:600 calc(var(--ui-large) + 2px)/1.3 var(--sans)')
     expectMarkupContainsAll(appCss, ['.md ol { margin: 0 0 6px; padding-left: 22px; list-style: decimal; }', '.md ol > li::before { content: none; }'])
     expectMarkupContainsAll(atelierCss, ['.picker-layer>:is(.t3-scope-pop,.t3-add-pop,.t3-snooze-menu){pointer-events:auto;z-index:1}', '.atelier .learned-group__confirm{', '.atelier .learning-outcome{'])

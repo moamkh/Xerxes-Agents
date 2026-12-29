@@ -3,10 +3,11 @@ name: docx
 description: Read Word .docx text with the native ReadFile tool; create, edit, template and review .docx files with python-docx and LibreOffice.
 version: 1.0.0
 author: Nous Research (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [word, docx, documents, office, templates, productivity]
 source: https://github.com/NousResearch/hermes-agent/tree/main/skills/productivity/docx
 ---
+<!-- Modified for the Windows edition. -->
 
 # Docx
 

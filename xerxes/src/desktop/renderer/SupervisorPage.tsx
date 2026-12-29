@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react'
 import { AUTOPILOT_COMPOSER_HINT, autopilotStatus, autopilotStatusLabel, autopilotSummary, pendingBadgeLabel } from '../../client/autopilot.js'

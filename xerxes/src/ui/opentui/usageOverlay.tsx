@@ -1,8 +1,10 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 /** @jsxImportSource @opentui/react */
 // `/usage` full-screen dashboard overlay: borderless 2-pane Nocturne layout on wide terminals (110+ cols).
-import { MacOSScrollAccel, type ScrollBoxRenderable } from '@opentui/core'
+import { type ScrollBoxRenderable } from '@opentui/core'
+import { createWheelAcceleration } from '../lib/wheelAcceleration.js'
 import { useKeyboard, useTerminalDimensions } from '@opentui/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
@@ -236,7 +238,7 @@ function ModelSpendPane({ focused, models, t, width }: { focused?: boolean; mode
 
 export function UsageOverlay({ t, initialRefresh = false }: { t: Theme; initialRefresh?: boolean }) {
   const gateway = useOptionalGateway(), terminal = useTerminalDimensions()
-  const scrollAccel = useMemo(() => new MacOSScrollAccel({ A: 0.75, maxMultiplier: 5, tau: 3.2 }), [])
+  const scrollAccel = useMemo(createWheelAcceleration, [])
   const fullWidth = Math.max(20, Math.floor(terminal.width)), fullHeight = Math.max(12, Math.floor(terminal.height))
   const innerWidth = Math.max(16, fullWidth - (fullWidth >= 60 ? 4 : 2))
 

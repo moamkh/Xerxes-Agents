@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { accessSync, constants, lstatSync } from 'node:fs'
 import { lstat, mkdtemp, rm } from 'node:fs/promises'
@@ -33,14 +34,14 @@ export interface MediaTurn {
   close(): void
 }
 
-/** The macOS app ships LGPL ffmpeg and ffprobe in `ffmpeg/` beside its packaged CLI (`Contents/Resources/runtime`). */
+/** Optional FFmpeg and ffprobe binaries bundled beside the packaged CLI. */
 export const BUNDLED_MEDIA_DIR = join(import.meta.dir, 'ffmpeg')
 
-/** The app's own copy first, then PATH and the Homebrew prefixes. */
+/** The app's own copy first, then absolute directories on PATH. */
 export function mediaExecutable(name: 'ffmpeg' | 'ffprobe', which = Bun.which, bundledDir = BUNDLED_MEDIA_DIR): string {
   const bundled = join(bundledDir, process.platform === 'win32' ? name + '.exe' : name)
   if (executableFile(bundled)) return bundled
-  const path = [...(process.env.PATH ?? '').split(delimiter).filter(isAbsolute), '/opt/homebrew/bin', '/usr/local/bin'].join(delimiter)
+  const path = (process.env.PATH ?? '').split(delimiter).filter(isAbsolute).join(delimiter)
   const exe = which(name, { PATH: path })
   if (!exe) throw new Error(`${name} missing. Install FFmpeg with ffprobe to view local media.`)
   return exe

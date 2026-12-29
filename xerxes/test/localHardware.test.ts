@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { describe, expect, test } from 'bun:test'
 import { resolve } from 'node:path'
@@ -13,27 +14,18 @@ const ports = (over: { platform: NodeJS.Platform; arch: string; mem?: number }, 
 })
 
 const hw = (over: Partial<HardwareProfile> & { totalMemBytes: number }): HardwareProfile =>
-  ({ platform: 'linux', arch: 'x64', appleSilicon: false, gpu: { vendor: 'none' }, ...over })
+  ({ platform: 'win32', arch: 'x64', gpu: { vendor: 'none' }, ...over })
 
 describe('probeHardware', () => {
-  test('Apple silicon reads memsize and brand from sysctl', async () => {
-    const out = await probeHardware(ports({ platform: 'darwin', arch: 'arm64' }, {
-      'sysctl -n hw.memsize': { exitCode: 0, stdout: `${64 * GIB}\n` },
-      'sysctl -n machdep.cpu.brand_string': { exitCode: 0, stdout: 'Apple M3 Max\n' },
-    }))
-    expect(out).toEqual({ platform: 'darwin', arch: 'arm64', totalMemBytes: 64 * GIB, appleSilicon: true, gpu: { vendor: 'apple', name: 'Apple M3 Max' } })
-  })
-
-  test('Intel Mac is not Apple silicon and has no GPU entry', async () => {
-    const out = await probeHardware(ports({ platform: 'darwin', arch: 'x64' }, {
-      'sysctl -n hw.memsize': { exitCode: 0, stdout: `${16 * GIB}\n` },
-      'sysctl -n machdep.cpu.brand_string': { exitCode: 0, stdout: 'Intel(R) Core(TM) i9\n' },
-    }))
-    expect(out.appleSilicon).toBe(false); expect(out.gpu.vendor).toBe('none'); expect(out.totalMemBytes).toBe(16 * GIB)
+  test('Windows uses native RAM figures even when the GPU tool is unavailable', async () => {
+    for (const arch of ['x64', 'arm64']) {
+      const out = await probeHardware(ports({ platform: 'win32', arch, mem: 24 * GIB }, {}))
+      expect(out).toEqual({ platform: 'win32', arch, totalMemBytes: 24 * GIB, gpu: { vendor: 'none' } })
+    }
   })
 
   test('NVIDIA VRAM is parsed from MiB and the largest GPU wins', async () => {
-    const out = await probeHardware(ports({ platform: 'linux', arch: 'x64', mem: 32 * GIB }, {
+    const out = await probeHardware(ports({ platform: 'win32', arch: 'x64', mem: 32 * GIB }, {
       'nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits': { exitCode: 0, stdout: 'NVIDIA GeForce RTX 3060, 12288\nNVIDIA RTX 4090, 24564\n' },
     }))
     expect(out.gpu).toEqual({ vendor: 'nvidia', name: 'NVIDIA RTX 4090', vramBytes: 24564 * 1024 * 1024 }); expect(out.totalMemBytes).toBe(32 * GIB)
@@ -44,22 +36,18 @@ describe('probeHardware', () => {
     expect(out.gpu).toEqual({ vendor: 'none' }); expect(out.totalMemBytes).toBe(16 * GIB)
   })
 
-  test('failed or garbled sysctl falls back to the injected memory figure', async () => {
-    const out = await probeHardware(ports({ platform: 'darwin', arch: 'arm64', mem: 8 * GIB }, { 'sysctl -n hw.memsize': { exitCode: 1, stdout: '' }, 'sysctl -n machdep.cpu.brand_string': 'throw' }))
-    expect(out.totalMemBytes).toBe(8 * GIB); expect(out.appleSilicon).toBe(true)
-  })
-
   test('parseNvidiaSmi ignores junk lines', () => { expect(parseNvidiaSmi('garbage\n, 100\nGPU, abc\n')).toBeUndefined() })
 })
 
 describe('selectModel', () => {
   const catalog = BUILTIN_MODELS
 
-  test('Apple silicon reserves 4 GiB for the OS', () => {
-    const apple = (gib: number) => hw({ totalMemBytes: gib * GIB, appleSilicon: true, gpu: { vendor: 'apple' } })
-    const at16 = selectModel(apple(16), catalog), at24 = selectModel(apple(24), catalog), at23 = selectModel(apple(23), catalog)
-    expect(at16.ok && at16.entry.id).toBe('bonsai-9b'); expect(at24.ok && at24.entry.id).toBe('ternary-bonsai-2-27b')
-    expect(at23.ok && at23.entry.id).toBe('bonsai-9b'); expect(selectModel(apple(15), catalog).ok).toBe(false)
+  test('Windows selects from system RAM when no dedicated GPU is detected', () => {
+    const pick = (gib: number) => selectModel(hw({ totalMemBytes: gib * GIB }), catalog)
+    const at16 = pick(16), at20 = pick(20)
+    expect(at16.ok && at16.entry.id).toBe('bonsai-9b')
+    expect(at20.ok && at20.entry.id).toBe('ternary-bonsai-2-27b')
+    expect(pick(11).ok).toBe(false)
   })
 
   test('NVIDIA uses VRAM, not system RAM', () => {
@@ -84,8 +72,6 @@ describe('catalog', () => {
       sha256: '4f99aed01b8a877e153f9aa6569a4440fe17c59701cc0953e36d7f460549e70e', bytes: 7_626_008_928,
     })
     expect(big?.minLlamaCpp).toEqual({ build: 11_555, version: '0.7.0' })
-    expect(big?.mlx?.files.map(f => f.path)).toContain('model.safetensors')
-    for (const f of big?.mlx?.files ?? []) expect(f.sha256).toMatch(/^[0-9a-f]{64}$/)
     expect(BUILTIN_MODELS.find(m => m.id === 'bonsai-9b')?.source).toBeUndefined()
     expect(BUILTIN_MODELS.map(m => m.minMemoryBytes)).toEqual([12 * GIB, 20 * GIB])
   })

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import type { Database, Statement } from 'bun:sqlite'
 import { openHubDatabase } from '../hub/sqlite.js'
@@ -36,7 +37,6 @@ import { profileAcceptsModel } from './sessionProvider.js'
 import { createLocalMediaTurn } from './superagentMedia.js'
 import { SuperagentAttachments } from './superagentAttachments.js'
 import type { ComputerUseConsentStore, SuperagentComputerUseTarget } from './superagentComputerUse.js'
-import type { AppUpdateTarget } from '../update/appUpdateTarget.js'
 import { memorySettings } from './superagentMemorySettings.js'
 
 const LOCAL_OWNER_ID = 'local-owner'
@@ -92,12 +92,8 @@ export interface LocalSuperagentHost {
   readonly broadcast: (type: 'superagent_event', payload: JsonRpcPayload) => void
   readonly webResearch?: AbilityWebResearchPorts; readonly persona?: string; readonly taskPollMs?: number
   readonly clock?: () => number; readonly onError?: (error: unknown, context: string) => void
-  /** Owner-confirmed local app update (typed risk target `xerxes-app`). Absent: app.update refuses. */
-  readonly appUpdate?: AppUpdateTarget
   /** XERXES screen control (typed risk target `computer:<App>`), off until the owner turns it on in Desktop. Autonomous computer control is a second owner switch. */
   readonly computerUse?: SuperagentComputerUseTarget; readonly computerUseConsent?: Pick<ComputerUseConsentStore, 'read' | 'set' | 'setAutonomous'>
-  /** Returns the result text of a finished update transaction once, or undefined. */
-  readonly takeUpdateReport?: () => Promise<string | undefined>
 }
 interface ConfigRow { profile: string; model: string; effort: string | null; updated_at: number }
 interface TouchedSessionRecord { readonly workspaceId: string; readonly relation: LocalSuperagentTaskRelation; readonly touchedAt: number; readonly title?: string }
@@ -124,7 +120,7 @@ const REMOTE_ANTIGRAVITY_BLOCKED_METHODS = new Set([
   'set_mode', 'mode.set', 'set_reasoning', 'session.goal', 'subagent.steer', 'question_response', 'permission_response', 'plan_response',
 ])
 const ANTIGRAVITY_STEER_REFUSAL = 'Local Superagent cannot steer Antigravity sessions; Antigravity delegation is restricted to local owner-initiated task_start.'
-const ANTIGRAVITY_REMOTE_SSH_REFUSAL = 'Antigravity sessions on remote SSH workspaces cannot be driven by Local Superagent; Antigravity delegation is only available on local Mac workspaces.'
+const ANTIGRAVITY_REMOTE_SSH_REFUSAL = 'Antigravity sessions on remote SSH workspaces cannot be driven by Local Superagent; Antigravity delegation is only available on local workspaces.'
 const TOOL_RELATIONS: Readonly<Record<string, LocalSuperagentTaskRelation>> = { 'task.start': 'started', 'task.steer': 'steered', 'task.stop': 'stopped', 'goal.set': 'goal', 'model.set': 'model', 'agent.message': 'messaged' }
 const ACTION_RELATIONS: Readonly<Partial<Record<HubCommandAction, LocalSuperagentTaskRelation>>> = { 'session.open': 'started', 'turn.submit': 'started', 'acp.connect': 'started', 'turn.steer': 'steered', 'turn.cancel': 'stopped', 'goal.set': 'goal', 'model.set': 'model', 'subagent.message': 'messaged' }
 const STATUS_RANK: Readonly<Record<LocalSuperagentTaskSnapshot['status'], number>> = { working: 0, waiting: 1, blocked: 1, failed: 2, idle: 3 }
@@ -541,7 +537,6 @@ export class LocalSuperagent {
       databasePath: host.databasePath, identity, overlay: new SupervisorGrantOverlay(), execute,
       risk: createProductionRiskHost({
         resolveWorkspaceRoot: resolveLocalRoot,
-        ...(host.appUpdate === undefined ? {} : { appUpdate: host.appUpdate }),
         ...(host.computerUse === undefined ? {} : { computerUse: host.computerUse }),
         serviceControl: { hubStatus: async () => ({ mode: 'local', hostname: this.machineHostname, workspaces: this.workspacesSnapshot().map(ws => ({ id: ws.id, label: ws.label, project_dir: ws.projectDir, ...(ws.isRemote ? { remote_host: ws.remoteHost } : {}) })) }) },
       }),
@@ -1039,7 +1034,6 @@ export class LocalSuperagent {
     }
     this.opened = true
     if (this.remoteWorkspaces.size > 0) void this.refreshRemoteSessions()
-    if (this.host.takeUpdateReport) void this.host.takeUpdateReport().then(text => { if (text) this.notifySystem(text, 'app.update.result') }).catch(e => this.host.onError?.(e, 'app update report'))
     const config = this.ensureConfig(optionalText(params.session_key)), now = this.clock(), requestedDotId = optionalText(params.dot_id)
     let activeDot: DotWire | null = null, targetThreadId = this.threadId
     if (requestedDotId !== undefined) {
@@ -1236,11 +1230,7 @@ export class LocalSuperagent {
       // Server-authored detail for the owner's own pending typed risk card. Never broadcast, never model prose.
       const id = optionalText(params.confirmation_id), action = id ? this.supervisor.actions.get(id) : undefined
       if (!action || action.requestedBy !== LOCAL_OWNER_ID || action.tool !== 'risk.execute' || action.state !== 'pending' || action.expiresAt <= this.clock()) return { ok: false }
-      const { operation, target, expected_revision: revision, details } = action.args
-      if (operation === 'app.update' && typeof revision === 'string') {
-        const update = this.host.appUpdate?.preview(revision)
-        return update ? { ok: true, kind: 'app_update', update } : { ok: false }
-      }
+      const { operation, target, details } = action.args
       if (operation === 'computer.use' && typeof target === 'string') {
         const step = this.host.computerUse?.describe(target, details)
         return step ? { ok: true, kind: 'computer_use', computer_use: step } : { ok: false }

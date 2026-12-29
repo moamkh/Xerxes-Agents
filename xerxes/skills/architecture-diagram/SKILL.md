@@ -6,6 +6,7 @@ author: Cocoon AI (hello@cocoon-ai.com), ported by Xerxes Agent
 dependencies: []
 tags: [architecture, diagrams, SVG, HTML, visualization, infrastructure, cloud]
 ---
+<!-- Modified for the Windows edition. -->
 
 # Architecture Diagram Skill
 
@@ -34,13 +35,7 @@ Save diagrams to a user-specified path, or default to the current working direct
 
 ### Preview
 
-After saving, suggest the user open it:
-```bash
-# macOS
-open ./my-architecture.html
-# Linux
-xdg-open ./my-architecture.html
-```
+After saving, suggest opening the HTML file directly in the browser or from File Explorer.
 
 ## Design System & Visual Language
 

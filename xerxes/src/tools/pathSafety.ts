@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { realpathSync } from 'node:fs'
 import { lstat, realpath, stat } from 'node:fs/promises'
@@ -100,7 +101,7 @@ export class WorkspacePathResolver {
 
 function pathKey(path: string): string {
   if (process.platform === 'win32') return path.toLowerCase().replace(/[. ]+(?=\\|$)/g, '').replace(/:(?!\\).*$/, '')
-  return process.platform === 'darwin' ? path.normalize('NFC').toLowerCase() : path
+  return path
 }
 
 function physicalAncestor(path: string): string {

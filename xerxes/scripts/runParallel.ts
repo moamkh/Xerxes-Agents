@@ -1,11 +1,11 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 /**
  * Run multiple Bun package scripts in parallel with buffered non-interleaved
  * output and fail-fast exit propagation. Parses `package.json` directly and
- * spawns `process.execPath` without a shell so it stays cross-platform
- * (macOS, Linux, Windows) and sandbox-safe.
+ * spawns `process.execPath` without a shell so it avoids shell expansion.
  *
  * Usage:
  *   bun ./scripts/runParallel.ts [--cwd <dir>] <script1> <script2> ...

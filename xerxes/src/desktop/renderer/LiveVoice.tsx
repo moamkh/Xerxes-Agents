@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -17,8 +18,6 @@ import { useDesktopNavigation } from './DesktopPanels.js'
 import { isVscodeHost } from './host.js'
 import { Icon } from './Icon.js'
 import { createLocalSuperagentSession, type LocalDaemonBridge } from './localSuperagentClient.js'
-import { phononSpeech, selectedSpeaker } from './phononSpeech.js'
-import { replySpeaker } from '../main/phononManifest.js'
 import { store } from './store.js'
 import { cleanTranscript, preferencesKey, readVoicePreferences, saveVoicePreferences, speechPcm, voiceChange } from './voiceInput.js'
 import { listenForWake } from './wakeWord.js'
@@ -122,7 +121,7 @@ export function LiveVoiceHost({ children, requests }: { children: ReactNode; req
     const { voice, superagentCall: call, onSuperagentEvent: onEvent } = window.xerxes
     const live = browserLiveCaptureDeps(new URL('./voice-worklet.js', location.href).href)
     if (!voice || !call || !onEvent || !live) { setWakeStatus('Mic error'); return }
-    // Never hold a Bluetooth headset mic open: macOS would drop the headphones to low-quality call audio.
+    // Never hold a Bluetooth headset mic open: Windows could drop the headphones to low-quality call audio.
     const capture = wakeCapture(live, () => navigator.mediaDevices.enumerateDevices(), () => readVoicePreferences().microphone)
     let disposed = false, probing = false, retryAfter = 0, generation = 0, matched = false
     let token: number | undefined
@@ -235,8 +234,6 @@ function LiveVoice({ destination, exit, slot, setReady, returnTo }: {
     let poll: ReturnType<typeof setInterval> | undefined, reset: ReturnType<typeof setTimeout> | undefined
     let fallback: SpeechSynthesisUtterance | undefined
     const voice = window.xerxes.voice
-    // A wake word picks its reply voice; other calls keep the speaker chosen in Settings.
-    const speaker = () => replySpeaker(wake?.heard, selectedSpeaker())
     const session = 'bridge' in destination ? createLocalSuperagentSession(destination.bridge) : undefined
     const chat = 'chat' in destination ? destination.chat : undefined
     let sent: VoiceView | undefined, lastSent = 0
@@ -365,24 +362,20 @@ function LiveVoice({ destination, exit, slot, setReady, returnTo }: {
           }
         }).catch(() => { /* The preparation request reports the terminal error. */ })
       }, 250)
-      let native = false, phonon = false, recognitionOnly = false
-      let voiceEngine = 'fallback', voiceReason: string | undefined
+      let native = false, recognitionOnly = false
+      let voiceReason: string | undefined
       try {
-        const ready = await voice('call-prepare', { speaker: speaker() })
-        native = isPlainObject(ready) && ready.native === true
-        phonon = isPlainObject(ready) && ready.phonon === true
-        recognitionOnly = isPlainObject(ready) && ready.recognitionOnly === true
-        if (isPlainObject(ready) && typeof ready.engine === 'string') voiceEngine = ready.engine
+        const ready = await voice('call-prepare')
+        native = isPlainObject(ready) && ready.engine === 'windows' && ready.native === true
+        recognitionOnly = native && isPlainObject(ready) && ready.recognitionOnly === true
         if (isPlainObject(ready) && typeof ready.reason === 'string') voiceReason = ready.reason
       }
       catch { throw new Error('Local voice models are missing or could not be verified. Check your connection and free space, then try again.') }
       finally { clearInterval(poll); poll = undefined }
       if (closed) return
-      // Never hide a degraded voice: say which engine speaks and why.
-      if (voiceEngine !== 'phonon') console.warn(`Live voice is using the ${voiceEngine} voice. ${voiceReason ?? ''}`.trim())
-      setNotice(voiceEngine === 'phonon'
-        ? 'Starting local speech… Allow microphone access if prompted.'
-        : `Starting local speech with the ${voiceEngine === 'apple' ? 'Apple' : voiceEngine === 'windows' ? 'Windows' : 'basic fallback'} voice (${voiceReason ?? 'Phonon voice unavailable.'}) Allow microphone access if prompted.`)
+      setNotice(native
+        ? 'Starting Windows Speech… Allow microphone access if prompted.'
+        : `${voiceReason ?? 'Using the fallback voice.'} Allow microphone access if prompted.`)
       engine = new CallEngine({
         capture: { async open(signal) {
           const stream = await capture.open(signal)
@@ -407,11 +400,12 @@ function LiveVoice({ destination, exit, slot, setReady, returnTo }: {
               if (isPlainObject(pcm) && pcm.samples instanceof Float32Array && typeof pcm.sampleRate === 'number') {
                 return { samples: pcm.samples, sampleRate: pcm.sampleRate }
               }
+              if (recognitionOnly) throw new Error('Windows Speech could not speak this reply. Check your installed voice and restart the call.')
               native = false
             }
             return local.synthesize(text, signal)
           }
-          return { ...local, synthesize, ...(phonon ? { streamSpeech: phononSpeech(voice, synthesize, speaker) } : {}) }
+          return { ...local, synthesize }
         },
         conversational: !!session,
         stream: {

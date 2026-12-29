@@ -1,12 +1,13 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { moveMenuFocus } from '../../client/menuNavigation.js'
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { store, isBlankTask, showsImmortalsForSession, type Snapshot } from './store.js'
 import { desktopCall } from './desktopRpc.js'
 import { isWindowsPlatform } from './platform.js'
-import { isMacPlatform, localMachineLabel } from './runModeView.js'
+import { localMachineLabel } from './runModeView.js'
 import { T3Icon, type T3IconName } from './T3Icons.js'
 import { activityFleetRows } from './AgentRoster.js'
 import { parseGoal } from './goalText.js'
@@ -23,7 +24,7 @@ interface GitRepoSummary { readonly branch: string | null; readonly added: numbe
 
 const folderBase = (cwd: string): string => cwd.replaceAll('\\', '/').split('/').filter(Boolean).at(-1) || 'workspace'
 
-const revealInFolderLabel = (): string => isMacPlatform() ? 'Reveal in Finder' : isWindowsPlatform() ? 'Show in File Explorer' : 'Show in Files'
+const revealInFolderLabel = (): string => isWindowsPlatform() ? 'Show in File Explorer' : 'Show in Files'
 
 function SubMenu({
   open, onToggle, onDismiss, icon, iconClass = 't3-drow__ico', label, menuLabel, children,

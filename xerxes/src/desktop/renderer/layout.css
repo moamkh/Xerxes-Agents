@@ -1,3 +1,4 @@
+/* Modified for the Windows edition. */
 /* Xerxes Desktop unified Claude layout, tool timeline, execution, filetool & artifacts (cascade 3/6). */
 :root:not(#layout) .atelier{
   & .desktop-page{--workspace-gutter:clamp(16px,4cqw,32px);&.catalog-page{--workspace-gutter:clamp(16px,4cqw,28px)}& .desktop-page__note{padding-inline:var(--workspace-gutter);font:var(--t-body)}&.studio-sheet>.studio-sheet-content>:is(.studio-form,.specialists),&.studio-sheet.catalog-page .studio-form.catalog-form{padding-inline:var(--workspace-gutter)}}
@@ -219,7 +220,7 @@
 }
 @container (max-width:640px){:root:not(#layout) .atelier .supervisor__bar>.supervisor__views{flex-basis:100%}:root:not(#layout) .atelier .supervisor__bar>.xpills{margin-inline-start:0}}
 :root:not([data-host='vscode']):not(#layout){--x-popover:var(--x-dialog)}
-:root:not([data-host='vscode']):not(#layout){--sh-composer:var(--x-card);--sh-card-edge:var(--x-hairline);--sh-switch-off:var(--x-separator);--sh-input:var(--x-separator);--sh-shadow-lg:var(--mac-shadow)}
+:root:not([data-host='vscode']):not(#layout){--sh-composer:var(--x-card);--sh-card-edge:var(--x-hairline);--sh-switch-off:var(--x-separator);--sh-input:var(--x-separator);--sh-shadow-lg:var(--window-shadow)}
 :root:not(#layout){
   --syn-keyword:#c586c0;--syn-literal:#569cd6;--syn-string:#ce9178;--syn-number:#b5cea8;--syn-comment:#6a9955;--syn-function:#dcdcaa;--syn-type:#4ec9b0;--syn-builtin:#4fc1ff;--syn-variable:#9cdcfe;--syn-meta:#d7ba7d;
   & ::-webkit-scrollbar-thumb{border-width:4px}
@@ -300,7 +301,7 @@
   & .modal__sub{font:400 var(--ui-font)/1.5 var(--sans);margin:0 auto 22px}
   & .modelpop{border:1px solid var(--x-hairline);padding:0}
   & .modelpop--menu{width:220px;padding:6px}
-  & .sections-menu__trigger{display:inline-flex;align-items:center;justify-content:center;width:28px;height:26px;padding:0;border:0;border-radius:var(--r-sm);background:transparent;color:var(--x-meta);cursor:pointer;&:hover,&[aria-expanded='true']{color:var(--x-title);background:var(--mac-control)}}
+  & .sections-menu__trigger{display:inline-flex;align-items:center;justify-content:center;width:28px;height:26px;padding:0;border:0;border-radius:var(--r-sm);background:transparent;color:var(--x-meta);cursor:pointer;&:hover,&[aria-expanded='true']{color:var(--x-title);background:var(--window-control)}}
   & .sections-menu__row{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--x-title);font:400 var(--ui-large)/1 var(--sans);text-align:left;cursor:pointer}
   & .sections-menu__count{flex:none;font:400 var(--ui-small)/1 var(--sans);color:var(--x-meta);font-variant-numeric:tabular-nums}
   & .sections-menu__search{display:flex;align-items:center;gap:6px;height:30px;padding:0 8px;margin-bottom:4px;border-bottom:1px solid var(--x-hairline);color:var(--x-meta)}
@@ -411,7 +412,7 @@
   & .scm-tool{border:0;font:400 var(--ui-small)/1 var(--sans);gap:4px}
   & .scm-branch{flex:1;min-width:0;border:0;justify-content:flex-start;font:500 var(--ui-font)/1.3 var(--sans)}
   & .scm-branch>svg{flex:none}
-  & .scm-switch,& .scm-mode{display:flex;align-items:center;padding:3px;gap:2px;background:var(--mac-control);border-radius:var(--r-md)}
+  & .scm-switch,& .scm-mode{display:flex;align-items:center;padding:3px;gap:2px;background:var(--window-control);border-radius:var(--r-md)}
   & .scm-switch{margin-top:-6px}
   & .scm-mode{flex:none}
   & :is(.scm-switch,.scm-mode) button{display:inline-flex;flex:1;align-items:center;justify-content:center;gap:6px;min-height:28px;padding:0 9px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--x-secondary);font:400 var(--ui-font)/1 var(--sans)}
@@ -439,7 +440,7 @@
   & .scm-file__actions{position:absolute;right:6px;opacity:0;pointer-events:none;transition:none}
   & .scm-file:has(.scm-file__actions):is(:hover,:focus-within) .scm-badge{visibility:hidden;min-width:54px}
   & .scm-file:is(:hover,:focus-within) .scm-file__actions{opacity:1;pointer-events:auto}
-  & .scm-file__actions .scm-tool:hover{background:var(--mac-control)}
+  & .scm-file__actions .scm-tool:hover{background:var(--window-control)}
   & :is(.scm-file__actions,.scm-group__actions) button:is([aria-label^="Discard"],[aria-label^="Delete"]):hover{color:var(--x-failed-text)}
   & .scm__commit{margin:4px 0 0;padding-top:10px;border-top:1px solid var(--x-hairline);gap:7px;grid-template-columns:minmax(0,1fr)}
   & .scm__label{display:flex;align-items:center;justify-content:space-between;font:500 var(--ui-font)/1.4 var(--sans);gap:4px;color:var(--x-title)}
@@ -478,7 +479,7 @@
   & pre.change-review__source[data-wrap=true]{display:block;--code-width:minmax(0,1fr)}
   & .scm__diff>pre.change-review__source.scm-source{--code-pad:14px;padding-top:10px}
   & pre.change-review__source.scm-source>.scm-source-line{grid-template-columns:var(--diff-gutter-w) var(--code-width)}
-  & .scm-source-line:hover{background:var(--mac-control)}
+  & .scm-source-line:hover{background:var(--window-control)}
   & .scm-source-line .hljs-section{color:var(--x-accent-text);font-weight:500}
   & .scm__diff .diff-gutter{line-height:calc(var(--ui-font)*1.6)}
   & .scm__diff .diff-code{padding:0 14px 0 var(--code-pad);min-width:0;line-height:inherit;white-space:pre}

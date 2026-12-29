@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { totalmem } from 'node:os'
 
@@ -12,11 +13,11 @@ export interface HardwarePorts {
   run(argv: string[]): Promise<CommandResult>; totalMemBytes(): number
   readonly platform: NodeJS.Platform; readonly arch: string
 }
-export type GpuVendor = 'apple' | 'nvidia' | 'none'
+export type GpuVendor = 'nvidia' | 'none'
 export interface GpuInfo { readonly vendor: GpuVendor; readonly name?: string; readonly vramBytes?: number }
 export interface HardwareProfile {
   readonly platform: NodeJS.Platform; readonly arch: string; readonly totalMemBytes: number
-  readonly appleSilicon: boolean; readonly gpu: GpuInfo
+  readonly gpu: GpuInfo
 }
 
 export function parseNvidiaSmi(stdout: string): { name: string; vramBytes: number } | undefined {
@@ -34,22 +35,10 @@ export function parseNvidiaSmi(stdout: string): { name: string; vramBytes: numbe
 
 export async function probeHardware(ports: HardwarePorts): Promise<HardwareProfile> {
   const { platform, arch } = ports
-  let totalMemBytes = ports.totalMemBytes(), appleSilicon = false, gpu: GpuInfo = { vendor: 'none' }
-  if (platform === 'darwin') {
-    const memText = await tryRunStdout(ports.run, ['sysctl', '-n', 'hw.memsize'])
-    if (memText !== undefined && /^\d+$/.test(memText)) {
-      const parsed = Number(memText)
-      if (Number.isSafeInteger(parsed) && parsed > 0) totalMemBytes = parsed
-    }
-    const brand = await tryRunStdout(ports.run, ['sysctl', '-n', 'machdep.cpu.brand_string'])
-    appleSilicon = brand !== undefined ? /^Apple M/i.test(brand) : arch === 'arm64'
-    if (appleSilicon) gpu = { vendor: 'apple', ...(brand === undefined ? {} : { name: brand }) }
-  } else {
-    const smi = await tryRunStdout(ports.run, ['nvidia-smi', '--query-gpu=name,memory.total', '--format=csv,noheader,nounits'])
-    const found = smi === undefined ? undefined : parseNvidiaSmi(smi)
-    if (found !== undefined) gpu = { vendor: 'nvidia', name: found.name, vramBytes: found.vramBytes }
-  }
-  return { platform, arch, totalMemBytes, appleSilicon, gpu }
+  const totalMemBytes = ports.totalMemBytes()
+  const smi = await tryRunStdout(ports.run, ['nvidia-smi', '--query-gpu=name,memory.total', '--format=csv,noheader,nounits'])
+  const found = smi === undefined ? undefined : parseNvidiaSmi(smi)
+  return { platform, arch, totalMemBytes, gpu: found ? { vendor: 'nvidia', ...found } : { vendor: 'none' } }
 }
 
 export const systemHardwarePorts = (): HardwarePorts => ({

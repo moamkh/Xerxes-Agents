@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 /** Desktop & VS Code colour themes (25 curated two-mode and single-mode palettes). */
 
@@ -98,9 +99,9 @@ export function paletteTokens(c: PaletteColors, levels?: { readonly chat: number
   return {
     '--x-screen': translucent(c.background, chat), '--x-backdrop': translucent(c.background, panels),
     '--x-sunken': translucent(c.muted, Math.max(panels, 0.6)), '--x-chrome': translucent(nav, cards),
-    '--mac-toolbar': translucent(nav, panels), '--glass-navigation': translucent(nav, panels),
+    '--window-toolbar': translucent(nav, panels), '--glass-navigation': translucent(nav, panels),
     '--x-card': translucent(c.card, cards), '--x-chip': translucent(c.muted, cards),
-    '--x-selected': translucent(c.accent, Math.max(cards, 0.9)), '--mac-control': translucent(c.muted, Math.max(cards, 0.9)),
+    '--x-selected': translucent(c.accent, Math.max(cards, 0.9)), '--window-control': translucent(c.muted, Math.max(cards, 0.9)),
     '--glass-overlay': translucent(c.popover, 0.96), '--x-popover': c.popover, '--x-dialog': c.popover,
     '--x-seam': c.border, '--x-hairline': translucent(c.border, 0.85), '--x-divider': translucent(c.border, 0.5), '--x-separator': c.border,
     '--x-title': c.foreground, '--x-strong': c.foreground, '--x-prose': c.foreground,

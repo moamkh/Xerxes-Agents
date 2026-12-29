@@ -1,11 +1,12 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { spawn as spawnChild } from 'node:child_process'
 import { closeSync, openSync } from 'node:fs'
 import { mkdir, open, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
-import { basename, dirname, join } from 'node:path'
+import { basename, join } from 'node:path'
 
 import { XerxesError } from '../core/errors.js'
 import { errorMessage, isRecord } from '../core/parse.js'
@@ -35,7 +36,7 @@ export interface ServerPorts {
   run(argv: readonly string[], timeoutMs: number): Promise<{ readonly exitCode: number; readonly output: string }>
   sleep(ms: number): Promise<void>; now(): number
 }
-export type ManagedEngine = 'llama-server' | 'mlx'
+export type ManagedEngine = 'llama-server'
 export interface LocalServerState {
   readonly pid: number; readonly port: number; readonly model: string
   readonly startedAt: string; readonly logPath: string; readonly bin: string; readonly ctxSize?: number
@@ -61,14 +62,9 @@ export interface LocalServerOptions {
 }
 
 export const BINARY_INSTALL_HELP =
-  'llama-server (llama.cpp) was not found. Install it with `brew install llama.cpp` (macOS/Linux) or from ' +
+  'llama-server (llama.cpp) was not found. Install the Windows build from ' +
   'https://github.com/ggml-org/llama.cpp/releases, then put `llama-server` on PATH or set ' +
   '`runtime.local.llama_server_path` in ~/.xerxes/daemon/config.json (or XERXES_LOCAL_LLAMA_SERVER).'
-
-export const MLX_INSTALL_HELP =
-  'mlx_lm.server (mlx-lm) was not found. Install it on Apple silicon with `uv tool install mlx-lm` ' +
-  '(or `pip install mlx-lm`), then put `mlx_lm.server` on PATH or set `runtime.local.mlx_server_path` ' +
-  'in ~/.xerxes/daemon/config.json (or XERXES_LOCAL_MLX_SERVER).'
 
 interface EngineSpec {
   readonly label: string; readonly binary: string; readonly stateFile: string; readonly logFile: string; readonly installHelp: string
@@ -80,11 +76,6 @@ const ENGINES: Readonly<Record<ManagedEngine, EngineSpec>> = {
     label: 'llama-server', binary: 'llama-server', stateFile: 'server.json', logFile: 'llama-server.log', installHelp: BINARY_INSTALL_HELP,
     argv: (bin, s) => [bin, '-m', s.modelPath, '--host', '127.0.0.1', '--port', String(s.port), '--ctx-size', String(s.ctxSize), '--jinja'],
     versionArgv: bin => [bin, '--version'],
-  },
-  mlx: {
-    label: 'mlx_lm.server', binary: 'mlx_lm.server', stateFile: 'mlx-server.json', logFile: 'mlx-server.log', installHelp: MLX_INSTALL_HELP,
-    argv: (bin, s) => [bin, '--model', s.modelPath, '--host', '127.0.0.1', '--port', String(s.port), '--decode-concurrency', '1', '--prompt-concurrency', '1', '--prompt-cache-size', '2'],
-    versionArgv: bin => [join(dirname(bin), 'mlx_lm'), '--version'],
   },
 }
 

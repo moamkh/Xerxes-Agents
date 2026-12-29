@@ -3,10 +3,11 @@ name: grounded-citations
 description: Ground answers and documents in cited, verifiable sources using a ledger-backed numbered citation system.
 version: 1.1.0
 author: Hermes Agent + Teknium (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [research, citations, grounding, sources, web, reports]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/research/grounded-citations/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # Grounded Citations
 

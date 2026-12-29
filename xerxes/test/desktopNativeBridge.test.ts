@@ -1,10 +1,10 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { describe, expect, test } from 'bun:test'
 
 import { createBridge } from '../src/desktop/bridgeApi.js'
-import { macNotificationDelivered, parseMacOsNotificationPlistXml } from '../src/desktop/main/macosNotifyStatus.js'
 import { notificationDedupKey, notificationFor, shouldNotify, unwrapAttentionEvent } from '../src/desktop/main/notify.js'
 import { expectMarkupContainsAll } from './support/desktopHarness.js'
 
@@ -118,16 +118,6 @@ describe('native notification decisions', () => {
     expect(shouldNotify({ type: 'session_attention', payload: { session_id: 'bg-3', session_title: 'Schema migration', event_type: 'question_request', payload: { message: 'Drop legacy index?' } } }, fg)).toMatchObject({ title: 'Xerxes has a question', body: 'Schema migration — Drop legacy index?', kind: 'attention', urgent: true, target: { sessionId: 'bg-3' } })
   })
 
-  test('macOS delivery checks the new ID, retries delayed delivery and handles denied history', async () => {
-    let calls = 0
-    const skip = async () => {}
-    expect(await macNotificationDelivered('new', async () => ++calls === 2 ? [{ id: 'new' }] : [{ id: 'old' }], skip)).toBe(true)
-    expect(calls).toBe(2)
-    expect(await macNotificationDelivered('new', async () => [{ id: 'old' }], skip)).toBe(false)
-    expect(await macNotificationDelivered('new', async () => { throw new Error('denied') }, skip)).toBe(false)
-    expect(await macNotificationDelivered('', async () => [{ id: '' }], skip)).toBe(false)
-  })
-
   test('fallback notifications carry session and Supervisor targets back to the source view', async () => {
     let push: ((payload: unknown) => void) | undefined
     const calls: unknown[][] = []
@@ -150,18 +140,10 @@ describe('native notification decisions', () => {
   test('desktop alerts use native notifications and the visible view, with a link back to the source', async () => {
     const [mainSrc, bridgeSrc, appSrc] = await Promise.all(['../src/desktop/main.ts', '../src/desktop/bridgeApi.ts', '../src/desktop/renderer/App.tsx'].map(p => Bun.file(new URL(p, import.meta.url)).text()))
     expectMarkupContainsAll(mainSrc!, ["visible.send('desktop:toast'", 'surfaceId: contents.id', 'new Notification(', 'surface.host !== window'])
-    expectMarkupContainsAll(mainSrc!, ['macNotificationDelivered(ping.id, () => Notification.getHistory())', 'if (delivered || !notificationsEnabled'])
+    expectMarkupContainsAll(mainSrc!, ["ping.once('show'", 'ms-settings:notifications'])
     expectMarkupContainsAll(mainSrc!, ["handle('native:notifications:open-settings'", "handle('native:notifications:status'"])
     expectMarkupContainsAll(bridgeSrc!, ['native:notifications:open-settings', 'openNotificationSettings()', 'getNotificationStatus()'])
     expectMarkupContainsAll(appSrc!, ['<DesktopNotifications />', 'onToast?.(', 'activateToast?.(toast.surfaceId, toast.target)'])
-  })
-
-  test('parses macOS Notification Center plist flags accurately for allowed, disabled, and alertStyle=none', () => {
-    const xml = '<plist><dict><key>apps</key><array><dict><key>bundle-id</key><string>dev.xerxes.agents</string><key>flags</key><integer>276832270</integer></dict><dict><key>bundle-id</key><string>com.superlogical.rex</string><key>flags</key><integer>310386702</integer></dict><dict><key>bundle-id</key><string>dev.xerxes.none</string><key>flags</key><integer>33554438</integer></dict></array></dict></plist>'
-    expect(parseMacOsNotificationPlistXml(xml, 'dev.xerxes.agents')).toMatchObject({ permission: 'disabled', bundleId: 'dev.xerxes.agents', alertStyle: 'banner' })
-    expect(parseMacOsNotificationPlistXml(xml, 'com.superlogical.rex')).toMatchObject({ permission: 'allowed', bundleId: 'com.superlogical.rex', alertStyle: 'banner' })
-    expect(parseMacOsNotificationPlistXml(xml, 'dev.xerxes.none')).toMatchObject({ permission: 'none_style', alertStyle: 'none' })
-    expect(parseMacOsNotificationPlistXml(xml, 'dev.xerxes.missing')).toMatchObject({ permission: 'not_determined' })
   })
 
   test('maps superagent_event inbox decisions into urgent desktop notifications', () => {

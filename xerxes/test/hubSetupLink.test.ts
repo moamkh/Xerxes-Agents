@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expectPrivate } from './support/privatePaths.js'
 import { afterEach, describe, expect, test } from 'bun:test'
@@ -11,7 +12,7 @@ import type { CommandResult, CommandRunner } from '../src/hub/commandRunner.js'
 import { HubLinkError, linkFailureMessage, linkRetryDelayMs, parseSshConfigDump, pinHostKeys, runHubLink, runLinkTunnel, validateSshTarget } from '../src/hub/hubLink.js'
 import { HubSetupError, parseTailscaleStatus, runHubSetup } from '../src/hub/hubSetup.js'
 import { hubPaths } from '../src/hub/paths.js'
-import { installUserService, renderLaunchAgent, renderSystemdUnit, UserServiceError } from '../src/hub/serviceUnits.js'
+import { installUserService, renderSystemdUnit, UserServiceError } from '../src/hub/serviceUnits.js'
 import { HubSettingsError, hubSettingsPath, loadHubSettings, saveHubSettings, settingsEnvironment } from '../src/hub/settings.js'
 import { WorkspaceRegistry } from '../src/hub/workspaceRegistry.js'
 import { disposeAll, registerCleanup, tempDir } from './hubHarness.js'
@@ -48,13 +49,9 @@ describe('user service units', () => {
     expect(unit).toContain('Description=Test 100%%'); expect(unit).toContain('ExecStart="/opt/bun" "/a/$$HOME/%%h" "run"')
     expect(unit).toContain('Environment="PATH=/usr/bin"'); expect(unit).toContain('Restart=always')
   })
-  test('launchd agents escape XML and keep the job alive', () => {
-    const plist = renderLaunchAgent({ ...spec, argv: ['/opt/bun', '<&>'] })
-    expect(plist).toContain('<string>&lt;&amp;&gt;</string>'); expect(plist).toContain('<key>KeepAlive</key><true/>'); expect(plist).toContain('<key>Label</key><string>dev.x.svc</string>')
-  })
   test('refuses relative executables, control characters, bad names and unsupported platforms', async () => {
     for (const patch of [{ argv: ['bun'] }, { argv: ['/opt/bun', 'a\nb'] }, { name: 'Bad Name' }, { environment: { 'bad-name': 'x' } }]) expect(() => renderSystemdUnit({ ...spec, ...patch })).toThrow(UserServiceError)
-    await expect(installUserService(spec, { platform: 'win32', home: await tempDir('xh-unit-'), run: fakeRunner(() => undefined).run, sleep: noSleep })).rejects.toThrow(/Linux .*macOS/)
+    await expect(installUserService(spec, { platform: 'win32', home: await tempDir('xh-unit-'), run: fakeRunner(() => undefined).run, sleep: noSleep })).rejects.toThrow(/win32, use --no-service/)
   })
   test('a failed systemctl step is reported, not ignored', async () => {
     const home = await tempDir('xh-unit-'), fake = fakeRunner(argv => (argv[2] === 'restart' ? { code: 1, stderr: 'Failed to connect to bus' } : undefined))

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 
@@ -8,13 +9,13 @@ import { defaultLocalSandboxHost } from '../src/security/defaultLocalSandboxHost
 test('default local sandbox host reports platform and probe results', async () => {
   expect(defaultLocalSandboxHost.platform).toBe(process.platform)
 
-  const seatbelt = await defaultLocalSandboxHost.probe('seatbelt')
-  expect(typeof seatbelt.available).toBe('boolean')
-  expect(seatbelt.enforcement).toMatch(/^(full|partial|none)$/)
-  expect(typeof seatbelt.filesystemIsolation).toBe('boolean')
-  expect(typeof seatbelt.networkIsolation).toBe('boolean')
-  expect(typeof seatbelt.processIsolation).toBe('boolean')
-  expect(Array.isArray(seatbelt.limitations)).toBeTrue()
+  const acl = await defaultLocalSandboxHost.probe('windows-acl')
+  expect(typeof acl.available).toBe('boolean')
+  expect(acl.enforcement).toBe(acl.available ? 'partial' : 'none')
+  expect(typeof acl.filesystemIsolation).toBe('boolean')
+  expect(acl.networkIsolation).toBeFalse()
+  expect(typeof acl.processIsolation).toBe('boolean')
+  expect(Array.isArray(acl.limitations)).toBeTrue()
 })
 
 test('default local sandbox host execute fails closed without an injected executor', async () => {

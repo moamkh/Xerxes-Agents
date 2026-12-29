@@ -1,8 +1,9 @@
 ---
 name: release-prep
-description: Audit version sync across all 9 files and 4 tests, verify packaging/runtime parity, run CI-parity verification, and stage/check/smoke the Bun release tarball without publishing.
+description: Audit version sync across all 9 files and 4 tests, verify workspace lockfile parity, run CI-parity verification, and stage/check/smoke the Bun release tarball without publishing.
 tags: [release, packaging, version, ci]
 ---
+<!-- Modified for the Windows edition. -->
 
 # Release Readiness & Version-Sync Audit
 
@@ -17,7 +18,7 @@ Confirm every file below matches the exact target semver (note: `releasePackage.
 - **Manifests (3)**:
   1. `package.json` (`version`)
   2. `xerxes/package.json` (`version`)
-  3. `packaging/runtime/package.json` (`version`)
+  3. `bun.lock` (`version`)
 - **Source Constants & Headers (5)**:
   4. `xerxes/src/core/version.ts` (`XERXES_VERSION`)
   5. `xerxes/src/core/config.ts` (`ObservabilityConfig` `serviceVersion` default)
@@ -34,9 +35,9 @@ Confirm every file below matches the exact target semver (note: `releasePackage.
 
 ## 2. Runtime Packaging, Skills & CI Contract Audit
 
-1. **Runtime dependency lockstep**: Verify `packaging/runtime/package.json` (`@opentui/core`, `@opentui/react`, `react`) and `packaging/runtime/bun.lock` exactly match `xerxes/package.json`.
+1. Check the `xerxes` workspace version and dependencies in `bun.lock` against `xerxes/package.json`.
 2. **Bun-only & image catalog hygiene**: Run `bun run repo:check` (zero `.py`/`.pyc`/legacy Python metadata) and `bun run --cwd xerxes check:image-catalog` (if stale, regenerate via `bun run --cwd xerxes generate:image-catalog`).
-3. **CI, Docker, Installer & Bundled Skill Contracts**:
+3. **Windows CI, Installer & Bundled Skill Contracts**:
    ```bash
    bun test xerxes/test/nativeWorkflowContract.test.ts xerxes/test/containerDistribution.test.ts xerxes/test/installerParity.test.ts xerxes/test/bundledSkillsLint.test.ts xerxes/test/bundledSkillAssets.test.ts
    ```
@@ -67,9 +68,8 @@ Verify `release:prepare` writes `release-manifest.json` with SHA-256 digests and
 
 ## 5. Optional Surface Packaging Checks (Run When Requested or Applicable)
 
-- **Docker**: `XERXES_DAEMON_TOKEN=ci-compose-config-only docker compose config` and `docker build -t xerxes-release-check .` (verify `--version`, non-TTY TUI smoke, and `/workspace` write probe as `USER xerxes`).
-- **VS Code VSIX**: `bun run build:vscode` (or `bun xerxes/scripts/buildVscode.ts --all` for all 5 platforms); confirm git tag `v<ver>` will match `xerxes/package.json` for `.github/workflows/vscode-marketplace.yml`.
-- **macOS Desktop**: `bun run --cwd xerxes build:desktop` (set `XERXES_DESKTOP_PACKAGE_DIR` to avoid overwriting a running `.app`; inside-out signing and `{ verbatimSymlinks: true }` preserved).
+- Run `bun run build:vscode` and verify the win32-x64 VSIX.
+- Run `bun ./node_modules/electron/install.js` then `bun run --cwd xerxes build:installer`. Extract the ZIP into a new directory and open `Xerxes Agents.exe`.
 
 ## 6. Report Format
 

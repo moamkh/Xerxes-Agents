@@ -1,8 +1,8 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { useState, type ReactElement } from 'react'
 import { readStorage, writeStorage } from './panelPrimitives.js'
-import { isMacPlatform } from './runModeView.js'
 import type { Snapshot } from './store.js'
 import { TerminalPanel } from './TerminalPanel.js'
 import { T3Icon } from './T3Icons.js'
@@ -35,7 +35,7 @@ export function TerminalDrawer({ snap, height, onResize, onMoveToRightPanel, onC
       <div className="t3-term-drawer__title"><T3Icon name="terminal" size={13} /><span>Terminal</span><span className="t3-term-drawer__meta">{folder}{snap.branch ? ` · ${snap.branch}` : ''}</span></div>
       <div className="t3-term-drawer__actions">
         <button type="button" className="t3-term-drawer__btn" title="Move terminal to right panel" aria-label="Move terminal to right panel" onClick={onMoveToRightPanel}><T3Icon name="panelRight" size={13} /></button>
-        <button type="button" className="t3-term-drawer__btn" title={`Close terminal drawer (${isMacPlatform() ? '⌘J' : 'Ctrl+J'})`} aria-label="Close terminal drawer" onClick={onClose}><T3Icon name="close" size={13} /></button>
+        <button type="button" className="t3-term-drawer__btn" title={`Close terminal drawer (${'Ctrl+J'})`} aria-label="Close terminal drawer" onClick={onClose}><T3Icon name="close" size={13} /></button>
       </div>
     </header>
     <div className="t3-term-drawer__body"><TerminalPanel snap={snap} /></div>

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 /** Fail-closed workspace file open/reveal actions for Electron main and VS Code host. */
 
@@ -59,7 +60,7 @@ export async function performFileAction(request: FileActionRequest, port: FileAc
   }
   if (request.action === 'reveal') { await port.showItemInFolder(target); return { ok: true } }
   if (isLaunchable(target, mode)) {
-    const fileManager = process.platform === 'darwin' ? 'Finder' : process.platform === 'win32' ? 'File Explorer' : 'Files'
+    const fileManager = process.platform === 'win32' ? 'File Explorer' : 'Files'
     return { ok: false, error: `This file can run as a program, so Xerxes does not open it. Use Show in ${fileManager} and open it yourself if you trust it.` }
   }
   const failure = await port.openPath(target)

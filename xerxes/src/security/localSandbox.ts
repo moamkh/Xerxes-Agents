@@ -1,11 +1,12 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { XerxesError } from '../core/errors.js'
 import { errorMessage } from '../core/parse.js'
 import type { SandboxBackend, SandboxExecutionRequest } from './sandbox.js'
 
-export const LocalSandboxRunner = { BUBBLEWRAP: 'bubblewrap', LANDLOCK: 'landlock', SEATBELT: 'seatbelt', WINDOWS_ACL: 'windows-acl' } as const
+export const LocalSandboxRunner = { BUBBLEWRAP: 'bubblewrap', LANDLOCK: 'landlock', WINDOWS_ACL: 'windows-acl' } as const
 export type LocalSandboxRunner = (typeof LocalSandboxRunner)[keyof typeof LocalSandboxRunner]
 export type LocalSandboxEnforcement = 'full' | 'partial' | 'none'
 
@@ -42,7 +43,6 @@ interface SelectedRunner { readonly runner: LocalSandboxRunner; readonly probe: 
 
 const PLATFORM_RUNNERS: Readonly<Partial<Record<NodeJS.Platform, readonly LocalSandboxRunner[]>>> = {
   linux: [LocalSandboxRunner.BUBBLEWRAP, LocalSandboxRunner.LANDLOCK],
-  darwin: [LocalSandboxRunner.SEATBELT],
   win32: [LocalSandboxRunner.WINDOWS_ACL],
 }
 

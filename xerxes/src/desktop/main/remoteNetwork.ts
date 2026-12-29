@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 /** Loopback-only SSH SOCKS (`-D`) and per-port (`-L`) forwards for one SSH workspace. */
 

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { EventEmitter } from 'node:events'
 import { useEffect } from 'react'
 
@@ -139,7 +140,7 @@ function controllerKeyFromKeyEvent(event: KeyEvent): ControllerKey {
 function controllerOwnsTextareaKey(input: string, key: ControllerKey): boolean {
   if (key.tab || key.pageUp || key.pageDown || key.wheelUp || key.wheelDown) return true
   if (key.shift && (key.upArrow || key.downArrow)) return true
-  const ch = input.toLowerCase(), actionMod = process.platform === 'darwin' ? key.meta || key.super : key.ctrl
+  const ch = input.toLowerCase(), actionMod = key.ctrl
   if (ch === 'c' && (key.ctrl || key.meta || key.super)) return true
   if (key.ctrl && (ch === 'x' || ch === 'o' || ch === 't' || ch === 'v')) return true
   if ((ch === 'd' || ch === 'l') && actionMod) return true

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import type { MachineStats } from '../../runtime/machineStats.js'
@@ -129,7 +130,7 @@ export function compactTokens(value: number): string {
   return value >= 999_500 ? short(value / 1e6, 'm') : value >= 1000 ? short(value / 1000, 'k') : String(Math.round(value))
 }
 
-/** Memory is counted in 1024s and disks in 1000s, as macOS shows them. */
+/** Memory is counted in 1024s and disks in 1000s. */
 export function usageLabel({ used, total }: { used: number; total: number }, base: 1000 | 1024): string {
   const size = (bytes: number): string => {
     const gb = bytes / base ** 3

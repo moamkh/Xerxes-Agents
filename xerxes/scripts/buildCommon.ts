@@ -1,7 +1,8 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
-import { readFile, rename } from 'node:fs/promises'
+import { cp, readFile, rename } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
 
 import { sourceDaemonBuildId } from '../src/daemon/sourceBuild.js'
@@ -92,4 +93,11 @@ export async function cachedDownload(path: string, url: string, what: string, at
 export function resolveTuiOutput(root = PACKAGE_DIR): string {
   const override = process.env.XERXES_TUI_BUILD_OUT?.trim()
   return override ? (isAbsolute(override) ? override : resolve(root, override)) : resolve(root, 'dist/ui/entry.js')
+}
+
+/** Preserve runtime files resolved dynamically from the packaged CLI directory. */
+export async function copyDesktopRuntimeAssets(source: string, destination: string): Promise<void> {
+  for (const asset of ['skills', 'default', 'sandboxShim.ts']) {
+    await cp(join(source, asset), join(destination, asset), { recursive: true })
+  }
 }

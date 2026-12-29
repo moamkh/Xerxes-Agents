@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Windows edition: Superagent computer control uses only the shared Win32 UIA session.
 
 import { createHash } from 'node:crypto'
 import { protectNewWindowsPath, windowsPrivate } from '../security/windowsPrivate.js'
@@ -130,7 +131,7 @@ export interface SuperagentComputerUsePorts {
   now(): number
 }
 function observationElement(e: UIElement) {
-  // The general Cua tool decorates its display label with the current field
+  // The computer-use tool decorates its display label with the current field
   // value. This narrower surface discloses only the original AX label.
   const label = protectedField(e) ? '' : typeof e.attributes?.axLabel === 'string' ? e.attributes.axLabel : e.label?.split(/(?:^| — )value: /u, 1)[0]
   return { index: e.index, role: clip(e.role, 40), ...(label ? { label: clip(label, 120) } : {}) }
@@ -182,9 +183,10 @@ export class SuperagentComputerUseTarget implements TypedRiskTarget {
     if (!consent.enabled) throw new RiskActionRefused('Screen control for XERXES is off. In Desktop, open Superagent › Controls › Safety to turn it on. XERXES cannot turn it on.')
     let session: ComputerUseSession | undefined
     try { session = await this.ports.session() } catch { session = undefined }
-    if (session === undefined) throw new RiskActionRefused('Native computer use is not available. macOS needs your Screen Recording and Accessibility grants; Windows needs an interactive desktop and PowerShell 5.1.')
+    if (session === undefined) throw new RiskActionRefused('Native computer use is not available. Windows needs an interactive desktop and PowerShell 5.1.')
     const requested = parseComputerUseTarget(target)
-    const app = (this.ports.platform ?? process.platform) === 'win32' ? requested.replace(/\.exe$/i, '') : requested
+    if ((this.ports.platform ?? process.platform) !== 'win32') throw new RiskActionRefused('Windows UI Automation requires a Windows host.')
+    const app = requested.replace(/\.exe$/i, '')
     const step = parseComputerUseStep(typeof args.details === 'string' ? args.details : '')
     let element: UIElement | undefined, observation: Observation | undefined
     if (step.element !== undefined) {
@@ -193,10 +195,9 @@ export class SuperagentComputerUseTarget implements TypedRiskTarget {
       element = uniqueElement(obs.capture.elements ?? [], step.element)
       if (!element || !obs.capture.elements?.slice(0, MAX_ELEMENTS).includes(element)) throw new RiskActionRefused(`Element ${step.element} is missing, unbound or ambiguous in ${app}`)
       observation = obs
-      const windows = (this.ports.platform ?? process.platform) === 'win32'
-      const allowedApp = windows ? /^Notepad$/i.test(app) : /^(Notes|TextEdit)$/i.test(app)
-      const allowedRole = (windows && element.role === 'AXTextField' && element.attributes?.identifier === '15') || element.role === 'AXTextArea' || (!windows && step.action === 'click' && element.role === 'AXButton' && element.label === 'New Note') ||
-        (step.action === 'scroll' && (element.role === 'AXScrollArea' || (windows && element.role === 'AXTextArea')))
+      const allowedApp = /^Notepad$/i.test(app)
+      const allowedRole = (element.role === 'AXTextField' && element.attributes?.identifier === '15')
+        || element.role === 'AXTextArea' || (step.action === 'scroll' && element.role === 'AXScrollArea')
       if (!allowedApp || !element.pid || !obs.capture.windowTitle || (element.app && appKey(element.app) !== appKey(app)) || !allowedRole) {
         throw new RiskActionRefused('Unverified or protected input target')
       }
@@ -250,8 +251,7 @@ export class SuperagentComputerUseTarget implements TypedRiskTarget {
         } catch (error) {
           check()
           if (error instanceof InputRefused) throw new RiskActionRefused(error.message)
-          if ((this.ports.platform ?? process.platform) === 'win32') throw new RiskActionRefused('Windows UI Automation could not read this window. Restore it and choose it again in Safety.')
-          throw new RiskActionRefused(`Requested ${app}, but accessibility capture failed. Check the app window and Accessibility and Screen Recording access, then observe again.`)
+          throw new RiskActionRefused('Windows UI Automation could not read this window. Restore it and choose it again in Safety.')
         }
         check()
         const elements = (capture.elements ?? []).slice(0, MAX_ELEMENTS)

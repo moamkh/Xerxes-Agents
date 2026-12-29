@@ -4,6 +4,7 @@ description: Set up and run HeartMuLa, the open-source music generation model fa
 version: 1.0.0
 tags: [music, audio, generation, ai, heartmula, heartcodec, lyrics, songs]
 ---
+<!-- Modified for the Windows edition. -->
 
 # HeartMuLa - Open-Source Music Generation
 
@@ -160,7 +161,7 @@ Bridge lyrics...
 ## Pitfalls
 1. **Do NOT use bf16 for HeartCodec** — degrades audio quality. Use fp32 (default).
 2. **Tags may be ignored** — known issue (#90). Lyrics tend to dominate; experiment with tag ordering.
-3. **Triton not available on macOS** — Linux/CUDA only for GPU acceleration.
+3. **Triton availability** — Linux/CUDA only for GPU acceleration.
 4. **RTX 5080 incompatibility** reported in upstream issues.
 5. The dependency pin conflicts require the manual upgrades and patches described above.
 

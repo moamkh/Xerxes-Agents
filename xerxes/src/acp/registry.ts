@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { homedir } from 'node:os'
 import { join, posix, win32 } from 'node:path'
@@ -9,8 +10,8 @@ import { version } from '../../package.json' with { type: 'json' }
 
 /** IDE-discovery metadata for the Bun-native `xerxes-acp` executable. */
 export const ACP_REGISTRY_METADATA = {
-  name: 'xerxes', display_name: 'Xerxes', description: 'Multi-agent coding assistant built on Xerxes-Agents.',
-  version, vendor: 'Erfan Zare Chavoshi', license: 'Apache-2.0', homepage: 'https://github.com/erfanzar/Xerxes-Agents',
+  name: 'xerxes', display_name: 'Xerxes for Windows', description: 'Multi-agent coding assistant built on Xerxes-Agents.',
+  version, vendor: 'moamkh', license: 'Apache-2.0', homepage: 'https://github.com/moamkh/Xerxes-Agents',
   distribution: { type: 'command', command: 'xerxes-acp', args: [] },
   capabilities: { streaming: true, tools: true, permissions: true, sessions: true, fork: true, cancel: true, models: true },
 } as const

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { createHash } from 'node:crypto'
 import { access, chmod, copyFile, cp, lstat, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
@@ -8,13 +9,13 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { errorMessage, REPO_ROOT } from './buildCommon.js'
 
 export const RELEASE_PACKAGE_FORMAT = 2
-export const RELEASE_PACKAGE_NAME = '@xsimurgh/xerxes-agents'
+export const RELEASE_PACKAGE_NAME = '@moamkh/xerxes-agents-windows'
 export const RELEASE_PACKAGE_MINIMUM_BUN_VERSION = '1.3.12'
 export const RELEASE_REQUIRED_TUI_DEPENDENCIES = Object.freeze(['@opentui/core', '@opentui/react', 'react'] as const)
 
-const RELEASE_PACKAGE_REPOSITORY = Object.freeze({ type: 'git', url: 'git+https://github.com/erfanzar/Xerxes-Agents.git' })
-const RELEASE_PACKAGE_HOMEPAGE = 'https://github.com/erfanzar/Xerxes-Agents#readme'
-const RELEASE_PACKAGE_BUGS = Object.freeze({ url: 'https://github.com/erfanzar/Xerxes-Agents/issues' })
+const RELEASE_PACKAGE_REPOSITORY = Object.freeze({ type: 'git', url: 'git+https://github.com/moamkh/Xerxes-Agents.git' })
+const RELEASE_PACKAGE_HOMEPAGE = 'https://github.com/moamkh/Xerxes-Agents#readme'
+const RELEASE_PACKAGE_BUGS = Object.freeze({ url: 'https://github.com/moamkh/Xerxes-Agents/issues' })
 const RELEASE_PACKAGE_KEYWORDS = Object.freeze([
   'ai', 'agent', 'coding-agent', 'multi-agent', 'developer-tools', 'llm', 'cli', 'bun', 'typescript', 'terminal', 'tui', 'opentui', 'mcp',
 ] as const)
@@ -44,15 +45,13 @@ const LAUNCHER_SPECS: ReadonlyArray<readonly [string, string]> = [
 
 export interface PrepareReleasePackageOptions { readonly expectedVersion?: string; readonly outputDirectory: string; readonly repositoryRoot?: string }
 export interface ValidateReleasePackageOptions { readonly archivePath?: string; readonly expectedVersion?: string; readonly packageDirectory: string }
-export interface DryRunReleasePublishOptions { readonly archivePath: string; readonly expectedVersion?: string; readonly packageDirectory: string }
 export interface ReleasePackageFile { readonly path: string; readonly sha256: string; readonly size: number }
 export interface ReleasePackageReport { readonly files: readonly ReleasePackageFile[]; readonly packageDirectory: string; readonly version: string }
-export interface ReleasePublishDryRunReport extends ReleasePackageReport { readonly output: string }
 interface ReleasePackageManifest { readonly files: readonly ReleasePackageFile[]; readonly format: number; readonly name: string; readonly version: string }
 interface ParsedCommand {
   readonly archivePath: string | undefined
   readonly expectedVersion: string | undefined
-  readonly kind: 'check' | 'prepare' | 'publish-dry-run'
+  readonly kind: 'check' | 'prepare'
   readonly packageDirectory: string | undefined
   readonly outputDirectory: string | undefined
 }
@@ -128,27 +127,10 @@ export async function validateReleasePackage(options: ValidateReleasePackageOpti
   return Object.freeze({ files: Object.freeze([...manifest.files]), packageDirectory, version: manifest.version })
 }
 
-/** Validate an exact release archive, then ask Bun to simulate publishing it. */
-export async function dryRunReleasePublish(options: DryRunReleasePublishOptions): Promise<ReleasePublishDryRunReport> {
-  const archivePath = resolve(options.archivePath)
-  const report = await validateReleasePackage({
-    archivePath, ...(options.expectedVersion === undefined ? {} : { expectedVersion: options.expectedVersion }), packageDirectory: options.packageDirectory,
-  })
-  const env: Record<string, string | undefined> = { ...process.env, NPM_CONFIG_DRY_RUN: 'true', NPM_CONFIG_TOKEN: 'xerxes-agents-dry-run-not-a-credential' }
-  delete env.BUN_AUTH_TOKEN; delete env.NODE_AUTH_TOKEN; delete env.NPM_TOKEN
-  const child = Bun.spawn([process.execPath, 'publish', '--dry-run', '--ignore-scripts', '--no-progress', archivePath], {
-    cwd: report.packageDirectory, env, stderr: 'pipe', stdout: 'pipe',
-  })
-  const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
-  const output = [stdout.trim(), stderr.trim()].filter(Boolean).join('\n')
-  if (exitCode !== 0) throw new Error(`Bun publish dry-run failed with exit code ${exitCode}: ${output || 'no output'}`)
-  return Object.freeze({ ...report, output })
-}
-
 export function parseReleasePackageCommand(args: readonly string[]): ParsedCommand | undefined {
   const [kind, ...rest] = args
   if (kind === '--help' || kind === '-h' || kind === undefined) return undefined
-  if (kind !== 'prepare' && kind !== 'check' && kind !== 'publish-dry-run') throw new Error(`Unknown release package command: ${kind}`)
+  if (kind !== 'prepare' && kind !== 'check') throw new Error(`Unknown release package command: ${kind}`)
   let archivePath: string | undefined, expectedVersion: string | undefined, outputDirectory: string | undefined, packageDirectory: string | undefined
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i]
@@ -164,7 +146,6 @@ export function parseReleasePackageCommand(args: readonly string[]): ParsedComma
   }
   if (kind === 'prepare' && outputDirectory === undefined) throw new Error('prepare requires --output <directory>.')
   if (kind !== 'prepare' && packageDirectory === undefined) throw new Error(`${kind} requires --package <directory>.`)
-  if (kind === 'publish-dry-run' && archivePath === undefined) throw new Error('publish-dry-run requires --archive <artifact.tgz>.')
   if (kind === 'prepare' && (archivePath !== undefined || packageDirectory !== undefined)) throw new Error('prepare only accepts --output and --expected-version.')
   if (kind !== 'prepare' && outputDirectory !== undefined) throw new Error(`${kind} only accepts --package, --archive, and --expected-version.`)
   return { archivePath, expectedVersion, kind, outputDirectory, packageDirectory }
@@ -178,7 +159,6 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
         'Usage:',
         '  bun releasePackage.ts prepare --output <directory> [--expected-version <version-or-vtag>]',
         '  bun releasePackage.ts check --package <directory> [--archive <artifact.tgz>] [--expected-version <version-or-vtag>]',
-        '  bun releasePackage.ts publish-dry-run --package <directory> --archive <artifact.tgz> [--expected-version <version-or-vtag>]',
       ].join('\n'))
       return 0
     }
@@ -186,10 +166,6 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
     if (cmd.kind === 'prepare') {
       const report = await prepareReleasePackage({ ...exp, outputDirectory: cmd.outputDirectory! })
       console.log(`Prepared ${RELEASE_PACKAGE_NAME}@${report.version} in ${report.packageDirectory}`)
-    } else if (cmd.kind === 'publish-dry-run') {
-      const report = await dryRunReleasePublish({ archivePath: cmd.archivePath!, ...exp, packageDirectory: cmd.packageDirectory! })
-      if (report.output) console.log(report.output)
-      console.log(`Dry-run verified ${RELEASE_PACKAGE_NAME}@${report.version} from ${cmd.archivePath}`)
     } else {
       const report = await validateReleasePackage({ ...(cmd.archivePath === undefined ? {} : { archivePath: cmd.archivePath }), ...exp, packageDirectory: cmd.packageDirectory! })
       console.log(`Validated ${RELEASE_PACKAGE_NAME}@${report.version} in ${report.packageDirectory}`)
@@ -228,7 +204,7 @@ async function packageMetadata(repositoryRoot: string, version: string): Promise
     engines: Object.freeze({ bun: `>=${RELEASE_PACKAGE_MINIMUM_BUN_VERSION}` }),
     files: Object.freeze(['bin', BUNDLED_SKILLS_DIRECTORY, 'ui', 'LICENSE', 'README.md', 'release-manifest.json']),
     homepage: RELEASE_PACKAGE_HOMEPAGE, keywords: RELEASE_PACKAGE_KEYWORDS, license: 'Apache-2.0', name: RELEASE_PACKAGE_NAME,
-    private: false, publishConfig: Object.freeze({ access: 'public' }), repository: RELEASE_PACKAGE_REPOSITORY, type: 'module', version,
+    os: ['win32'], cpu: ['x64'], private: true, repository: RELEASE_PACKAGE_REPOSITORY, type: 'module', version,
   })
 }
 
@@ -326,14 +302,15 @@ function assertReleasePackageMetadata(value: unknown, version: string): void {
   check(recordString(m, 'name', 'Release package metadata') === RELEASE_PACKAGE_NAME, 'Release package metadata has an unexpected name.')
   check(recordString(m, 'version', 'Release package metadata') === version, 'Release package metadata version does not match release manifest.')
   check(recordString(m, 'license', 'Release package metadata') === 'Apache-2.0', 'Release package metadata must declare Apache-2.0.')
-  check(m.private === false, 'Release package metadata must be publishable.')
+  check(m.private === true, 'Windows release package must remain private.')
   check(recordString(m, 'type', 'Release package metadata') === 'module', 'Release package metadata type must be module.')
   check(Boolean(recordString(m, 'description', 'Release package metadata').trim()), 'Release package metadata description must not be empty.')
   const repo = assertRecord(m.repository, 'Release package metadata repository')
   check(recordString(repo, 'type', 'Release package metadata repository') === RELEASE_PACKAGE_REPOSITORY.type && recordString(repo, 'url', 'Release package metadata repository') === RELEASE_PACKAGE_REPOSITORY.url, 'Release package metadata repository is incorrect.')
   check(recordString(m, 'homepage', 'Release package metadata') === RELEASE_PACKAGE_HOMEPAGE, 'Release package metadata homepage is incorrect.')
   check(recordString(assertRecord(m.bugs, 'Release package metadata bugs'), 'url', 'Release package metadata bugs') === RELEASE_PACKAGE_BUGS.url, 'Release package metadata bugs URL is incorrect.')
-  check(recordString(assertRecord(m.publishConfig, 'Release package metadata publishConfig'), 'access', 'Release package metadata publishConfig') === 'public', 'Release package metadata must publish with public access.')
+  check(Array.isArray(m.os) && m.os.length === 1 && m.os[0] === 'win32' && Array.isArray(m.cpu) && m.cpu.length === 1 && m.cpu[0] === 'x64', 'Windows release package requires Windows x64.')
+  check(m.publishConfig === undefined, 'Windows release package cannot include publication settings.')
   check(recordString(assertRecord(m.engines, 'Release package metadata engines'), 'bun', 'Release package metadata engines') === `>=${RELEASE_PACKAGE_MINIMUM_BUN_VERSION}`, `Release package metadata must require Bun >=${RELEASE_PACKAGE_MINIMUM_BUN_VERSION}.`)
   assertExactStringArray(m.keywords, RELEASE_PACKAGE_KEYWORDS, 'Release package metadata keywords')
   const deps = assertRecord(m.dependencies, 'Release package metadata dependencies')

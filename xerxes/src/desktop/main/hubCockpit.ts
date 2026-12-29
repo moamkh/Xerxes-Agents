@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { errorMessage, isRecord } from '../../core/parse.js'
 import {
@@ -235,7 +236,7 @@ export function createHubCockpit(deps: HubCockpitDeps): HubCockpit {
     }
     const checked = checkHubTarget(p.target); if (!checked.ok) return fail('invalid_input', checked.message)
     const current = needTarget(); if (isFailure(current)) return current
-    const localLabel = process.platform === 'darwin' ? 'Mac' : 'computer'
+    const localLabel = 'computer'
     if (modeOf(current) !== 'remote' || current.target !== checked.value) return fail('no_target', `Save this Hub SSH address first, then link this ${localLabel}.`)
     return exclusive('link', async () => {
       const json = jsonOf(await deps.runner.run(['link', current.target!, '--json'], { timeoutMs: LINK_TIMEOUT_MS, onStderrLine }), `link this ${localLabel}`)

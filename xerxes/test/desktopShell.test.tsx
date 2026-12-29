@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 import { readFile } from 'node:fs/promises'
@@ -11,7 +12,6 @@ import { ActivityDetails, AgentsCard, NotificationToastStack, SessionDiagnostics
 import { BlockBuilder } from '../src/desktop/renderer/blocks.js'
 import { DesktopPage, DesktopRail, frontMatter, keepUnsavedFile, rendersAsDocument, unsavedFile } from '../src/desktop/renderer/DesktopPanels.js'
 import { RailStatus } from '../src/desktop/renderer/RailStatus.js'
-import { isMacPlatform } from '../src/desktop/renderer/runModeView.js'
 import { Store, type Snapshot } from '../src/desktop/renderer/store.js'
 import type { SessionRow } from '../src/desktop/renderer/types.js'
 import { expectMarkupContainsAll } from './support/desktopHarness.js'
@@ -193,7 +193,7 @@ test('the settings modal opens on its cards and reads daemon state', () => {
   expect(permissions).toContain('Accept all')
 })
 
-test('SSH provider settings offer host sign-in before a Mac relay exists and keep switching guards', async () => {
+test('SSH provider settings offer host sign-in before a local relay exists and keep switching guards', async () => {
   const { SettingsModal } = await import('../src/desktop/renderer/Overlays.js')
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'window')
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { xerxes: {} } })
@@ -212,7 +212,7 @@ test('SSH provider settings offer host sign-in before a Mac relay exists and kee
         const { ready: _ready, ...withoutReadiness } = provider
         const html = renderProviders({ providers: [{ ...withoutReadiness, ...readiness }] })
         expect(html).not.toContain('Run on the server')
-        expect(html).toContain(isMacPlatform() ? 'Use via Mac' : 'Use via this computer')
+        expect(html).toContain('Use via this computer')
       }
       expect(renderProviders({ turnActive: true })).not.toContain('Run on the server')
       expect(renderProviders({ providerSwitching: name })).toMatch(/<button class="btn" disabled=""[^>]*>Run on the server<\/button>/)
@@ -570,14 +570,14 @@ test('main.ts wires the preload through an intact security posture', async () =>
 test('desktop launch metadata names the product instead of the Electron runtime', async () => {
   const [builder, packager, runner, html, packageJson] = await Promise.all([
     readFile(join(DESKTOP, '..', '..', 'scripts', 'buildDesktop.ts'), 'utf8'),
-    readFile(join(DESKTOP, '..', '..', 'scripts', 'packageDesktopMac.ts'), 'utf8'),
+    readFile(join(DESKTOP, '..', '..', 'scripts', 'packageDesktopWindows.ts'), 'utf8'),
     readFile(join(DESKTOP, '..', '..', 'scripts', 'runDesktop.ts'), 'utf8'),
     read('renderer/index.html'),
     readFile(join(DESKTOP, '..', '..', 'package.json'), 'utf8'),
   ])
   expectMarkupContainsAll(builder, ["productName: 'Xerxes Agents'", "main: 'main.js'"])
-  expectMarkupContainsAll(packager, ["replacePlistString(plist, 'CFBundleDisplayName', productName)", "replacePlistString(plist, 'CFBundleExecutable', productName)", "replacePlistString(plist, 'CFBundleIdentifier', 'dev.xerxes.agents')", 'brandHelperBundles', '`${productName} Helper${suffix}`'])
-  expect(runner).toContain("'Xerxes Agents.app'")
+  expectMarkupContainsAll(packager, ["const product = 'Xerxes Agents'", "rename(join(stage, 'electron.exe'), join(stage, product + '.exe'))", "join(stage, 'resources')", "copyDesktopRuntimeAssets(DIST_DIR, runtime)"])
+  expect(runner).toContain("'Xerxes Agents.exe'")
   expect(html).toContain('<title>Xerxes Agents</title>')
   expect(packageJson).toContain('bun scripts/runDesktop.ts')
   expect(packageJson).not.toContain('bunx electron dist/desktop')

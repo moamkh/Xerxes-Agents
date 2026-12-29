@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { describe, expect, test } from 'bun:test'
 import { createElement, type ReactElement } from 'react'
@@ -77,15 +78,15 @@ describe('settings and dialogs', () => {
   test('find settings by topic and shortcuts by action or platform keys', () => {
     for (const [q, id] of [[' Font   SIZE ', 'general'], ['api key', 'models'], ['qr', 'hub'], ['lsp', 'lsp']] as const) expect(matchingSettingsTabs(q).map(t => t.id)).toEqual([id])
     expect(matchingSettingsTabs('nonexistent option')).toEqual([])
-    expect(matchingShortcuts('ctrl+k', false)[0]?.items.some(i => i.label === 'Command palette')).toBe(true)
-    expect(matchingShortcuts('Cmd+K', true)[0]?.items[0]?.keys).toBe('⌘K')
-    expect(matchingShortcuts('command palette', true)[0]?.items[0]?.keys).toBe('⌘K')
-    expect(matchingShortcuts('nonexistent action', true)).toEqual([])
-    expect(shortcutKeys('⌘N', false)).toBe('Ctrl+N')
-    expect(shortcutKeys('⌥⌘N', false)).toBe('Ctrl+Alt+N')
-    expect(shortcutKeys('⇧⌘F', false)).toBe('Ctrl+Shift+F')
-    expect(shortcutKeys('⌘⏎', false)).toBe('Ctrl+Enter')
-    expect(shortcutKeys('⌘N', true)).toBe('⌘N')
+    expect(matchingShortcuts('ctrl+k')[0]?.items.some(i => i.label === 'Command palette')).toBe(true)
+    expect(matchingShortcuts('Cmd+K')[0]?.items[0]?.keys).toBe('⌘K')
+    expect(matchingShortcuts('command palette')[0]?.items[0]?.keys).toBe('⌘K')
+    expect(matchingShortcuts('nonexistent action')).toEqual([])
+    expect(shortcutKeys('⌘N')).toBe('Ctrl+N')
+    expect(shortcutKeys('⌥⌘N')).toBe('Ctrl+Alt+N')
+    expect(shortcutKeys('⇧⌘F')).toBe('Ctrl+Shift+F')
+    expect(shortcutKeys('⌘⏎')).toBe('Ctrl+Enter')
+    expect(shortcutKeys('⌃⌘N')).toBe('Ctrl+N')
   })
   const dialogs = {
     import: createElement(ImportChatModal, { open: true, onClose: close }),

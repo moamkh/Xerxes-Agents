@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { prepareManagedRuntime } from './managedRuntime.js'
 import { remoteBunInstallScript } from './remoteBun.js'
 
@@ -88,8 +89,10 @@ exit "$prepare_status"`
 
   return `set -eu
 umask 077
+[ "$(uname -s)" = Linux ] || { printf '%s\\n' 'Xerxes remote setup requires a Linux SSH host.' >&2; exit 1; }
 cd ${quote(workspacePath)}
 PATH="$HOME/.bun/bin:$HOME/.local/bin:$PATH"; export PATH
+# The remote Linux runtime is fetched from the upstream project, never the Windows fork.
 root="$HOME/.xerxes/remote-runtime"; repo='https://github.com/erfanzar/Xerxes-Agents.git'; mkdir -p "$root"; log="$root/setup.log"
 fail() { printf '\\nXerxes remote setup failed: %s\\n' "$*" >&2; printf '%s\\n' "$*" > "$log"; chmod 600 "$log"; exit 1; }
 printf 'Xerxes · checking remote installation…\\n'
@@ -118,7 +121,7 @@ if [ ! -f "$release/.ready" ] || ! bun_ready; then
   elif command -v lockf >/dev/null 2>&1; then
     lockf -k -s -t 240 "$root/setup.guard" sh -c ${quote(setup)} sh "$root" "$repo" "$revision" || setup_status=$?
   else
-    fail 'Safe remote setup requires flock (Linux util-linux) or lockf (macOS/BSD). Install one on this host, then reconnect.'
+    fail 'Safe remote setup requires flock (Linux util-linux) or lockf. Install one on this host, then reconnect.'
   fi
   [ "$setup_status" -ne 75 ] || fail 'Another setup is still working. Reconnect to wait for it; active setup and running tasks were left untouched.'
   [ "$setup_status" -eq 0 ] || exit "$setup_status"

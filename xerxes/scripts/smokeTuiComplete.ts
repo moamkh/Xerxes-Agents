@@ -1,8 +1,13 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 // Live smoke for the Bun daemon completion RPC. No provider/API key is needed.
 // Run with: SMOKE_PROJECT_DIR=.. bun scripts/smokeTuiComplete.ts
 import { GatewayClient } from '../src/ui/gatewayClient.js'
+
+// A detached Windows child can keep the CI output pipe open after the test.
+// Only applies to daemons spawned by this process, never an attached daemon.
+process.env.XERXES_DAEMON_IDLE_EXIT_MS ??= '2000'
 
 const client = new GatewayClient(process.env.SMOKE_PROJECT_DIR === undefined ? {} : { projectDir: process.env.SMOKE_PROJECT_DIR })
 

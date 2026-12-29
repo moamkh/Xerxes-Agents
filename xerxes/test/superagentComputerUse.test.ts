@@ -1,18 +1,19 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { windowsPrivate } from '../src/security/windowsPrivate.js'
 import { afterEach, describe, expect, test } from 'bun:test'
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ActionService, actionToWire, SupervisorDenied, type ActionRecord, type ActionTurnInfo } from '../src/hub/supervisor/actions.js'
 import { createProductionRiskHost } from '../src/hub/supervisor/abilities/riskHost.js'
 import { ComputerUseConsentStore, SuperagentComputerUseTarget, parseComputerUseStep, parseComputerUseTarget } from '../src/daemon/superagentComputerUse.js'
 import { ComputerUseSession, type ComputerUsePort, type UIElement } from '../src/tools/computerUse/backend.js'
-import { inputActivityStamp } from '../src/tools/computerUse/inputSafety.js'
-import { CuaBackend } from '../src/tools/computerUse/cuaBackend.js'
-import { MacOSComputerUseHost } from '../src/tools/computerUse/host.js'
+import { windowsInputActivityStamp } from '../src/tools/computerUse/win32InputSafety.js'
+import type { WindowsComputerUseRunner } from '../src/tools/computerUse/win32PowerShell.js'
+import { WindowsComputerUseHost } from '../src/tools/computerUse/host.js'
 import type { JsonObject } from '../src/types/toolCalls.js'
 import { disposeAll } from './hubHarness.js'
 import { makeWorld } from './hubSupervisorHarness.js'
@@ -38,20 +39,19 @@ function fakePort(state: { app: string; elements: UIElement[]; calls: string[]; 
   }
 }
 
-const newNote: UIElement = { index: 1, role: 'AXButton', label: 'New Note', pid: 42, windowId: 7, bounds: [1, 2, 3, 4] }
+const editor: UIElement = { index: 1, role: 'AXTextField', label: 'Editor', attributes: { identifier: '15' }, pid: 42, windowId: 7, bounds: [1, 2, 3, 4] }
 const body: UIElement = { index: 2, role: 'AXTextArea', label: 'Body', pid: 42, windowId: 7, bounds: [2, 3, 4, 5] }
 async function setup(opts: { enabled?: boolean; session?: false | ComputerUseSession; autonomous?: boolean; wrapSignal?: boolean; port?: ComputerUsePort; platform?: string } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'xerxes-cu-')); dirs.push(dir)
   const consent = new ComputerUseConsentStore(join(dir, 'superagent-computer-use.json'))
   if (opts.enabled !== false) consent.set(true)
   if (opts.autonomous === true) consent.setAutonomous(true)
-  const screen = { app: 'Notes', onCapture: () => {}, onInput: () => {}, elements: [newNote, body], calls: [] as string[] }
-  const counts = new Map([[10, 1]]), times = new Map<number, number>()
-  const event = (type: number, age = 0) => { counts.set(type, (counts.get(type) ?? 0) + 1); times.set(type, performance.now() - age) }
-  const session = new ComputerUseSession({ port: opts.port ?? fakePort(screen), inputActivity: () => inputActivityStamp((_source, type) => counts.get(type) ?? 0),
-    lastHidEventAt: type => times.get(type) ?? NaN })
+  const screen = { app: 'Notepad', onCapture: () => {}, onInput: () => {}, elements: [editor, body], calls: [] as string[] }
+  let tick = 1
+  const takeover = () => { tick++ }
+  const session = new ComputerUseSession({ port: opts.port ?? fakePort(screen), inputActivity: () => windowsInputActivityStamp(tick) })
   const control = new AbortController()
-  const target = new SuperagentComputerUseTarget({ consent, session: () => (opts.session === false ? undefined : opts.session ?? session), platform: opts.platform ?? 'darwin', now: () => 1_000 })
+  const target = new SuperagentComputerUseTarget({ consent, session: () => (opts.session === false ? undefined : opts.session ?? session), platform: opts.platform ?? 'win32', now: () => 1_000 })
   const world = makeWorld(), owner = world.user('owner'), thread = world.threads.privateFor(owner)
   const host = createProductionRiskHost({ resolveWorkspaceRoot: () => undefined, computerUse: target })
   let isOwner = true
@@ -62,14 +62,14 @@ async function setup(opts: { enabled?: boolean; session?: false | ComputerUseSes
       execute: (action, user, signal) => host.execute(action, user, opts.wrapSignal ? control.signal : signal),
     },
   })
-  const propose = (details: Record<string, unknown>, app = 'Notes', turn: ActionTurnInfo | null = LIVE) => service.createIntent({
+  const propose = (details: Record<string, unknown>, app = 'Notepad', turn: ActionTurnInfo | null = LIVE) => service.createIntent({
     threadId: thread.id, tool: 'risk.execute', requester: owner, reader: world.reader('owner', thread.id), ...(turn ? { turn } : {}),
     args: { workspace_id: 'w1', operation: 'computer.use', target: `computer:${app}`, details: JSON.stringify(details) },
   })
   const confirm = (id: string) => service.respond(world.identity.context('owner'), { confirmation_id: id, decision: 'confirm' })
   const local = { ...world.identity.context('owner'), principal: { ...owner, deviceId: 'local-daemon' }, origin: 'local', browserSessionId: 'local-daemon' }
   const localConfirm = (id: string) => service.respond(local, { confirmation_id: id, decision: 'confirm' })
-  return { dir, consent, screen, target, world, propose, confirm, service, owner, thread, host, takeover: () => event(10), control, event, localConfirm, loseOwner: () => { isOwner = false } }
+  return { dir, consent, screen, target, world, propose, confirm, service, owner, thread, host, takeover, control, localConfirm, loseOwner: () => { isOwner = false } }
 }
 
 /** A record that claims it was auto-run, for checking that the hosts refuse it on their own. */
@@ -81,79 +81,83 @@ const autoRecord = (operation: string, target: string): ActionRecord => ({
 })
 
 describe('XERXES computer use (mocked native port)', () => {
-  test.each(['missing name', 'bundle', 'helper', 'other app', 'no proof', 'wrong window', 'duplicate', 'renamed'] as const)('computer:Discord observe via Cua: %s', async variant => {
-    const calls: string[] = []
-    const discord = { name: variant === 'renamed' ? 'Discord Canary' : 'Discord', bundle_id: 'com.hnc.Discord', pid: 7, active: false }
-    const window = { pid: 7, window_id: 91, bounds: { width: 900, height: 600 }, is_on_screen: true }
-    const state: JsonObject = { elements: [{ role: 'AXButton', label: 'Inbox', element_index: 0 }] }
-    if (variant !== 'no proof') Object.assign(state, { pid: 7, window_id: variant === 'wrong window' ? 99 : 91 })
-    if (variant === 'bundle') state.app_name = discord.bundle_id
-    if (variant === 'helper') state.app_name = 'Discord Helper'
-    if (variant === 'other app') state.app_name = 'Mail'
-    const port = new CuaBackend({ isAvailable: () => true, callTool(name, args) {
-      calls.push(name)
-      const structuredContent: JsonObject = name === 'check_permissions' ? { accessibility: true, screen_recording: true }
-        : name === 'list_apps' ? { apps: [{ name: 'Mail', active: true, pid: 4 }, discord, ...(variant === 'duplicate' ? [{ ...discord, pid: 8 }] : [])] }
-        : name === 'list_windows' ? { windows: [{ ...window, window_id: 90, is_on_screen: false }, window] } : state
-      if (name === 'get_window_state') expect(args).toMatchObject({ pid: 7, window_id: 91, include_screenshot: false })
-      return { content: [], structuredContent }
-    } })
-    const s = await setup({ port, autonomous: true })
-    const done = await s.propose({ action: 'observe' }, 'Discord')
-    const success = variant === 'missing name' || variant === 'bundle'
-    expect(done.state, done.errorMessage).toBe(success ? 'accepted' : 'rejected')
-    expect(JSON.stringify(done.outcome).includes('Inbox')).toBe(success)
-    if (!success) expect(done.errorMessage).toContain('Discord')
-    if (variant === 'duplicate' || variant === 'renamed') expect(calls).not.toContain('get_window_state')
-    expect(calls.every(name => ['check_permissions', 'list_apps', 'list_windows', 'get_window_state'].includes(name))).toBe(true)
-  })
+  test.each(['missing name', 'other app', 'wrong pid', 'wrong window', 'wrong title', 'protected', 'valid'] as const)(
+    'Windows Superagent checks shared window identity and hides private UIA data: %s', async variant => {
+      const calls: JsonObject[] = []
+      const runner: WindowsComputerUseRunner = {
+        isAvailable: () => true,
+        async run(req) {
+          calls.push(req)
+          if (req.operation === 'windows') return { ok: true, windows: [{ app: 'Notepad', pid: 42, hwnd: 91, title: 'Draft', started: '230001' }] }
+          return { ok: true, capture: {
+            app: variant === 'missing name' ? '' : variant === 'other app' ? 'Mail' : 'Notepad',
+            pid: variant === 'wrong pid' ? 43 : 42, windowId: variant === 'wrong window' ? 92 : 91,
+            windowTitle: variant === 'wrong title' ? 'Other' : 'Draft', width: 640, height: 480,
+            elements: [{ index: 1, role: 'Document', name: 'Editor', automationId: '15', runtimeId: '42.7.1', bounds: [0, 0, 640, 480], password: variant === 'protected', value: 'private-value' }],
+          } }
+        },
+      }
+      const host = new WindowsComputerUseHost({ platform: 'win32', inputActivity: () => windowsInputActivityStamp(1), createWindowsRunner: () => runner })
+      try {
+        host.windowsSelection.select((await host.windowsSelection.list(runner, 1, () => 1))[0]!.id)
+        const session = host.toolOptions({}, {})!.session!
+        const s = await setup({ session, autonomous: true })
+        const result = await s.propose({ action: 'observe' })
+        expect(result.state, result.errorMessage).toBe(variant === 'valid' ? 'accepted' : 'rejected')
+        expect(JSON.stringify(result.outcome ?? {}).includes('Editor')).toBe(variant === 'valid')
+        expect(JSON.stringify(result)).not.toContain('private-value')
+        expect(calls.map(r => r.operation)).toEqual(['windows', 'capture'])
+        expect(calls[1]).toMatchObject({ includeScreenshot: false, share: { pid: 42, hwnd: 91, started: '230001' } })
+      } finally { await host.dispose() }
+    },
+  )
 
-  test.each(['observe', 'between axes', 'after dispatch', 'unchanged'] as const)('Superagent checks the production driver boundary: %s', async variant => {
+  test.each(['observe', 'preflight', 'dispatch', 'after', 'unchanged'] as const)('Windows Superagent checks authority across the production UIA boundary: %s', async variant => {
     const calls: string[] = []
+    let value = 'private'
     let revoke: () => void
-    const host = new MacOSComputerUseHost({ platform: 'darwin', inputActivity: () => 'stable', createDriver: () => ({
+    const runner: WindowsComputerUseRunner = {
       isAvailable: () => true,
-      async callTool(name, args) {
-        calls.push(name === 'scroll' ? `scroll:${args.direction}` : name)
-        if (name === 'list_apps' && variant === 'observe') revoke()
-        if (name === 'scroll' && variant !== 'unchanged') revoke()
-        const structuredContent: JsonObject = name === 'check_permissions' ? { accessibility: true, screen_recording: true }
-          : name === 'list_apps' ? { apps: [{ name: 'Notes', pid: 7, active: true }] }
-          : name === 'list_windows' ? { windows: [{ pid: 7, window_id: 91, bounds: { width: 900, height: 600 }, is_on_screen: true }] }
-          : name === 'get_window_state' ? { app_name: 'Notes', window_title: 'Doc', pid: 7, window_id: 91, elements: [
-            { role: 'AXScrollArea', element_index: 0, element_token: 'snapshot:0', frame: { x: 1, y: 1, w: 200, h: 400 } },
-          ] } : { success: true, effect: 'confirmed' }
-        return { content: [], structuredContent }
+      async run(request) {
+        const phase = request.operation === 'capture' ? 'observe' : request.operation === 'action' ? 'dispatch' : calls.length === 3 ? 'after' : 'preflight'
+        calls.push(phase)
+        if (phase === variant) revoke()
+        if (phase === 'dispatch') {
+          value += '!'
+          return { ok: true, result: { ok: true, action: request.kind } }
+        }
+        return { ok: true, capture: { app: 'Notepad', pid: 42, windowId: 91, windowTitle: 'Draft', width: 640, height: 480,
+          elements: [{ index: 1, role: 'Document', name: 'Editor', automationId: '15', runtimeId: '42.7.1', bounds: [0, 0, 640, 480], value }],
+        } }
       },
-    }) })
+    }
+    const host = new WindowsComputerUseHost({ platform: 'win32', inputActivity: () => windowsInputActivityStamp(1), createWindowsRunner: () => runner })
     try {
-      const session = host.toolOptions({}, {})?.session
-      if (!session) throw new Error('Missing native session')
-      const s = await setup({ session, autonomous: true })
-      revoke = () => { s.consent.set(false); s.consent.set(true) }
+      const s = await setup({ session: host.toolOptions({}, {})!.session!, autonomous: true })
+      revoke = () => { s.consent.set(false) }
       const observed = await s.propose({ action: 'observe' })
       if (variant === 'observe') {
         expect(observed.state).toBe('rejected')
-        expect(calls).toEqual(['check_permissions', 'list_apps'])
+        expect(calls).toEqual(['observe'])
         return
       }
-      expect(observed.state, observed.errorMessage).toBe('accepted')
-      calls.length = 0
-      const result = await s.propose({ action: 'scroll', element: 1, dy: 10, dx: variant === 'between axes' ? 10 : 0 })
-      const before = ['list_apps', 'list_windows', 'get_window_state', 'scroll:down']
-      expect(calls).toEqual(variant === 'unchanged' ? [...before, 'list_apps', 'list_windows', 'get_window_state'] : before)
+      expect(observed.state).toBe('accepted')
+      const result = await s.propose({ action: 'type', element: 1, text: '!' })
+      // A revoked native call withholds its result. Check the actual dispatch boundary below.
       expect(result.state).toBe(variant === 'unchanged' ? 'accepted' : 'unknown')
-      if (variant === 'after dispatch') expect(result.outcome).toMatchObject({ result: { dispatch: 'acknowledged', outcome: 'unknown', ok: false } })
+      const count = variant === 'preflight' ? 2 : variant === 'dispatch' ? 3 : 4
+      expect(calls).toEqual(['observe', 'preflight', 'dispatch', 'after'].slice(0, count))
+      expect(JSON.stringify(result)).not.toContain('private!')
     } finally { await host.dispose() }
   })
 
   test('a wrong app from a modular port gives a safe recovery message, not its contents', async () => {
     const s = await setup()
     s.screen.app = 'Mail'
-    const done = await s.confirm((await s.propose({ action: 'observe' }, 'Discord')).id)
+    const done = await s.confirm((await s.propose({ action: 'observe' }, 'Notepad')).id)
     expect(done.state).toBe('rejected')
-    expect(done.errorMessage).toMatch(/Discord.*Mail.*again/)
-    expect(JSON.stringify(done.outcome)).not.toContain('New Note')
+    expect(done.errorMessage).toMatch(/Notepad.*Mail.*again/)
+    expect(JSON.stringify(done.outcome)).not.toContain('Editor')
   })
 
   test('off by default: no card while the owner switch is off, and the consent file is owner-only', async () => {
@@ -162,8 +166,7 @@ describe('XERXES computer use (mocked native port)', () => {
     expect(s.consent.read()).toEqual({ enabled: false, autonomous: false, epoch: 0, updatedAt: 0 })
     s.consent.set(true)
     const consentFile = join(s.dir, 'superagent-computer-use.json')
-    if (process.platform === 'win32') expect(windowsPrivate(consentFile)).toBeTrue()
-    else expect((await stat(consentFile)).mode & 0o777).toBe(0o600)
+    expect(windowsPrivate(consentFile)).toBeTrue()
     expect(s.screen.calls).toEqual([])
   })
 
@@ -174,9 +177,9 @@ describe('XERXES computer use (mocked native port)', () => {
     expect(s.screen.calls).toEqual([])
     const done = await s.confirm(card.id)
     expect(done.state).toBe('accepted')
-    expect(s.screen.calls).toEqual(['capture:ax:Notes'])
+    expect(s.screen.calls).toEqual(['capture:ax:Notepad'])
     const text = JSON.stringify(done.outcome)
-    expect(text).toContain('New Note')
+    expect(text).toContain('Editor')
     expect(text).toContain('untrusted')
     expect(text).not.toContain('iVBOR')
     expect(text).not.toContain(PNG_1PX.slice(20, 60))
@@ -185,7 +188,7 @@ describe('XERXES computer use (mocked native port)', () => {
 
   test('observe returns plain labels, never private AX values or protected field contents', async () => {
     const s = await setup()
-    s.screen.elements = [newNote, { ...body, label: 'Body — value: private memo', attributes: { axLabel: 'Body', value: 'private memo' } },
+    s.screen.elements = [editor, { ...body, label: 'Body — value: private memo', attributes: { axLabel: 'Body', value: 'private memo' } },
       { ...body, index: 3, role: 'AXSecureTextField', label: 'private login' },
       { ...body, index: 4, label: 'Password — value: private passphrase' }]
     const result = await s.confirm((await s.propose({ action: 'observe' })).id)
@@ -204,18 +207,18 @@ describe('XERXES computer use (mocked native port)', () => {
     expect(dispatched.outcome).toMatchObject({ result: { ok: false, dispatch: 'acknowledged', outcome: 'unknown' } })
     expect(actionToWire(dispatched)).toMatchObject({ state: 'failed' })
     expect((await s.confirm(click.id)).state).toBe('unknown')
-    expect(s.screen.calls.slice(-3)).toEqual(['capture:ax:Notes', 'click', 'capture:ax:Notes'])
+    expect(s.screen.calls.slice(-3)).toEqual(['capture:ax:Notepad', 'click', 'capture:ax:Notepad'])
     // The observation is consumed by an input step: the next input needs a new observe.
-    await expect(s.propose({ action: 'click', element: 1 })).rejects.toThrow('Observe Notes first')
+    await expect(s.propose({ action: 'click', element: 1 })).rejects.toThrow('Observe Notepad first')
     // Element drift between proposal and Confirm.
     await s.confirm((await s.propose({ action: 'observe' })).id)
     const typeCard = await s.propose({ action: 'type', element: 2, text: 'hello' })
-    s.screen.elements = [newNote, { ...body, role: 'AXButton', label: 'Delete All' }]
+    s.screen.elements = [editor, { ...body, role: 'AXButton', label: 'Delete All' }]
     const drift = await s.confirm(typeCard.id)
     expect(drift.state).toBe('rejected')
     expect(s.screen.calls).not.toContain('type')
     // Frontmost app drift.
-    s.screen.elements = [newNote]
+    s.screen.elements = [editor]
     await s.confirm((await s.propose({ action: 'observe' })).id)
     const k = await s.propose({ action: 'click', element: 1 })
     s.screen.app = 'Mail'
@@ -226,12 +229,12 @@ describe('XERXES computer use (mocked native port)', () => {
   test.each(['exact', 'ignored', 'drift', 'missing', 'revoked', 'changed-before', 'read-error', 'post-activity'] as const)('checks the exact AX text effect privately: %s', async variant => {
     const s = await setup()
     const text = (value: string, windowId = 7) => ({ ...body, windowId, attributes: { reportedWindow: true, value } })
-    s.screen.elements = [newNote, text('private')]
+    s.screen.elements = [editor, text('private')]
     await s.confirm((await s.propose({ action: 'observe' })).id)
     const card = await s.propose({ action: 'type', element: 2, text: '!' })
-    if (variant === 'changed-before') s.screen.elements = [newNote, text('private!')]
+    if (variant === 'changed-before') s.screen.elements = [editor, text('private!')]
     s.screen.onInput = () => {
-      s.screen.elements = [newNote, variant === 'missing' ? body : text(variant === 'ignored' ? 'private' : 'private!', variant === 'drift' ? 8 : 7)]
+      s.screen.elements = [editor, variant === 'missing' ? body : text(variant === 'ignored' ? 'private' : 'private!', variant === 'drift' ? 8 : 7)]
       if (variant === 'revoked') s.consent.set(false)
       if (variant === 'read-error') s.screen.onCapture = () => { throw new Error('unavailable') }
       if (variant === 'post-activity') s.screen.onCapture = s.takeover
@@ -240,25 +243,56 @@ describe('XERXES computer use (mocked native port)', () => {
     expect(done.state).toBe(variant === 'changed-before' ? 'rejected' : variant === 'exact' ? 'accepted' : 'unknown')
     if (variant !== 'changed-before') expect(done.outcome).toMatchObject({ result: { dispatch: 'acknowledged', outcome: variant === 'exact' ? 'verified' : 'unknown' } })
     expect(s.screen.calls.filter(c => c === 'type')).toHaveLength(variant === 'changed-before' ? 0 : 1)
-    expect(s.screen.calls.filter(c => c === 'capture:ax:Notes')).toHaveLength(['changed-before', 'revoked'].includes(variant) ? 2 : 3)
+    expect(s.screen.calls.filter(c => c === 'capture:ax:Notepad')).toHaveLength(['changed-before', 'revoked'].includes(variant) ? 2 : 3)
     expect(JSON.stringify(done.outcome)).not.toContain('private')
     expect(JSON.stringify(done.outcome)).not.toContain('iVBOR')
   })
 
-  test.each(['local', 'remote', 'extra', 'old', 'key', 'movement-after', 'during-recheck', 'moved-target'] as const)('local confirmation exception is single-use and narrow: %s', async variant => {
-    const s = await setup()
+  test.each(['local', 'remote', 'unshared', 'during-recheck', 'moved-target', 'revoked-share'] as const)(
+    'local confirmation requires both window sharing and a matching preflight: %s', async variant => {
+      let tick = 1, shared = variant !== 'unshared', dispatched = 0
+      const screen = { app: 'Notepad', calls: [] as string[], elements: [editor, body], onInput: () => { dispatched++ } }
+      const port: ComputerUsePort = {
+        ...fakePort(screen),
+        allowsSharedConfirmation: () => shared,
+        preflight: async () => {
+          if (variant === 'during-recheck') tick++
+          if (variant === 'revoked-share') shared = false
+          const current = variant === 'moved-target' ? { ...editor, bounds: [20, 2, 3, 4] as const } : editor
+          return { app: 'Notepad', windowTitle: 'Doc', mode: 'ax', width: 10, height: 10, elements: [current, body] }
+        },
+      }
+      const s = await setup({ session: new ComputerUseSession({ port, inputActivity: () => windowsInputActivityStamp(tick) }) })
+      await s.confirm((await s.propose({ action: 'observe' })).id)
+      const card = await s.propose({ action: 'click', element: 1 })
+      tick++
+      const done = await (variant === 'remote' ? s.confirm : s.localConfirm)(card.id)
+      expect(done.state).toBe(variant === 'local' ? 'unknown' : 'rejected')
+      expect(dispatched).toBe(variant === 'local' ? 1 : 0)
+      await expect(s.propose({ action: 'click', element: 1 })).rejects.toThrow('Observe Notepad first')
+    },
+  )
+
+  test.each([false, true])('a local approval cannot mask activity without preflight even if the port claims sharing: %s', async shared => {
+    const screen = { app: 'Notepad', calls: [] as string[], elements: [editor, body], onInput: () => {} }
+    const s = await setup({ port: { ...fakePort(screen), allowsSharedConfirmation: () => shared } })
     await s.confirm((await s.propose({ action: 'observe' })).id)
-    const card = await s.propose({ action: 'click', element: 1 })
-    s.event(5, 2000)
-    if (variant === 'extra') { s.event(1, 1500); s.event(2, 1400) }
-    if (variant === 'key') s.takeover()
-    s.event(1, variant === 'old' ? 1200 : 80); s.event(2, variant === 'old' ? 1000 : 30)
-    if (variant === 'movement-after') s.event(5)
-    if (variant === 'during-recheck') s.screen.onCapture = () => s.event(5)
-    if (variant === 'moved-target') s.screen.elements = [{ ...newNote, bounds: [20, 2, 3, 4] }, body]
-    const done = await (variant === 'remote' ? s.confirm : s.localConfirm)(card.id)
-    expect(done.state).toBe(variant === 'local' ? 'unknown' : 'rejected')
-    expect(s.screen.calls.filter(c => c === 'click')).toHaveLength(variant === 'local' ? 1 : 0)
+    const click = await s.propose({ action: 'click', element: 1 })
+    s.takeover()
+    const result = await s.localConfirm(click.id)
+    expect(screen.calls).toEqual(['capture:ax:Notepad'])
+    expect(result.state).toBe('rejected')
+  })
+
+  test('Windows allows only the intended Notepad editor controls and scrolling surfaces', async () => {
+    const s = await setup({ autonomous: true })
+    s.screen.elements = [editor, body, { ...editor, index: 3, label: 'Search', attributes: { identifier: '16' } },
+      { ...body, index: 4, role: 'AXScrollArea', label: 'Pane' }, { ...body, index: 5, role: 'AXButton', label: 'Run' }]
+    await s.propose({ action: 'observe' })
+    for (const element of [3, 4, 5]) await expect(s.propose({ action: 'click', element })).rejects.toThrow(/target/)
+    expect(await s.propose({ action: 'scroll', element: 4, dx: 0, dy: 1 })).toMatchObject({ state: 'unknown' })
+    expect(s.screen.calls).toContain('scroll')
+    expect(s.screen.calls).not.toContain('click')
   })
 
   test('dispatch signal reaches pending AX input and abort after delivery never reports definite refusal', async () => {
@@ -278,7 +312,7 @@ describe('XERXES computer use (mocked native port)', () => {
       const s = await setup({ autonomous: true, wrapSignal: true }), cancel = new AbortController()
       await s.propose({ action: 'observe' })
       s.screen.onCapture = voice ? () => cancel.abort() : s.loseOwner
-      const done = await s.propose({ action: 'click', element: 1 }, 'Notes', { ...LIVE, voice: { signal: cancel.signal } })
+      const done = await s.propose({ action: 'click', element: 1 }, 'Notepad', { ...LIVE, voice: { signal: cancel.signal } })
       expect(done.state).toBe('rejected')
       expect(s.screen.calls).not.toContain('click')
     }
@@ -291,7 +325,7 @@ describe('XERXES computer use (mocked native port)', () => {
     s.takeover()
     expect((await s.confirm(card.id)).state).toBe('rejected')
     expect(s.screen.calls).not.toContain('click')
-    await expect(s.propose({ action: 'click', element: 1 })).rejects.toThrow('Observe Notes first')
+    await expect(s.propose({ action: 'click', element: 1 })).rejects.toThrow('Observe Notepad first')
   })
 
   test('takeover during the final AX recheck and an ambiguous observation both fail closed', async () => {
@@ -301,7 +335,7 @@ describe('XERXES computer use (mocked native port)', () => {
     s.screen.onCapture = s.takeover
     expect((await s.confirm(click.id)).state).toBe('rejected')
     s.screen.onCapture = () => {}
-    s.screen.elements = [newNote, { ...newNote, index: 2 }]
+    s.screen.elements = [editor, { ...editor, index: 2 }]
     await s.confirm((await s.propose({ action: 'observe' })).id)
     await expect(s.propose({ action: 'click', element: 1 })).rejects.toThrow('ambiguous')
     expect(s.screen.calls).not.toContain('click')
@@ -331,17 +365,16 @@ describe('XERXES computer use (mocked native port)', () => {
     const s = await setup()
     for (const turn of [null, { ...LIVE, trigger: 'autopilot' as const }, { ...LIVE, othersInContext: true }, { ...LIVE, privateOwnerMessage: false },
       { ...LIVE, wake: { origin: 'owner', workspaceId: 'w1' } as never }, { ...SPOKEN, othersInContext: true }, { ...SPOKEN, privateOwnerMessage: false }]) {
-      await expect(s.propose({ action: 'observe' }, 'Notes', turn)).rejects.toBeInstanceOf(SupervisorDenied)
+      await expect(s.propose({ action: 'observe' }, 'Notepad', turn)).rejects.toBeInstanceOf(SupervisorDenied)
     }
     // The owner's own spoken message counts as a live private message for computer.use: it gets a card, like a typed one.
-    expect(await s.propose({ action: 'observe' }, 'Notes', SPOKEN)).toMatchObject({ state: 'pending', auto: false })
+    expect(await s.propose({ action: 'observe' }, 'Notepad', SPOKEN)).toMatchObject({ state: 'pending', auto: false })
     expect(s.screen.calls).toEqual([])
   })
 
   test('Windows Superagent keeps the same consent path with a narrow Notepad target', async () => {
     const s = await setup({ platform: 'win32', autonomous: true })
-    s.screen.app = 'Notepad'
-    expect(await s.propose({ action: 'observe' }, 'Notepad')).toMatchObject({ state: 'accepted', auto: true })
+    expect(await s.propose({ action: 'observe' }, 'Notepad.exe')).toMatchObject({ state: 'accepted', auto: true })
     expect(await s.propose({ action: 'type', element: 2, text: '!' }, 'Notepad')).toMatchObject({ state: 'unknown', auto: true })
     expect(s.screen.calls).toEqual(['capture:ax:Notepad', 'capture:ax:Notepad', 'type', 'capture:ax:Notepad'])
     for (const app of ['PowerShell', 'pwsh.exe', 'cmd', 'Windows Terminal', 'explorer.exe', 'Task Manager', 'Settings', 'Windows Security', 'Credential Manager']) {
@@ -350,9 +383,9 @@ describe('XERXES computer use (mocked native port)', () => {
   })
 
   test('protected apps, keys, unknown fields and a missing native host are refused', async () => {
-    for (const app of ['Xerxes Agents', 'System Settings', 'Terminal', 'Finder', 'Keychain Access', 'SecurityAgent']) expect(() => parseComputerUseTarget(`computer:${app}`)).toThrow('cannot control')
-    expect(() => parseComputerUseTarget('computer:Notes; rm -rf /')).toThrow('plain app name')
-    for (const key of ['cmd+q', 'command+shift+q', 'SHIFT+cmd+Q', 'alt+command+esc', 'option+cmd+escape', 'cmd+ctrl+q', 'command+control+q', 'command+option+shift+esc', 'return']) {
+    for (const app of ['Xerxes Agents', 'Windows Terminal', 'taskmgr.exe', 'Windows Security', 'Credential Manager', 'regedit']) expect(() => parseComputerUseTarget(`computer:${app}`)).toThrow('cannot control')
+    expect(() => parseComputerUseTarget('computer:Notepad; echo injected')).toThrow('plain app name')
+    for (const key of ['alt+f4', 'ctrl+shift+esc', 'CTRL+ALT+DELETE', 'win+r', 'win+l', 'ctrl+a', 'return']) {
       expect(() => parseComputerUseStep(JSON.stringify({ action: 'key', key }))).toThrow('not allowed')
     }
     expect(() => parseComputerUseStep('{"action":"observe","mode":"vision"}')).toThrow('does not accept mode')
@@ -364,7 +397,7 @@ describe('XERXES computer use (mocked native port)', () => {
     const t = await setup()
     await expect(t.service.createIntent({
       threadId: t.world.threads.privateFor(t.world.user('owner')).id, tool: 'risk.execute', requester: t.world.user('owner'), reader: t.world.reader('owner', t.world.threads.privateFor(t.world.user('owner')).id), turn: LIVE,
-      args: { workspace_id: 'w1', operation: 'service.control', target: 'computer:Notes', details: '{"action":"observe"}' },
+      args: { workspace_id: 'w1', operation: 'service.control', target: 'computer:Notepad', details: '{"action":"observe"}' },
     })).rejects.toThrow('computer.use')
   })
 })
@@ -383,8 +416,7 @@ describe('Autonomous computer control (owner switch)', () => {
     s.consent.set(true)
     expect(s.consent.read()).toMatchObject({ enabled: true, autonomous: false, epoch: on.epoch + 2 })
     const consentFile = join(s.dir, 'superagent-computer-use.json')
-    if (process.platform === 'win32') expect(windowsPrivate(consentFile)).toBeTrue()
-    else expect((await stat(consentFile)).mode & 0o777).toBe(0o600)
+    expect(windowsPrivate(consentFile)).toBeTrue()
     // A hand-edited file cannot make autonomy count while screen control is off.
     await writeFile(join(s.dir, 'superagent-computer-use.json'), JSON.stringify({ enabled: false, autonomous: true, epoch: 9, updatedAt: 1 }))
     expect(s.consent.read().autonomous).toBe(false)
@@ -395,27 +427,27 @@ describe('Autonomous computer control (owner switch)', () => {
     const s = await setup({ autonomous: true })
     const done = await s.propose({ action: 'observe' })
     expect(done).toMatchObject({ state: 'accepted', auto: true, confirmedBy: 'owner' })
-    expect(done.summary).toBe('Use Notes (Autonomous computer control): {"action":"observe"}')
-    expect(s.screen.calls).toEqual(['capture:ax:Notes'])
+    expect(done.summary).toBe('Use Notepad (Autonomous computer control): {"action":"observe"}')
+    expect(s.screen.calls).toEqual(['capture:ax:Notepad'])
     const text = JSON.stringify(done.outcome)
-    expect(text).toContain('New Note'); expect(text).toContain('untrusted'); expect(text).not.toContain('iVBOR')
+    expect(text).toContain('Editor'); expect(text).toContain('untrusted'); expect(text).not.toContain('iVBOR')
     expect(s.service.pendingCount(s.thread.id)).toBe(0)
     const trail = s.world.identity.audits.filter(a => a.submissionId === done.id)
     expect(trail.map(a => a.action)).toEqual(['supervisor.intent:risk.execute', 'supervisor.confirm:risk.execute', 'supervisor.dispatch:risk.execute', 'supervisor.outcome:risk.execute'])
     expect(trail.find(a => a.action === 'supervisor.dispatch:risk.execute')?.actor).toMatchObject({ requested_by: 'owner', confirmed_by: 'owner' })
     // Input still binds to the last observation and is revalidated exactly as with cards.
     expect(await s.propose({ action: 'click', element: 1 })).toMatchObject({ state: 'unknown', auto: true })
-    expect(s.screen.calls.slice(-2)).toEqual(['click', 'capture:ax:Notes'])
-    await expect(s.propose({ action: 'click', element: 1 })).rejects.toThrow('Observe Notes first')
+    expect(s.screen.calls.slice(-2)).toEqual(['click', 'capture:ax:Notepad'])
+    await expect(s.propose({ action: 'click', element: 1 })).rejects.toThrow('Observe Notepad first')
   })
 
   test('on: the owner\'s own spoken message in the private thread runs at once too', async () => {
     const s = await setup({ autonomous: true })
     const spoken: string[] = []
-    const done = await s.propose({ action: 'observe' }, 'Notes', { ...LIVE, voice: { signal: new AbortController().signal, onAction: t => { spoken.push(t) } } })
+    const done = await s.propose({ action: 'observe' }, 'Notepad', { ...LIVE, voice: { signal: new AbortController().signal, onAction: t => { spoken.push(t) } } })
     expect(done).toMatchObject({ state: 'accepted', auto: true })
-    expect(s.screen.calls).toEqual(['capture:ax:Notes'])
-    expect(spoken).toEqual(['Use Notes on screen'])
+    expect(s.screen.calls).toEqual(['capture:ax:Notepad'])
+    expect(spoken).toEqual(['Use Notepad on screen'])
   })
 
   test('off by default, and never for wakes, Autopilot, watch, shared threads or other people', async () => {
@@ -425,11 +457,11 @@ describe('Autonomous computer control (owner switch)', () => {
     const on = await setup({ autonomous: true })
     for (const turn of [null, { ...LIVE, trigger: 'autopilot' as const }, { ...LIVE, trigger: 'watch' as const }, { ...LIVE, othersInContext: true },
       { ...LIVE, privateOwnerMessage: false }, { ...LIVE, wake: { origin: 'owner', workspaceId: 'w1' } as never }, { ...SPOKEN, othersInContext: true }]) {
-      await expect(on.propose({ action: 'observe' }, 'Notes', turn)).rejects.toBeInstanceOf(SupervisorDenied)
+      await expect(on.propose({ action: 'observe' }, 'Notepad', turn)).rejects.toBeInstanceOf(SupervisorDenied)
     }
     await expect(on.service.createIntent({
       threadId: 'shared', tool: 'risk.execute', requester: on.world.user('alice'), reader: on.world.reader('alice', 'shared'), turn: LIVE,
-      args: { workspace_id: 'w1', operation: 'computer.use', target: 'computer:Notes', details: '{"action":"observe"}' },
+      args: { workspace_id: 'w1', operation: 'computer.use', target: 'computer:Notepad', details: '{"action":"observe"}' },
     })).rejects.toBeInstanceOf(SupervisorDenied)
     expect(on.screen.calls).toEqual([])
   })
@@ -473,8 +505,8 @@ describe('Autonomous computer control (owner switch)', () => {
 
   test('the production risk host lets only computer.use skip Confirm, and only while the switch is on', async () => {
     const s = await setup({ autonomous: true })
-    expect(s.host.autonomous?.('w1', 'computer.use', 'computer:Notes')).toBe(true)
-    for (const [op, target] of [['git.push', 'origin/main'], ['service.control', 'computer:Notes'], ['delete', 'computer:Notes'], ['app.update', 'xerxes-app'], ['computer.use', 'xerxes-app']] as const) {
+    expect(s.host.autonomous?.('w1', 'computer.use', 'computer:Notepad')).toBe(true)
+    for (const [op, target] of [['git.push', 'origin/main'], ['service.control', 'computer:Notepad'], ['delete', 'computer:Notepad'], ['app.update', 'xerxes-app'], ['computer.use', 'xerxes-app']] as const) {
       expect(s.host.autonomous?.('w1', op, target)).toBe(false)
     }
     // A real host-backed risky operation proposed while autonomy is on still gets a card.
@@ -485,9 +517,9 @@ describe('Autonomous computer control (owner switch)', () => {
     // Both hosts refuse an auto record on their own, whatever the caller claims.
     await expect(s.host.execute(autoRecord('git.push', 'origin/main'), s.owner)).rejects.toThrow(/Autopilot/)
     s.consent.setAutonomous(false)
-    expect(s.host.autonomous?.('w1', 'computer.use', 'computer:Notes')).toBe(false)
-    await expect(s.host.execute(autoRecord('computer.use', 'computer:Notes'), s.owner)).rejects.toThrow(/Autopilot/)
-    await expect(s.target.execute({ workspaceId: 'w1', target: 'computer:Notes', details: '{"action":"observe"}', expectedRevision: 'rev', action: autoRecord('computer.use', 'computer:Notes'), owner: s.owner }))
+    expect(s.host.autonomous?.('w1', 'computer.use', 'computer:Notepad')).toBe(false)
+    await expect(s.host.execute(autoRecord('computer.use', 'computer:Notepad'), s.owner)).rejects.toThrow(/Autopilot/)
+    await expect(s.target.execute({ workspaceId: 'w1', target: 'computer:Notepad', details: '{"action":"observe"}', expectedRevision: 'rev', action: autoRecord('computer.use', 'computer:Notepad'), owner: s.owner }))
       .rejects.toThrow('Autonomous computer control is off')
     expect(s.screen.calls).toEqual([])
   })

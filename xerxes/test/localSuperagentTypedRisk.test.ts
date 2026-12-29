@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { removeTestDirectory } from './support/tempWorkspace.js'
 import { expect, test } from 'bun:test'
@@ -23,14 +24,14 @@ test('a live private owner message reaches the typed risk path end to end; Confi
   const calls: string[] = [], events: Array<Record<string, unknown>> = [], toolOutputs: string[] = []
   const port = {
     isAvailable: () => true,
-    capture: (r: { mode: string; app?: string }) => { calls.push(`capture:${r.mode}:${r.app}`); return { app: 'Notes', mode: r.mode, width: 1, height: 1, elements: [{ index: 1, role: 'AXButton', label: 'New Note' }] } },
+    capture: (r: { mode: string; app?: string }) => { calls.push(`capture:${r.mode}:${r.app}`); return { app: 'Notepad', mode: r.mode, width: 1, height: 1, elements: [{ index: 1, role: 'AXButton', label: 'New Note' }] } },
     stop: () => { calls.push('stop') },
   } as unknown as ComputerUsePort
   const consent = new ComputerUseConsentStore(join(root, 'cu.json'))
-  const computerUse = new SuperagentComputerUseTarget({ consent, session: () => new ComputerUseSession({ port }), platform: 'darwin', now: Date.now })
+  const computerUse = new SuperagentComputerUseTarget({ consent, session: () => new ComputerUseSession({ port }), platform: 'win32', now: Date.now })
   let script: Array<ReturnType<typeof reply>> = []
   const agent = new LocalSuperagent({
-    databasePath: join(root, 'local-superagent.sqlite'), hostname: 'test-mac', profiles,
+    databasePath: join(root, 'local-superagent.sqlite'), hostname: 'test-pc', profiles,
     listWorkspaces: () => [{ id: 'local', label: 'repo', projectDir: root, sessions: [] }],
     callLocalRpc: async () => ({ ok: true }),
     completeModel: async params => {
@@ -39,32 +40,32 @@ test('a live private owner message reaches the typed risk path end to end; Confi
     },
     broadcast: (_t, p) => { events.push(p) }, persona: 'Risk test', computerUse, computerUseConsent: consent,
   })
-  const propose = (id: string) => reply('', [{ id, name: 'propose_risky_action', arguments: JSON.stringify({ workspace_id: 'local', operation: 'computer.use', target: 'computer:Notes', details: '{"action":"observe"}' }) }])
+  const propose = (id: string) => reply('', [{ id, name: 'propose_risky_action', arguments: JSON.stringify({ workspace_id: 'local', operation: 'computer.use', target: 'computer:Notepad', details: '{"action":"observe"}' }) }])
   const cards = () => events.filter(e => e.kind === 'confirmation').map(e => e.confirmation as { id: string; state: string; tool: string })
   try {
     agent.open({})
     // Switch off: refused in the tool result, no card.
     script = [propose('c0'), reply('Off.')]
-    await agent.send({ text: 'Look at Notes for me.' })
+    await agent.send({ text: 'Look at Notepad for me.' })
     await waitUntil(() => events.some(e => e.kind === 'message' && (e.message as { text?: string }).text === 'Off.'))
     expect(cards()).toHaveLength(0)
     expect(toolOutputs.some(o => o.includes('Screen control for XERXES is off'))).toBe(true)
 
     expect((await agent.setComputerUse(true)).ok).toBe(true)
     script = [propose('c1'), reply('Waiting for you.')]
-    await agent.send({ text: 'Now look at Notes.' })
+    await agent.send({ text: 'Now look at Notepad.' })
     await waitUntil(() => events.some(e => e.kind === 'message' && (e.message as { text?: string }).text === 'Waiting for you.'))
     const pending = cards().find(c => c.state === 'pending')!
     expect(pending.tool).toBe('risk.execute')
     expect(calls).toEqual([])
     const preview = await agent.list({ kind: 'risk_preview', confirmation_id: pending.id })
-    expect(preview).toMatchObject({ ok: true, kind: 'computer_use', computer_use: { app: 'Notes', step: { action: 'observe' } } })
+    expect(preview).toMatchObject({ ok: true, kind: 'computer_use', computer_use: { app: 'Notepad', step: { action: 'observe' } } })
     expect((await agent.respond({ confirmation_id: pending.id, decision: 'confirm' })).state).toBe('confirmed')
-    expect(calls).toEqual(['capture:ax:Notes'])
+    expect(calls).toEqual(['capture:ax:Notepad'])
 
     // A second proposal, then revocation: its Confirm runs nothing.
     script = [propose('c2'), reply('Again.')]
-    await agent.send({ text: 'Look at Notes again.' })
+    await agent.send({ text: 'Look at Notepad again.' })
     await waitUntil(() => events.some(e => e.kind === 'message' && (e.message as { text?: string }).text === 'Again.'))
     const second = cards().filter(c => c.state === 'pending').at(-1)!
     expect((await agent.setComputerUse(false)).computer_use).toEqual({ enabled: false, available: true, autonomous: false })
@@ -86,15 +87,15 @@ test('Autonomous computer control: owner switch, a spoken owner request runs wit
   const calls: string[] = [], events: Array<Record<string, unknown>> = [], toolOutputs: string[] = []
   const port = {
     isAvailable: () => true,
-    capture: (r: { mode: string; app?: string }) => { calls.push(`capture:${r.mode}:${r.app}`); return { app: 'Notes', mode: r.mode, width: 1, height: 1, elements: [{ index: 1, role: 'AXButton', label: 'New Note' }] } },
+    capture: (r: { mode: string; app?: string }) => { calls.push(`capture:${r.mode}:${r.app}`); return { app: 'Notepad', mode: r.mode, width: 1, height: 1, elements: [{ index: 1, role: 'AXButton', label: 'New Note' }] } },
     stop: () => { calls.push('stop') },
   } as unknown as ComputerUsePort
   const consent = new ComputerUseConsentStore(join(root, 'cu.json'))
-  const computerUse = new SuperagentComputerUseTarget({ consent, session: () => new ComputerUseSession({ port }), platform: 'darwin', now: Date.now })
+  const computerUse = new SuperagentComputerUseTarget({ consent, session: () => new ComputerUseSession({ port }), platform: 'win32', now: Date.now })
   let script: Array<ReturnType<typeof reply>> = []
   const databasePath = join(root, 'local-superagent.sqlite')
   const agent = new LocalSuperagent({
-    databasePath, hostname: 'test-mac', profiles,
+    databasePath, hostname: 'test-pc', profiles,
     listWorkspaces: () => [{ id: 'local', label: 'repo', projectDir: root, sessions: [] }],
     callLocalRpc: async () => ({ ok: true }),
     completeModel: async params => {
@@ -103,7 +104,7 @@ test('Autonomous computer control: owner switch, a spoken owner request runs wit
     },
     broadcast: (_t, p) => { events.push(p) }, persona: 'Risk test', computerUse, computerUseConsent: consent,
   })
-  const observe = (id: string) => reply('', [{ id, name: 'propose_risky_action', arguments: JSON.stringify({ workspace_id: 'local', operation: 'computer.use', target: 'computer:Notes', details: '{"action":"observe"}' }) }])
+  const observe = (id: string) => reply('', [{ id, name: 'propose_risky_action', arguments: JSON.stringify({ workspace_id: 'local', operation: 'computer.use', target: 'computer:Notepad', details: '{"action":"observe"}' }) }])
   const cards = () => events.filter(e => e.kind === 'confirmation').map(e => e.confirmation as { id: string; state: string; tool: string; auto?: boolean })
   const spokenDone = (id: string) => waitUntil(() => events.some(e => e.kind === 'voice' && e.message_id === id && e.stop !== undefined), 3000, 5)
   try {
@@ -115,7 +116,7 @@ test('Autonomous computer control: owner switch, a spoken owner request runs wit
 
     // Switch off: the owner's spoken request gets a Confirm card (the voice turn now counts as a live private message).
     script = [observe('v0'), reply('Review the card.')]
-    expect(await agent.send({ message_id: 'spoken-0', text: 'Look at Notes for me.', source: 'voice' })).toMatchObject({ accepted: true })
+    expect(await agent.send({ message_id: 'spoken-0', text: 'Look at Notepad for me.', source: 'voice' })).toMatchObject({ accepted: true })
     await spokenDone('spoken-0')
     expect(toolOutputs.some(o => o.includes('can only be proposed'))).toBe(false)
     const pending = cards().find(c => c.tool === 'risk.execute' && c.state === 'pending')!
@@ -125,15 +126,15 @@ test('Autonomous computer control: owner switch, a spoken owner request runs wit
     // Switch on: the same spoken request runs at once, with no card. The stale pending card can no longer run.
     expect((await agent.setComputerUseAutonomy(true)).computer_use).toEqual({ enabled: true, available: true, autonomous: true })
     expect(events.filter(e => e.kind === 'computer_use').at(-1)).toMatchObject({ computer_use: { autonomous: true } })
-    script = [observe('v1'), reply('Notes shows a New Note button.')]
-    expect(await agent.send({ message_id: 'spoken-1', text: 'Look at Notes again.', source: 'voice' })).toMatchObject({ accepted: true })
+    script = [observe('v1'), reply('Notepad shows a New Note button.')]
+    expect(await agent.send({ message_id: 'spoken-1', text: 'Look at Notepad again.', source: 'voice' })).toMatchObject({ accepted: true })
     await spokenDone('spoken-1')
-    expect(calls).toEqual(['capture:ax:Notes'])
+    expect(calls).toEqual(['capture:ax:Notepad'])
     expect(cards().filter(c => c.tool === 'risk.execute' && c.auto === true).map(c => c.state)).toContain('confirmed')
     expect(cards().filter(c => c.state === 'pending' && c.id !== pending.id)).toEqual([])
     expect(toolOutputs.some(o => o.includes('Autonomous computer control') && o.includes('New Note'))).toBe(true)
     expect((await agent.respond({ confirmation_id: pending.id, decision: 'confirm' })).state).toBe('failed')
-    expect(calls).toEqual(['capture:ax:Notes'])
+    expect(calls).toEqual(['capture:ax:Notepad'])
 
     // Other risky actions keep their Confirm card while autonomy is on.
     script = [reply('', [{ id: 's1', name: 'propose_risky_action', arguments: JSON.stringify({ workspace_id: 'local', operation: 'service.control', target: 'hub.status', details: 'Read Hub status' }) }]), reply('Card for status.')]

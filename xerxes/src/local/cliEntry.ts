@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { ProfileStore } from '../bridge/profiles.js'
 import { loadSystemDaemonConfig } from '../daemon/config.js'
@@ -10,7 +11,6 @@ import { probeHardware, systemHardwarePorts } from './hardware.js'
 import { createLmStudioEngine, systemLmStudioPorts } from './lmstudio.js'
 import { probeLoadedWindows, systemWindowFetch } from './loadedWindow.js'
 import { freeMemoryBytes } from './memoryFit.js'
-import { readMlxAttention } from './mlxConfig.js'
 import { createLocalServer, systemServerPorts } from './server.js'
 
 export interface LocalCommandIo { stdout(text: string): void; stderr(text: string): void; readonly signal?: AbortSignal }
@@ -21,14 +21,12 @@ export function systemLocalCommandPorts(io: LocalCommandIo): LocalCommandPorts {
     hardware: () => probeHardware(systemHardwarePorts()),
     fetch: (url, init) => fetch(url, init),
     server: createLocalServer(systemServerPorts(), local.llamaServerPath === undefined ? {} : { binaryPath: local.llamaServerPath }),
-    mlx: createLocalServer(systemServerPorts(), { engine: 'mlx', ...(local.mlxServerPath === undefined ? {} : { binaryPath: local.mlxServerPath }) }),
     lmstudio: createLmStudioEngine(systemLmStudioPorts(), local.lmsPath === undefined ? {} : { lmsPath: local.lmsPath }),
     loadedWindow: baseUrl => probeLoadedWindows({ baseUrl }, systemWindowFetch),
     memoryFit: {
       freeBytes: hw => freeMemoryBytes(hw, systemHardwarePorts().run),
       attention: async path => ggufAttention(path, await readGgufMetadata(path)),
       weightsBytes: path => Bun.file(path).size,
-      mlxAttention: readMlxAttention,
     },
     saveProfile: async input => saveLocalProfile(new ProfileStore(), input),
     stdout: io.stdout, stderr: io.stderr, config: runtime, env: process.env,

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { moveMenuFocus } from '../../client/menuNavigation.js'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
@@ -14,7 +15,7 @@ import { PickerLayer } from './Overlays.js'
 import { useDismissHandlers, useFixedPlacement } from './pickerPrimitives.js'
 import { ProjectMonogram } from './ProjectMonogram.js'
 import { isWindowsPlatform, shortcutKeys } from './platform.js'
-import { isMacPlatform, localMachineLabel } from './runModeView.js'
+import { localMachineLabel } from './runModeView.js'
 import { ageOf, store, type Snapshot } from './store.js'
 import { T3Icon } from './T3Icons.js'
 import { RuntimeBrandIcon } from './T3ModelPicker.js'
@@ -94,7 +95,7 @@ function BranchLabel({ branch }: { readonly branch: string }): ReactElement {
   return <span className="t3-thread__branch-label"><T3Icon name="gitBranch" size={11} className="t3-thread__branch-ico" /><span className="t3-thread__branch">{branch}</span></span>
 }
 const focusFirstMenuItem = (p: HTMLElement): void => { p.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true }) }
-const revealLabel = (): string => isMacPlatform() ? 'Reveal in Finder' : isWindowsPlatform() ? 'Show in File Explorer' : 'Show in Files'
+const revealLabel = (): string => isWindowsPlatform() ? 'Show in File Explorer' : 'Show in Files'
 
 type FolderMenuState =
   | { readonly kind: 'local'; readonly key: string; readonly cwd: string; readonly label: string; readonly contextId?: number; readonly x: number; readonly y: number }
@@ -327,8 +328,8 @@ export function T3Sidebar({
       </div>
 
       <div className="t3-side__new-row">
-        <button type="button" className="t3-side__new" disabled={!online} title={snap.cwd ? `New thread in ${workspaceName(snap.cwd)} (${isMacPlatform() ? '⌘N' : 'Ctrl+N'})` : `New thread (${isMacPlatform() ? '⌘N' : 'Ctrl+N'})`} aria-label="New thread" aria-keyshortcuts={isMacPlatform() ? 'Meta+N' : 'Control+N'} onClick={() => { if (!snap.turnActive) onOpen(null); store.newChat() }}>
-          <T3Icon name="squarePen" size={14} /><span className="t3-side__new-label">New thread</span><kbd className="t3-side__new-kbd" aria-hidden="true">{isMacPlatform() ? '⌘N' : 'Ctrl+N'}</kbd>
+        <button type="button" className="t3-side__new" disabled={!online} title={snap.cwd ? `New thread in ${workspaceName(snap.cwd)} (${'Ctrl+N'})` : `New thread (${'Ctrl+N'})`} aria-label="New thread" aria-keyshortcuts={'Control+N'} onClick={() => { if (!snap.turnActive) onOpen(null); store.newChat() }}>
+          <T3Icon name="squarePen" size={14} /><span className="t3-side__new-label">New thread</span><kbd className="t3-side__new-kbd" aria-hidden="true">{'Ctrl+N'}</kbd>
         </button>
       </div>
 
@@ -385,7 +386,7 @@ export function T3Sidebar({
       <ImportChatModal open={importOpen} initialRuntime={importRuntime} {...(snap.cwd ? { currentCwd: snap.cwd } : {})} onClose={() => setImportOpen(false)} onImported={() => onOpen(null)} />
 
       <nav className="side__list t3-side__list" aria-label="Threads">
-        {online && needle.length >= 2 && <button type="button" className="t3-side__search-messages" onClick={() => store.openSessionSearch(filter.trim())}><T3Icon name="search" size={14} /><span>Search all messages</span><kbd>{isMacPlatform() ? '⌘' : 'Ctrl+'}Enter</kbd></button>}
+        {online && needle.length >= 2 && <button type="button" className="t3-side__search-messages" onClick={() => store.openSessionSearch(filter.trim())}><T3Icon name="search" size={14} /><span>Search all messages</span><kbd>{'Ctrl+'}Enter</kbd></button>}
         {needle && !scopedRows.length && <div className="side__empty t3-side__empty" role="status">No thread matches “{filter.trim()}”. <button type="button" className="linkish" onClick={clearFilter}>Clear filter</button></div>}
         {partitioned.pinned.length > 0 && <section className="t3-side__section" aria-label="Pinned threads"><div className="t3-side__sec-head"><T3Icon name="pin" size={11} /><span>Pinned</span><span className="t3-side__sec-count">{partitioned.pinned.length}</span></div><div className="t3-side__cards">{partitioned.pinned.map(r => renderCard(r, 'inbox'))}</div></section>}
 
@@ -540,7 +541,7 @@ export function T3Sidebar({
           {runtimeStatus}
           <span className="t3-side__foot-utils" role="group" aria-label="App">
             <button type="button" className="t3-foot-link t3-foot-link--icon" disabled={!online} title="Usage & provider plans" aria-label="Usage" onClick={() => onOpen('usage')}><T3Icon name="barChart" size={14} /></button>
-            <button type="button" className="t3-foot-link t3-foot-link--icon vibes-foot__settings" title={`Settings (${shortcutKeys('⌘,', isMacPlatform())})`} aria-label="Settings" onClick={() => store.openSettings()}><T3Icon name="settingsGear" size={14} /></button>
+            <button type="button" className="t3-foot-link t3-foot-link--icon vibes-foot__settings" title={`Settings (${shortcutKeys('⌘,')})`} aria-label="Settings" onClick={() => store.openSettings()}><T3Icon name="settingsGear" size={14} /></button>
           </span>
         </div>
       </footer>

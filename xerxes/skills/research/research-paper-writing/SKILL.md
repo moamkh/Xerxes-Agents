@@ -4,9 +4,10 @@ description: End-to-end pipeline for writing ML/AI research papers — from expe
 version: 1.1.0
 author: Orchestra Research
 dependencies: [semanticscholar, arxiv, habanero, requests, scipy, numpy, matplotlib, SciencePlots]
-platforms: [linux, macos]
+platforms: [linux]
 tags: [Research, Paper Writing, Experiments, ML, AI, NeurIPS, ICML, ICLR, ACL, AAAI, COLM, LaTeX, Citations, Statistical Analysis]
 ---
+<!-- Modified for the Windows edition. -->
 
 # Research Paper Writing Pipeline
 
@@ -1434,7 +1435,6 @@ Essential for rebuttals — generates a marked-up PDF showing changes between ve
 
 ```bash
 # Install
-# macOS: brew install latexdiff (or comes with TeX Live)
 # Linux: sudo apt install latexdiff
 
 # Generate diff

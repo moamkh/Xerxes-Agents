@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
@@ -181,24 +182,26 @@ test('the fallback reads any quota payload: percentages, ratios, counts, duratio
   expect([18_000, 604_800, 86_400, 2_592_000, 7_200, 1_800].map(windowNameForSeconds)).toEqual(['5-hour', 'weekly', 'daily', 'monthly', '2-hour', '30-minute'])
 })
 
-test('Claude Code sign-in: keychain first, then ~/.claude/.credentials.json; expired stays visible', async () => {
+test('Claude Code sign-in: saved account file and custom profile directories', async () => {
   const now = () => 1_000
   const enoent = async () => { throw new Error('ENOENT') }
   expect(await claudeCodeLogin({
-    platform: 'darwin', now,
-    readKeychain: async () => ccJson('from-keychain', 2_000, { refreshToken: 'r', subscriptionType: 'max' }),
+    now,
     readFileText: async () => ccJson('from-file', 2_000, { refreshToken: 'r', subscriptionType: 'max' }),
-  })).toEqual({ accessToken: 'from-keychain', expiresAt: 2_000, subscriptionType: 'max' })
+  })).toEqual({ accessToken: 'from-file', expiresAt: 2_000, subscriptionType: 'max' })
 
   const paths: string[] = []
+  await claudeCodeLogin({ environment: { USERPROFILE: 'C:/Users/Test Account' }, now,
+    readFileText: async path => { paths.push(path); return ccJson('saved', 2_000) },
+  })
   expect((await claudeCodeLogin({
-    platform: 'linux', now, environment: { CLAUDE_CONFIG_DIR: '/cfg' },
+    now, environment: { CLAUDE_CONFIG_DIR: '/cfg' },
     readFileText: async p => { paths.push(p); return ccJson('from-file', 2_000, { refreshToken: 'r', subscriptionType: 'max' }) },
   })).accessToken).toBe('from-file')
-  expect(paths).toEqual([join('/cfg', '.credentials.json')])
+  expect(paths).toEqual([join('C:/Users/Test Account', '.claude', '.credentials.json'), join('/cfg', '.credentials.json')])
 
-  expect(await claudeCodeLogin({ platform: 'darwin', now, readKeychain: async () => undefined, readFileText: enoent }).catch(e => e)).toBeInstanceOf(ConfigurationError)
-  const expired = await claudeCodeLogin({ platform: 'darwin', now, readKeychain: async () => ccJson('old', 500, { refreshToken: 'r', subscriptionType: 'max' }), readFileText: enoent }).catch(e => e)
+  expect(await claudeCodeLogin({ now, readFileText: enoent }).catch(e => e)).toBeInstanceOf(ConfigurationError)
+  const expired = await claudeCodeLogin({ now, readFileText: async () => ccJson('old', 500, { refreshToken: 'r', subscriptionType: 'max' }) }).catch(e => e)
   expect(expired).not.toBeInstanceOf(ConfigurationError)
   expect(String(expired.message)).toContain('lapsed')
 })
@@ -217,16 +220,14 @@ test('the cc profile reads its plan windows through Claude Code’s own sign-in 
   expect(seen).toEqual(['https://api.anthropic.com/api/oauth/usage Bearer cc-token'])
 })
 
-test('Claude Code sign-in: the freshest token wins across keychain and file, and an expiry says when', async () => {
+test('Claude Code sign-in: the current account file is used, and an expiry says when', async () => {
   expect((await claudeCodeLogin({
-    platform: 'darwin', now: () => 1_000,
-    readKeychain: async () => ccJson('stale-keychain', 500),
+    now: () => 1_000,
     readFileText: async () => ccJson('fresh-file', 9_000),
   })).accessToken).toBe('fresh-file')
   const expired = await claudeCodeLogin({
-    platform: 'darwin', now: () => Date.parse('2026-09-24T12:00:00Z'),
-    readKeychain: async () => ccJson('a', Date.parse('2026-09-23T19:25:00Z')),
-    readFileText: async () => ccJson('b', Date.parse('2026-09-12T07:44:00Z')),
+    now: () => Date.parse('2026-09-24T12:00:00Z'),
+    readFileText: async () => ccJson('a', Date.parse('2026-09-23T19:25:00Z')),
   }).then(() => new Error('resolved'), (e: Error) => e)
   expect(expired.message).toMatch(/^You're signed in, but Claude Code's saved access token lapsed Sep 2[34]/)
   expect(expired.message).toContain('renews it on its next request')
@@ -234,13 +235,11 @@ test('Claude Code sign-in: the freshest token wins across keychain and file, and
 
 test('a lapsed Claude Code token is read, never refreshed by Xerxes', async () => {
   let reads = 0
-  const enoent = async () => { throw new Error('ENOENT') }
   const lapsed = await claudeCodeLogin({
-    platform: 'darwin', now: () => 1_000,
-    readKeychain: async () => { reads += 1; return ccJson('stale', 500, { refreshToken: 'rt' }) },
-    readFileText: enoent,
+    now: () => 1_000,
+    readFileText: async () => { reads += 1; return ccJson('stale', 500, { refreshToken: 'rt' }) },
   }).catch((e: Error) => e)
   expect(lapsed).toBeInstanceOf(Error)
   expect(reads).toBe(1)
-  expect((await claudeCodeLogin({ platform: 'darwin', now: () => 1_000, readKeychain: async () => ccJson('renewed', 9_000, { refreshToken: 'rt' }), readFileText: enoent })).accessToken).toBe('renewed')
+  expect((await claudeCodeLogin({ now: () => 1_000, readFileText: async () => ccJson('renewed', 9_000, { refreshToken: 'rt' }) })).accessToken).toBe('renewed')
 })

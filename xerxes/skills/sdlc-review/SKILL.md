@@ -3,10 +3,11 @@ name: sdlc-review
 description: Independently verify review-lane handoffs and route verdicts.
 version: 1.0.0
 author: Nous Research (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [review, quality, verification, sdlc, handoff]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/devops/sdlc-review/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # SDLC Review Skill
 

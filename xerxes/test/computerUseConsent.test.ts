@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 import { AcpPermissionBoard } from '../src/acp/permissions.js'
@@ -9,51 +10,82 @@ import { DaemonInteractionBoard } from '../src/daemon/interactions.js'
 import type { DaemonSession, PersonalTurn } from '../src/daemon/runtime.js'
 import { AgentTurnRunner } from '../src/daemon/turnRunner.js'
 import { ToolRegistry } from '../src/executors/toolRegistry.js'
-import type { MCPToolCallResult } from '../src/mcp/types.js'
 import { createAgentState } from '../src/streaming/events.js'
 import { runTurn } from '../src/streaming/loop.js'
 import { ComputerUseGate, permissionDescription, permissionDisposition } from '../src/streaming/permissions.js'
 import { ComputerUseSession } from '../src/tools/computerUse/backend.js'
-import { CuaBackend } from '../src/tools/computerUse/cuaBackend.js'
-import { MacOSComputerUseHost } from '../src/tools/computerUse/host.js'
+import { windowsInputActivityStamp } from '../src/tools/computerUse/win32InputSafety.js'
+import type { WindowsComputerUseRunner } from '../src/tools/computerUse/win32PowerShell.js'
+import { WindowsComputerUseHost } from '../src/tools/computerUse/host.js'
 import { computerUse, registerComputerUseTool } from '../src/tools/computerUse/tool.js'
 import type { JsonObject, ToolCall } from '../src/types/toolCalls.js'
 
-function request(inputs: JsonObject = { action: 'list_apps' }) {
+function request(inputs: JsonObject = { action: 'wait', ms: 1 }) {
   const toolCall: ToolCall = { id: 'id', type: 'function', function: { name: 'computer_use', arguments: inputs } }
   return { toolCall, inputs, requestId: 'req', description: permissionDescription(toolCall) }
 }
-test.each(['confirm', 'extra-click', 'key', 'autonomous'] as const)('native bound element: %s activity between capture and input', async variant => {
-  const { gate, broker, board, context } = fixture(variant === 'autonomous')
-  const counts = Array<number>(14).fill(1)
-  let sent = 0
-  const action = () => { sent++; return { ok: true, action: 'click' } }
-  let clickTime = 0
-  const session = new ComputerUseSession({ inputActivity: () => counts.join(':'), lastHidEventAt: () => clickTime, port: {
-    isAvailable: () => true,
-    capture: req => ({ mode: req.mode, width: 0, height: 0, app: 'Notes', windowTitle: 'Draft', elements: [
-      { index: 1, pid: 7, windowId: 8, role: 'AXButton', label: 'Pin', bounds: [1, 1, 10, 10] },
-    ] }),
-    click: action, doubleClick: action, middleClick: action, rightClick: action, drag: action, scroll: action, type: action,
-    key: action, setValue: action, wait: action, listApps: action, focusApp: action,
-  } })
-  async function run(inputs: JsonObject) {
-    const pending = broker.request(request(inputs))
-    board.respondPermission('req', 'approve')
-    expect(await pending).toBe('approve')
-    return computerUse(inputs, context, { gate, session })
+function windowsCapture() {
+  return {
+    app: 'Notepad', pid: 42, windowId: 1001, windowTitle: 'Draft', width: 640, height: 480,
+    frame: [0, 0, 640, 480], focus: 1,
+    elements: [{ index: 1, role: 'Document', name: 'Editor', automationId: '15', runtimeId: '42.7.1', bounds: [0, 0, 640, 480], value: 'memo' }],
   }
-  await run({ action: 'capture', app: 'Notes', mode: 'ax' })
-  clickTime = performance.now()
-  counts[0] = counts[1] = variant === 'extra-click' ? 3 : 2
-  if (variant === 'key') counts[7] = 2
-  const click = run({ action: 'click', element: 1 })
-  if (variant === 'confirm') await click
-  else await expect(click).rejects.toThrow(/activity/)
-  expect(sent).toBe(variant === 'confirm' ? 1 : 0)
-})
+}
 
-function fixture(autonomous = false, platform = process.platform) {
+test.each(['unchanged', 'owner-click', 'unshared', 'automatic', 'during-check', 'new-window', 'new-control', 'share-ended'] as const)(
+  'Windows confirmation is bound to the reviewed UIA control: %s', async variant => {
+    const { gate, broker, board, context } = fixture(variant === 'automatic', 'win32')
+    let tick = 1
+    const calls: JsonObject[] = []
+    const runner: WindowsComputerUseRunner = {
+      isAvailable: () => true,
+      async run(req) {
+        calls.push(req)
+        if (req.operation === 'windows') return { ok: true, windows: [{ app: 'Notepad', pid: 42, hwnd: 1001, title: 'Draft', started: '25160' }] }
+        if (req.operation === 'action') return { ok: true, result: { ok: true, action: req.kind } }
+        const capture = windowsCapture()
+        if (req.operation === 'preflight') {
+          if (variant === 'during-check') tick++
+          if (variant === 'new-window') capture.windowId++
+          if (variant === 'new-control') capture.elements[0]!.runtimeId = '42.7.2'
+          if (variant === 'share-ended') host.windowsSelection.clear()
+        }
+        return { ok: true, capture }
+      },
+    }
+    const host = new WindowsComputerUseHost({
+      platform: 'win32', inputActivity: () => windowsInputActivityStamp(tick), createWindowsRunner: () => runner,
+    })
+    try {
+      if (variant !== 'unshared') {
+        const choices = await host.windowsSelection.list(runner, 1, () => 1)
+        host.windowsSelection.select(choices[0]!.id)
+      }
+      const options = host.toolOptions({}, {})!
+      async function run(inputs: JsonObject) {
+        const pending = broker.request(request(inputs))
+        if (variant !== 'automatic') expect(board.respondPermission('req', 'approve')).toBe(true)
+        expect(await pending).toBe('approve')
+        return computerUse(inputs, context, { ...options, gate })
+      }
+      await run({ action: 'capture', app: 'Notepad', mode: 'ax' })
+      if (variant !== 'unchanged') tick++
+      const click = run({ action: 'click', element: 1 })
+      const success = variant === 'unchanged' || variant === 'owner-click'
+      if (success) await click
+      else await expect(click).rejects.toThrow(/changed|activity|input/i)
+      const actions = calls.filter(r => r.operation === 'action')
+      expect(actions).toHaveLength(success ? 1 : 0)
+      if (success) {
+        expect(actions[0]).toMatchObject({ kind: 'click', pid: 42, hwnd: 1001, element: 1, share: { pid: 42, hwnd: 1001 } })
+        expect(calls.filter(r => r.operation === 'preflight')).toHaveLength(2)
+      }
+      await expect(run({ action: 'click', element: 1 })).rejects.toThrow(/capture again/)
+    } finally { await host.dispose() }
+  },
+)
+
+function fixture(autonomous = false, platform: NodeJS.Platform = 'win32') {
   const state = { enabled: true, autonomous, epoch: 1 }
   const gate = new ComputerUseGate(() => ({ ...state }), undefined, platform)
   const board = new DaemonInteractionBoard()
@@ -65,7 +97,6 @@ function fixture(autonomous = false, platform = process.platform) {
     override async wait() { calls++; return { ok: true, action: 'wait' } }
     override async capture() { return { mode: 'ax' as const, width: 10, height: 10 } }
     override async key() { calls++; return { ok: true, action: 'key' } }
-    override async listApps() { calls++; return { ok: true, action: 'list_apps' } }
   }
   const session = new Fake()
   return { gate, state, board, broker, context, session, calls: () => calls }
@@ -85,7 +116,7 @@ test.each(['confirm', 'autonomous', 'no-owner', 'lost-owner', 'subagent'] as con
   let eligible = true, prompts = 0, rounds = 0
   const profile = { enabled: false, learning: false, revision: 1, chatOff: false, used: [], notes: [], suggestions: [] }
   const personalization: PersonalTurn = {
-    context: { projectRoot: cwd, sessionId: chat.id }, text: 'list apps', eligible: () => eligible,
+    context: { projectRoot: cwd, sessionId: chat.id }, text: 'wait a millisecond', eligible: () => eligible,
     store: { get: async () => profile, suggest: async () => profile, recordUsed: async () => {} },
   }
   const runner = new AgentTurnRunner({
@@ -96,7 +127,7 @@ test.each(['confirm', 'autonomous', 'no-owner', 'lost-owner', 'subagent'] as con
       else yield { content: 'Done' }
     } },
   })
-  for await (const event of runner.run(chat, 'list apps', new AbortController().signal, mode === 'no-owner' ? {} : { localOwnerTurn: true, personalization })) {
+  for await (const event of runner.run(chat, 'wait a millisecond', new AbortController().signal, mode === 'no-owner' ? {} : { localOwnerTurn: true, personalization })) {
     if (event.type !== 'approval_request') continue
     prompts++
     if (mode === 'lost-owner') eligible = false
@@ -117,7 +148,7 @@ test('real child loop uses the child history ID and exact repaired arguments wit
     expect(event.payload.inputs).toEqual({ action: 'wait', ms: 1 })
     expect(board.respondPermission(String(event.payload.request_id), 'approve')).toBe(true)
   }, true)
-  const events = runTurn({ agentId: 'coder', sessionId: 'child-history', model: 'offline', permissionMode: 'accept-all', state: createAgentState(), tools: tools.definitions(), userMessage: 'list apps' }, {
+  const events = runTurn({ agentId: 'coder', sessionId: 'child-history', model: 'offline', permissionMode: 'accept-all', state: createAgentState(), tools: tools.definitions(), userMessage: 'wait a millisecond' }, {
     llm: { async *stream() {
       if (!rounds++) yield { toolCalls: [request({ action: 'wait', ms: '1' }).toolCall] }
       else yield { content: 'Done' }
@@ -131,7 +162,7 @@ test('real child loop uses the child history ID and exact repaired arguments wit
 
 test('ACP approval cannot authorize the headless production host even under accept-all', async () => {
   let probes = 0, rounds = 0, approvals = 0
-  const host = new MacOSComputerUseHost({ platform: 'darwin', hostAvailable: () => true, fileExists: () => false,
+  const host = new WindowsComputerUseHost({ platform: 'win32', hostAvailable: () => true, fileExists: () => false,
     createPort: () => ({ isAvailable: () => { probes++; return false },
       capture: () => { throw new Error('unexpected capture') },
       click: denied, doubleClick: denied, middleClick: denied, rightClick: denied, drag: denied, scroll: denied,
@@ -152,7 +183,7 @@ test('ACP approval cannot authorize the headless production host even under acce
     if (!session) throw new Error('No ACP session')
     const board = new AcpPermissionBoard()
     runner.setPermissionBoard(board)
-    const result = await runner.runPrompt({ session, text: 'list apps', emit: event => {
+    const result = await runner.runPrompt({ session, text: 'wait a millisecond', emit: event => {
       if (event.kind === 'permission_request' && board.resolve(String(event.permission_id), true)) approvals++
     } })
     expect(result.ok).toBe(true)
@@ -163,19 +194,19 @@ test('ACP approval cannot authorize the headless production host even under acce
 })
 
 test.each(['consent', 'ownership', 'last-sample'] as const)('production host rechecks authority during preflight: %s', async variant => {
-  const { gate, state, board, context } = fixture(true, 'darwin')
+  const { gate, state, board, context } = fixture(true, 'win32')
   let owner = true, checked = false
   const broker = gate.broker(board.permissionBroker('s'), 's', () => owner ? 'allow' : 'deny')
   let dispatches = 0
   const input = () => { dispatches++; return { ok: true, action: 'key' } }
-  const host = new MacOSComputerUseHost({
-    platform: 'darwin', hostAvailable: () => true, fileExists: () => false, inputActivity: () => {
+  const host = new WindowsComputerUseHost({
+    platform: 'win32', hostAvailable: () => true, fileExists: () => false, inputActivity: () => {
       if (checked && variant === 'last-sample') owner = false
-      return 'stable'
+      return windowsInputActivityStamp(1)
     },
     createPort: () => ({
       isAvailable: () => true,
-      capture: req => ({ mode: req.mode, width: 10, height: 10 }),
+      capture: req => ({ mode: req.mode, width: 10, height: 10, app: 'Notepad' }),
       preflight: async () => {
         checked = true
         if (variant === 'consent') state.epoch++
@@ -189,201 +220,77 @@ test.each(['consent', 'ownership', 'last-sample'] as const)('production host rec
   try {
     const options = host.toolOptions({}, {})
     if (!options) throw new Error('Missing host options')
-    const capture = request({ action: 'capture', mode: 'ax' })
+    const capture = request({ action: 'capture', mode: 'ax', app: 'Notepad' })
     await expect(computerUse(capture.inputs, context, options)).rejects.toThrow(/Screen control/)
     expect(await broker.request(capture)).toBe('approve')
     await computerUse(capture.inputs, context, { ...options, gate })
     const key = request({ action: 'key', key: 'a' })
-    expect(await broker.request(key)).toBe('approve')
+    const pending = broker.request(key)
+    expect(board.respondPermission('req', 'approve')).toBe(true)
+    expect(await pending).toBe('approve')
     await expect(computerUse(key.inputs, context, { ...options, gate })).rejects.toThrow(/Screen control/)
     expect(dispatches).toBe(0)
   } finally { await host.dispose() }
 })
 
-test.each(['approve', 'manual', 'revoked', 'cancelled'] as const)('background control rechecks consent and cancellation through the last app check: %s', async variant => {
-  const { gate, state, broker, context, board } = fixture(variant !== 'manual')
-  const abort = new AbortController(), inputs: JsonObject[] = []
-  let activity = 0, checking = false, finalCheck = false
-  const ok = (structuredContent: JsonObject): MCPToolCallResult => ({ content: [], structuredContent })
-  const host = new MacOSComputerUseHost({ platform: 'darwin', inputActivity: () => String(activity++), createDriver: () => ({
-    isAvailable: () => true,
-    callTool(name, args) {
-      if (name === 'check_permissions') return ok({ accessibility: true, screen_recording: true })
-      if (name === 'list_windows') return ok({ windows: [{ pid: 7, window_id: 8, bounds: { width: 400, height: 300 } }] })
-      if (name === 'get_window_state') {
-        checking = true
-        return ok({ app_name: 'Notes', pid: 7, window_id: 8, window_title: 'Note',
-          elements: [{ role: 'AXScrollArea', element_index: 0, element_token: 's00000001:0', frame: { x: 0, y: 0, w: 400, h: 300 } }] })
-      }
-      if (name === 'list_apps') {
-        if (checking) {
-          finalCheck = true
-          if (variant === 'revoked') state.epoch++
-          if (variant === 'cancelled') abort.abort()
-        }
-        return ok({ apps: [{ name: 'Notes', pid: 7, running: true, active: false }, { name: 'Editor', pid: 9, running: true, active: true }] })
-      }
-      inputs.push(args); return ok({ success: true })
-    },
-  }) })
-  try {
-    const options = { ...host.toolOptions({}, {}), gate }
-    async function run(args: JsonObject) {
-      const approval = broker.request(request(args))
-      if (variant === 'manual') board.respondPermission('req', 'approve')
-      expect(await approval).toBe('approve')
-      return computerUse(args, context, options, abort.signal)
-    }
-    await run({ action: 'capture', app: 'Notes', mode: 'ax' })
-    checking = false
-    const result = run({ action: 'scroll', element: 1, dy: 80 })
-    if (variant === 'revoked' || variant === 'cancelled') {
-      await expect(result).rejects.toThrow(/consent|abort|cancel/i)
-      expect(inputs).toEqual([])
-    } else {
-      expect(await result).toMatchObject({ ok: true, outcome: 'unknown' })
-      expect(inputs).toEqual([expect.objectContaining({ pid: 7, window_id: 8, element_token: 's00000001:0', delivery_mode: 'background' })])
-    }
-    expect(finalCheck).toBe(true)
-  } finally { await host.dispose() }
-})
-
-test.each(['approve', 'manual', 'revoked', 'cancelled'] as const)('one native approval covers guarded foreground recovery: %s', async variant => {
-  const { gate, state, broker, context, board } = fixture(variant !== 'manual')
-  const abort = new AbortController(), inputs: JsonObject[] = []
-  let rechecked = false
-  const ok = (structuredContent: JsonObject): MCPToolCallResult => ({ content: [], structuredContent })
-  const host = new MacOSComputerUseHost({ platform: 'darwin', inputActivity: () => 'stable', createDriver: () => ({
-    isAvailable: () => true,
-    callTool(name, args) {
-      if (name === 'check_permissions') return ok({ accessibility: true, screen_recording: true })
-      if (name === 'list_windows') return ok({ windows: [{ pid: 7, window_id: 8, bounds: { width: 400, height: 300 } }] })
-      if (name === 'list_apps') return ok({ apps: [{ name: 'Notes', pid: 7, running: true, active: false }, { name: 'Editor', pid: 9, running: true, active: true }] })
-      if (name === 'get_window_state') {
-        if (inputs.length) {
-          rechecked = true
-          if (variant === 'revoked') state.epoch++
-          if (variant === 'cancelled') abort.abort()
-        }
-        return ok({ app_name: 'Notes', pid: 7, window_id: 8, window_title: 'Note',
-          elements: [{ role: 'AXTextArea', element_index: 0, element_token: 's00000001:0', frame: { x: 0, y: 0, w: 400, h: 300 } }] })
-      }
-      inputs.push(args)
-      return args.delivery_mode === 'background' ? ok({ code: 'target_focus_unconfirmed', effect: 'refused' }) : ok({ effect: 'confirmed' })
-    },
-  }) })
-  try {
-    const options = { ...host.toolOptions({}, {}), gate }
-    async function run(args: JsonObject) {
-      const approval = broker.request(request(args))
-      if (variant === 'manual') board.respondPermission('req', 'approve')
-      expect(await approval).toBe('approve')
-      return computerUse(args, context, options, abort.signal)
-    }
-    await run({ action: 'capture', app: 'Notes', mode: 'ax' })
-    const args = { action: 'type', element: 1, text: 'ticket' }
-    const result = run(args)
-    if (variant === 'revoked' || variant === 'cancelled') {
-      await expect(result).rejects.toThrow(/consent|abort|cancel/i)
-      expect(inputs.map(r => r.delivery_mode)).toEqual(['background'])
-    } else {
-      expect(await result).toMatchObject({ ok: true, outcome: 'verified', message: expect.stringMatching(/foreground/i) })
-      expect(inputs.map(r => [r.delivery_mode, r.text, r.window_id])).toEqual([['background', 'ticket', 8], ['foreground', 'ticket', 8]])
-      await expect(computerUse(args, context, options)).rejects.toThrow(/fresh approval/)
-    }
-    expect(rechecked).toBe(true)
-  } finally { await host.dispose() }
-})
-
-test.each(['Tab', 'type', 'extra click', 'keystroke', 'late click', 'changed field', 'shared shortcut', 'autonomous', 'multiple windows'] as const)(
-  'keyboard recovery distinguishes the native Confirm click from takeover: %s', async variant => {
-    const { gate, broker, context, board } = fixture(variant === 'autonomous', 'darwin')
-    const counts = Array<number>(14).fill(1), sent: JsonObject[] = []
-    const ok = (structuredContent: JsonObject): MCPToolCallResult => ({ content: [], structuredContent })
-    const target = { pid: 7, window_id: 8 }
-    let clicked = 0
-    const port = new CuaBackend({
+test.each(['capture', 'preflight', 'dispatch', 'after', 'unchanged'] as const)(
+  'Windows host refuses revoked consent at each UIA boundary: %s', async variant => {
+    const { state, broker, gate, context } = fixture(true, 'win32')
+    const operations: string[] = []
+    const runner: WindowsComputerUseRunner = {
       isAvailable: () => true,
-      callTool(name, args) {
-        if (name === 'check_permissions') return ok({ accessibility: true, screen_recording: true })
-        if (name === 'list_apps') return ok({ apps: [{ name: 'Notes', pid: 7, running: true, active: false }, { name: 'Editor', pid: 9, running: true, active: true }] })
-        if (name === 'list_windows') {
-          const win = { ...target, z_index: 2, bounds: { width: 400, height: 300 } }
-          return ok({ windows: variant === 'multiple windows' ? [win, { ...win, window_id: 15, z_index: 1 }] : [win] })
-        }
-        if (name === 'get_window_state') return ok({ ...target, app_name: 'Notes', window_title: 'Draft',
-          focused_element_index: variant === 'changed field' && sent.length ? 1 : 0,
-          elements: [{ role: 'AXTextArea', element_index: 0 }, { role: 'AXTextField', element_index: 1 }] })
-        sent.push(args)
-        return args.delivery_mode === 'background' ? ok({ effect: 'refused', code: 'target_focus_unconfirmed' }) : ok({ effect: 'confirmed' })
+      async run(req) {
+        operations.push(String(req.operation))
+        const phase = req.operation === 'action' ? 'dispatch' : operations.length === 4 ? 'after' : req.operation
+        if (phase === variant) state.epoch++
+        if (req.operation === 'action') return { ok: true, result: { action: req.kind, ok: true } }
+        return { ok: true, capture: windowsCapture() }
       },
-    })
-    const session = new ComputerUseSession({ port, inputActivity: () => counts.join(':'), lastHidEventAt: () => clicked })
-    async function run(inputs: JsonObject) {
-      const approval = broker.request(request(inputs))
-      if (variant !== 'autonomous') board.respondPermission('req', 'approve')
-      expect(await approval).toBe('approve')
-      return computerUse(inputs, context, { session, gate })
     }
+    const host = new WindowsComputerUseHost({ platform: 'win32', createWindowsRunner: () => runner, inputActivity: () => windowsInputActivityStamp(5) })
     try {
-      await run({ action: 'capture', app: 'Notes', mode: 'ax' })
-      counts[0] = counts[1] = variant === 'extra click' ? 3 : 2
-      if (variant === 'keystroke') counts[7] = 2
-      clicked = performance.now() - (variant === 'late click' ? 500 : 0)
-      const pending = run(variant === 'type' ? { action: 'type', text: 'memo' } : { action: 'key', key: variant === 'shared shortcut' ? 'command+v' : 'Tab' })
-      if (variant === 'Tab' || variant === 'type' || variant === 'multiple windows') {
-        expect(await pending).toMatchObject({ ok: true, outcome: 'verified' })
-        const routes = variant === 'multiple windows' ? ['foreground'] : ['background', 'foreground']
-        expect(sent).toEqual(routes.map(delivery_mode => ({ ...target, scope: 'window', delivery_mode, ...(variant === 'type' ? { text: 'memo' } : { key: 'tab' }) })))
-      } else {
-        await expect(pending).rejects.toThrow(variant === 'changed field' ? /Keyboard target changed/ : /activity/)
-        expect(sent.map(args => args.delivery_mode)).toEqual(variant === 'shared shortcut' ? [] : ['background'])
+      const options = host.toolOptions({}, {})!
+      async function run(inputs: JsonObject) {
+        expect(await broker.request(request(inputs))).toBe('approve')
+        return computerUse(inputs, context, { ...options, gate })
       }
-    } finally { await session.stop() }
+      const capture = run({ action: 'capture', app: 'Notepad', mode: 'ax' })
+      if (variant === 'capture') await expect(capture).rejects.toThrow(/Screen control/)
+      else {
+        await capture
+        const action = run({ action: 'type', text: 'x', element: 1 })
+        if (variant === 'unchanged') await action
+        else await expect(action).rejects.toThrow(/Screen control|uncertain/)
+      }
+      const n = variant === 'capture' ? 1 : variant === 'preflight' ? 2 : variant === 'dispatch' ? 3 : 4
+      expect(operations).toEqual(['capture', 'preflight', 'action', 'preflight'].slice(0, n))
+    } finally { await host.dispose() }
   },
 )
 
-test.each(['during', 'after'] as const)('revocation %s focus_app cannot carry a foreground request into a new consent epoch', async when => {
-  const { gate, state, broker, context } = fixture(true, 'darwin')
-  const modes: unknown[] = []
-  const ok = (structuredContent: JsonObject): MCPToolCallResult => ({ content: [], structuredContent })
-  const host = new MacOSComputerUseHost({ platform: 'darwin', inputActivity: () => 'stable', createDriver: () => ({
-    isAvailable: () => true,
-    callTool(name, args) {
-      if (name === 'check_permissions') return ok({ accessibility: true, screen_recording: true })
-      if (name === 'list_windows') return ok({ windows: [{ pid: 7, window_id: 8, bounds: { width: 400, height: 300 } }] })
-      if (name === 'list_apps') return ok({ apps: [{ name: 'Notes', pid: 7, running: true, active: true }] })
-      if (name === 'get_window_state') return ok({ app_name: 'Notes', pid: 7, window_id: 8, window_title: 'Note', elements: [{ role: 'AXTextArea', element_index: 0 }] })
-      if (name === 'bring_to_front') { if (when === 'during') state.epoch++ }
-      else modes.push(args.delivery_mode)
-      return ok({ effect: 'confirmed' })
-    },
-  }) })
+test('Windows refuses foreground app launches without calling the runner', async () => {
+  const { broker, gate, context } = fixture(true, 'win32')
+  let calls = 0
+  const host = new WindowsComputerUseHost({
+    platform: 'win32', inputActivity: () => windowsInputActivityStamp(1),
+    createWindowsRunner: () => ({ isAvailable: () => true, async run() { calls++; throw new Error('unexpected launch') } }),
+  })
   try {
-    const options = { ...host.toolOptions({}, {}), gate }
-    async function run(args: JsonObject) {
-      expect(await broker.request(request(args))).toBe('approve')
-      return computerUse(args, context, options)
-    }
-    const focus = run({ action: 'focus_app', app: 'Notes' })
-    if (when === 'during') await expect(focus).rejects.toThrow(/consent/)
-    else { await focus; state.epoch++ }
-    await run({ action: 'capture', app: 'Notes', mode: 'ax' })
-    await run({ action: 'key', key: 'Tab' })
-    expect(modes).toEqual(['background'])
+    const focus = request({ action: 'focus_app', app: 'Notepad' })
+    expect(await broker.request(focus)).toBe('approve')
+    await expect(computerUse(focus.inputs, context, { ...host.toolOptions({}, {}), gate })).rejects.toThrow(/cannot raise or launch/)
+    expect(calls).toBe(0)
   } finally { await host.dispose() }
 })
 
 test('screen approval distinguishes foreground-capable input, explicit focus and observation', () => {
-  expect(request({ action: 'type', text: 'exact' }).description).toMatch(process.platform === 'win32' ? /Windows accessibility control/ : /foreground/i)
-  expect(request({ action: 'focus_app', app: 'Notes' }).description).toMatch(/foreground/i)
-  expect(request({ action: 'capture', app: 'Notes' }).description).not.toMatch(/foreground/i)
-  if (process.platform === 'win32') {
-    expect(request({ action: 'key', key: 'ctrl+a' }).description).toContain('foreground and uses your keyboard')
-    expect(request({ action: 'mouse_move', x: 0, y: 1 }).description).toContain('foreground and uses your mouse')
-    expect(request({ action: 'scroll', element: 1, dy: 2 }).description).toContain('Windows accessibility control')
-    expect(request({ action: 'cursor_position' }).description).toContain('without moving it')
-  }
+  expect(request({ action: 'type', text: 'exact' }).description).toMatch(/Windows accessibility control/)
+  expect(request({ action: 'focus_app', app: 'Notepad' }).description).toMatch(/foreground/i)
+  expect(request({ action: 'capture', app: 'Notepad' }).description).not.toMatch(/foreground/i)
+  expect(request({ action: 'key', key: 'ctrl+a' }).description).toContain('foreground and uses your keyboard')
+  expect(request({ action: 'mouse_move', x: 0, y: 1 }).description).toContain('foreground and uses your mouse')
+  expect(request({ action: 'scroll', element: 1, dy: 2 }).description).toContain('Windows accessibility control')
+  expect(request({ action: 'cursor_position' }).description).toContain('without moving it')
 })
 
 test('Windows physical input requires fresh owner confirmation even with autonomy on', async () => {
@@ -406,7 +313,7 @@ test('Windows physical input requires fresh owner confirmation even with autonom
   }
 })
 
-test('Windows observation and accessible controls retain autonomy, as do macOS shortcuts', async () => {
+test('Windows observation and accessible controls retain autonomy', async () => {
   const windows = fixture(true, 'win32')
   const requests: JsonObject[] = [
     { action: 'capture', app: 'Notepad' }, { action: 'cursor_position' },
@@ -417,89 +324,13 @@ test('Windows observation and accessible controls retain autonomy, as do macOS s
     expect(await windows.broker.request(request(inputs))).toBe('approve')
     expect(windows.gate.consume(inputs, 's').localConfirmAt).toBeUndefined()
   }
-  const mac = fixture(true, 'darwin')
-  const key = request({ action: 'key', key: 'command+a' })
-  expect(await mac.broker.request(key)).toBe('approve')
-  expect(mac.gate.consume(key.inputs, 's').localConfirmAt).toBeUndefined()
-})
-
-test.each(['install', 'status', 'handoff'] as const)('revoking consent during %s stops on-demand permission setup', async phase => {
-  const { gate, state, broker, context } = fixture(true)
-  const calls: string[] = []
-  const host = new MacOSComputerUseHost({
-    platform: 'darwin', inputActivity: () => 'stable',
-    ensureDriver: async () => { calls.push('install'); if (phase === 'install') state.enabled = false },
-    readGrants: async () => { calls.push('status'); if (phase === 'status') state.enabled = false; return { accessibility: true, screen: false } },
-    requestSetup: async (_path, _signal, checkConsent) => {
-      calls.push('handoff'); state.enabled = false; checkConsent?.(); calls.push('show')
-    },
-  })
-  try {
-    const req = request({ action: 'capture', mode: 'ax' })
-    expect(await broker.request(req)).toBe('approve')
-    const pending = computerUse(req.inputs, context, { ...host.toolOptions({}, {}), gate })
-    await expect(pending).rejects.toThrow(/^Client computer_use: Screen control consent changed/)
-    expect(calls).toEqual(phase === 'install' ? ['install'] : phase === 'status' ? ['install', 'status'] : ['install', 'status', 'handoff'])
-  } finally { await host.dispose() }
-})
-
-test.each(['focus', 'launch', 'scroll', 'capture_after'] as const)('production host stops at the revoked driver boundary: %s', async variant => {
-  const { board, state, context } = fixture(true)
-  let unreadable = false
-  const gate = new ComputerUseGate(() => {
-    // A single unreadable sample must latch, even if a best-effort capture catches the refusal.
-    if (!unreadable) return state
-    unreadable = false
-    return { ...state, enabled: false }
-  })
-  const broker = gate.broker(board.permissionBroker('s'), 's', () => 'allow')
-  const calls: string[] = []
-  const ok = (structuredContent: JsonObject): MCPToolCallResult => ({ content: [], structuredContent })
-  const host = new MacOSComputerUseHost({
-    platform: 'darwin', inputActivity: () => 'stable',
-    createDriver: () => ({
-      isAvailable: () => true,
-      async callTool(name, args) {
-        calls.push(name === 'scroll' ? `scroll:${args.direction}` : name)
-        if (name === 'check_permissions') return ok({ accessibility: true, screen_recording: true })
-        if (name === 'list_windows') return ok({ windows: [{ pid: 7, window_id: 8, bounds: { width: 400, height: 300 } }] })
-        if (name === 'get_window_state') return ok({ app_name: 'Notes', pid: 7, window_id: 8,
-          elements: [{ role: 'AXScrollArea', element_index: 0, element_token: 'snapshot:0' }] })
-        await Promise.resolve()
-        if (name === 'list_apps') {
-          if (variant === 'focus' || variant === 'launch') state.epoch++
-          return ok({ apps: variant === 'launch' ? [] : [{ name: 'Notes', pid: 7, running: true, active: true }] })
-        }
-        if (name === 'scroll' && variant === 'scroll') state.enabled = false
-        if (name === 'scroll' && variant === 'capture_after') unreadable = true
-        return ok({ success: true })
-      },
-    }),
-  })
-  try {
-    const options = host.toolOptions({}, {})
-    if (!options) throw new Error('Missing host options')
-    async function run(inputs: JsonObject) {
-      expect(await broker.request(request(inputs))).toBe('approve')
-      return computerUse(inputs, context, { ...options, gate })
-    }
-    if (variant === 'scroll' || variant === 'capture_after') {
-      await run({ action: 'capture', mode: 'ax', app: 'Notes' })
-      calls.length = 0
-      await expect(run({ action: 'scroll', dy: 80, dx: variant === 'scroll' ? 40 : 0, capture_after: true })).rejects.toThrow(/outcome unknown/)
-      expect(calls).toEqual(['list_apps', 'list_windows', 'scroll:down'])
-    } else {
-      await expect(run({ action: 'focus_app', app: 'Notes' })).rejects.toThrow(/Screen control/)
-      expect(calls).toEqual(['check_permissions', 'list_apps'])
-    }
-  } finally { await host.dispose() }
 })
 
 test('registry replacement of null optional fields cannot transfer an approval to a different object', async () => {
   const { gate, broker, session, context, calls } = fixture(true)
   const tools = new ToolRegistry()
   registerComputerUseTool(tools, { gate, session })
-  const req = request({ action: 'list_apps', app: null })
+  const req = request({ action: 'wait', ms: null })
   expect(await broker.request(req)).toBe('approve')
   await expect(tools.execute(req.toolCall, context)).rejects.toThrow(/Screen control/)
   expect(calls()).toBe(0)
@@ -523,13 +354,13 @@ test('screen off refuses even autonomous, without prompting or touching the sess
 })
 test('revocation during capture withholds the result and invalidates earlier observations', async () => {
   const { broker, state, board, gate, context, session, calls } = fixture(true)
-  const capture = request({ action: 'capture', mode: 'ax' })
+  const capture = request({ action: 'capture', mode: 'ax', app: 'Notepad' })
   expect(await broker.request(capture)).toBe('approve')
   await computerUse(capture.inputs, context, { session, gate })
   state.epoch++
   const key = request({ action: 'key', key: 'a' })
   const pending = broker.request(key)
-  if (process.platform === 'win32') expect(board.respondPermission('req', 'approve')).toBe(true)
+  expect(board.respondPermission('req', 'approve')).toBe(true)
   expect(await pending).toBe('approve')
   await expect(computerUse(key.inputs, context, { session, gate })).rejects.toThrow(/capture again/)
   expect(calls()).toBe(0)

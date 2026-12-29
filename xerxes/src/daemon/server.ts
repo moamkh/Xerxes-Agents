@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { windowsShellScript } from "../core/windowsSpawn.js";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -377,8 +378,6 @@ export interface DaemonServerOptions {
   /** Native computer-use session for XERXES (undefined when the host has none or it is disabled in settings). */
   readonly windowsSelection?: import("../tools/computerUse/windowsSelection.js").WindowsWindowSelection;
   readonly superagentComputerUse?: () => import("../tools/computerUse/backend.js").ComputerUseSession | undefined | Promise<import("../tools/computerUse/backend.js").ComputerUseSession | undefined>;
-  /** Enables owner-confirmed local app updates (packaged macOS runtime only). */
-  readonly appUpdates?: boolean;
   readonly declarativeForge?: DeclarativeToolForge;
   readonly agentPresetRoster?: AgentPresetRoster;
   readonly cronStoreFactory?: () => JobStore;
@@ -573,7 +572,6 @@ export class DaemonServer {
   private readonly localSuperagentTaskPollMs: number | undefined;
   private readonly windowsSelection: DaemonServerOptions["windowsSelection"];
   private readonly superagentComputerUse: DaemonServerOptions["superagentComputerUse"];
-  private readonly appUpdates: boolean;
   private readonly sessionArchiveDirectory: string;
   private readonly sessionArchiveDirectoryConfigured: boolean;
   private readonly skillDirectories: readonly string[] | undefined;
@@ -723,7 +721,6 @@ export class DaemonServer {
     this.localSuperagentTaskPollMs = options.localSuperagentTaskPollMs;
     this.windowsSelection = options.windowsSelection;
     this.superagentComputerUse = options.superagentComputerUse;
-    this.appUpdates = options.appUpdates === true;
     this.idleExitMs = posInt(options.idleExitMs);
     this.idleSessionEvictMs = posInt(options.idleSessionEvictMs);
     this.idleCheckIntervalMs = posInt(options.idleCheckIntervalMs);
@@ -2153,7 +2150,7 @@ export class DaemonServer {
     ["mcp.settings.save", (s, c, p, m) => s.rpcMcpSettings(c, m, p)],
     ["mcp.google", (s, c, p) => {
       if (!s.googleSettings || s.hubContexts.getStore() || ![...s.connections].some(socket => socket === c) || s.localSuperagentConnections.has(c)
-        || !s.personalization?.authenticate(p.proof, '\0mcp.google')) return { ok: false, error: 'Google sign-in requires a local macOS or Windows Desktop workspace.' };
+        || !s.personalization?.authenticate(p.proof, '\0mcp.google')) return { ok: false, error: 'Google sign-in requires a local Windows Desktop workspace.' };
       const { proof: _proof, ...params } = p;
       return s.googleSettings(params);
     }],
@@ -4227,10 +4224,9 @@ export class DaemonServer {
     this.noteQuestionForOwner(agent, session, requestId);
   }
 
-  /** Typed risk targets for XERXES: screen control (off until the owner opts in) and owner-confirmed app update. */
+  /** Only the Desktop consent flow may install a Windows update. */
   private async superagentTargets(): Promise<{
     computerUse?: import("./superagentComputerUse.js").SuperagentComputerUseTarget; computerUseConsent?: import("./superagentComputerUse.js").ComputerUseConsentStore;
-    appUpdate?: import("../update/appUpdateTarget.js").AppUpdateTarget; takeUpdateReport?: () => Promise<string | undefined>;
   }> {
     const home = mD_paths().xerxesHome();
     const out: Awaited<ReturnType<DaemonServer["superagentTargets"]>> = {};
@@ -4240,18 +4236,6 @@ export class DaemonServer {
       const session = this.superagentComputerUse;
       out.computerUseConsent = consent;
       out.computerUse = new SuperagentComputerUseTarget({ consent, session: () => session(), now: () => Date.now(), ...(this.windowsSelection ? { windowsSelection: this.windowsSelection } : {}) });
-    }
-    if (this.appUpdates && process.platform === "darwin") {
-      const [{ AppUpdateTarget }, { createAppUpdatePorts, recoverOrphanedUpdate }, store] = await Promise.all([
-        import("../update/appUpdateTarget.js"), import("../update/appUpdateDaemon.js"), import("../update/updateStore.js"),
-      ]);
-      out.appUpdate = new AppUpdateTarget(createAppUpdatePorts({
-        home, busy: async () => this.appUpdateBlockers(), flush: async () => { await this.runtime.flushSessions(); },
-        requestQuit: transaction => this.broadcast("superagent_event", { kind: "app_update", phase: "quitting", transaction }),
-      }));
-      const journal = store.fileJournalStore(store.updateJournalPath(home));
-      out.takeUpdateReport = async () => { const r = await store.takeUpdateReport(journal); return r ? store.describeUpdateReport(r) : undefined; };
-      void recoverOrphanedUpdate(home).catch(e => console.error("Could not recover an interrupted app update:", errorMessage(e)));
     }
     return out;
   }

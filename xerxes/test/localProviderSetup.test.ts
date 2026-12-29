@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 import { chmod, mkdir, writeFile } from 'node:fs/promises'
@@ -48,7 +49,7 @@ test('Windows discovery ignores empty directories and extensionless or non-file 
   expect(windowsDirectories).toEqual([
     join(home, '.bun', 'bin'), join(home, '.local', 'bin'), join(home, '.claude', 'local'), join(home, '.gemini', 'antigravity', 'bin'),
   ])
-  expect(cliSearchDirectories(home, 'darwin')).toEqual([...windowsDirectories, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'])
+  expect(cliSearchDirectories(home, 'win32').every(path => path.startsWith(home))).toBe(true)
 }, 'local-cli-win32-invalid-'))
 
 test('only missing automatic CLIs (claude, codex) are installed by default; agy is strictly opt-in', async () => {

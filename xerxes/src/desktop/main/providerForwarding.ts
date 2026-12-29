@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { randomUUID } from 'node:crypto'
 
@@ -165,12 +166,12 @@ export class DesktopProviderForwarding {
   async useLocal(name: unknown): Promise<{ ok: true }> {
     if (typeof name !== 'string' || !name) throw new Error('Choose a provider profile to run on this computer.')
     const review = await this.inspect()
-    if (review.externalAcp) throw new Error('External ACP conversations run directly on the host and cannot use local Mac provider relaying.')
+    if (review.externalAcp) throw new Error('External ACP conversations run directly on the host and cannot use local provider relaying.')
     const primary = review.profiles.find(p => p.name === name)
     if (!primary) {
       const inv = rec(await this.local('provider.relay.inventory', {}))
       const row = (Array.isArray(inv.profiles) ? inv.profiles : []).map(rec).find(c => c.name === name)
-      if (row && !(typeof row.model === 'string' && row.model.trim())) throw new Error(`The ${name} profile on this computer has no model chosen yet. Pick a model in Models & Providers, then choose Use via Mac again.`)
+      if (row && !(typeof row.model === 'string' && row.model.trim())) throw new Error(`The ${name} profile on this computer has no model chosen yet. Pick a model in Models & Providers, then choose Use via this computer again.`)
       throw new Error(`This computer has no ${name} profile to share. Set it up in a local workspace's Models & Providers settings.`)
     }
     if (!primary.supported) throw new Error(primary.setup || `${name} cannot run through this computer.`)

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { resolvedProfileModelCapabilities, type ProviderProfile } from '../bridge/profiles.js'
 import { isRecord } from '../core/parse.js'
@@ -87,7 +88,6 @@ export function modelCardReport(input: ModelCardReportInput): ModelCardReport {
 
   const builds = [
     ...(card.llamaServer ? [`llama-server ${card.llamaServer.fileName} (needs ${count(card.llamaServer.minMemoryBytes / 1024 ** 3)} GiB${card.llamaServer.minLlamaCpp === undefined ? '' : ` and llama.cpp b${card.llamaServer.minLlamaCpp.build}+`}, launches with ${count(card.llamaServer.ctxSize)} tokens)`] : []),
-    ...(card.mlx ? [`mlx_lm.server ${card.mlx.repo} (needs ${count(card.mlx.minMemoryBytes / 1024 ** 3)} GiB and mlx-lm ${card.mlx.minMlxLm}+)`] : []),
     ...(card.lmstudio ? [`LM Studio ${card.lmstudio.modelKey} (needs ${count(card.lmstudio.minMemoryBytes / 1024 ** 3)} GiB)`] : []),
   ]
   const settings: ModelCardSetting[] = [

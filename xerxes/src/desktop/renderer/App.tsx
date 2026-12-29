@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Windows edition: native macOS integration has been removed for the moamkh/Xerxes-Agents Windows fork.
 
 import { moveMenuFocus } from '../../client/menuNavigation.js'
 import { GoalInspectorDisclosure } from './GoalInspector.js'
@@ -342,14 +343,8 @@ export function App(): ReactElement {
 
 /** Presentational shell — pure over the snapshot, SSR-friendly. */
 export function Shell({ snap }: { snap: Snapshot }): ReactElement {
-  const [trafficLights, setTrafficLights] = useState(true)
   useEffect(() => {
-    let current = true, received = false
-    const update = (state: { trafficLights: boolean }) => { if (current) setTrafficLights(state.trafficLights) }
-    const unsubscribe = window.xerxes.onWindowChrome?.(state => { received = true; update(state) })
-    void window.xerxes.getWindowChrome?.().then(state => { if (!received) update(state) }).catch(() => {})
     try { void window.xerxes.setNotifications?.((typeof localStorage === 'undefined' ? null : localStorage.getItem('xerxes.notifications')) !== '0') } catch {}
-    return () => { current = false; unsubscribe?.() }
   }, [])
   const [panel, setPanel] = useState<DesktopPanel>(null)
   const { layout: storedLayout, setLayout } = usePanelLayout()
@@ -530,7 +525,7 @@ export function Shell({ snap }: { snap: Snapshot }): ReactElement {
   }, [snap.sideQuestionOpen, snap.sideQuestionOpenRevision])
   return (
     <DesktopNavigation.Provider value={navigate}><WidgetSessionContext.Provider value={snap.sessionKey}><WidgetOpenArtifactContext.Provider value={openWidgetArtifact}><ActivityVisible.Provider value={rail === 'activity'}><WindowChrome.Provider value={chrome}>
-    <div className={`app atelier${trafficLights ? '' : ' app--no-traffic-lights'}${focused ? ' atelier--focus' : ''}${narrow ? ' app--narrow' : ''}`} style={{ '--sidebar-width': `${layout.sidebarWidth}px`, '--inspector-width': `${panelWidth}px` } as React.CSSProperties}>
+    <div className={`app atelier${focused ? ' atelier--focus' : ''}${narrow ? ' app--narrow' : ''}`} style={{ '--sidebar-width': `${layout.sidebarWidth}px`, '--inspector-width': `${panelWidth}px` } as React.CSSProperties}>
       <FirstRunSetup snap={snap} />
       <LiveVoiceHost requests={<VoiceRequests snap={snap} />}>
       <div className="app__body" data-context-full={contextFull || undefined} data-review={(rail === 'review' && contextFull) || undefined}>

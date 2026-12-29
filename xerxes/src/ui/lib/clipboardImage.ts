@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { execFile } from 'node:child_process'
 import { readdirSync, unlinkSync } from 'node:fs'
 import { chmod, mkdir, readdir, stat, unlink } from 'node:fs/promises'
@@ -33,25 +34,15 @@ export interface ReadClipboardImageOptions {
 
 const execFileAsync = promisify(execFile)
 const defaultRunner: ClipboardImageRunner = async (cmd, args) => {
-  const target = /^powershell(?:\.exe)?$/i.test(cmd) ? args.at(-1) : undefined
-  const commandArgs = target === undefined ? [...args] : args.slice(0, -1)
-  const { stderr, stdout } = await execFileAsync(cmd, commandArgs, {
-    env: target === undefined ? process.env : { ...process.env, XERXES_CLIPBOARD_PNG: target },
+  const target = args.at(-1)
+  if (target === undefined) throw new Error('Missing clipboard image target')
+  const { stderr, stdout } = await execFileAsync(cmd, args.slice(0, -1), {
+    env: { ...process.env, XERXES_CLIPBOARD_PNG: target },
     maxBuffer: 1024 * 1024,
     windowsHide: true,
   })
   return { stderr, stdout }
 }
-
-const OSASCRIPT_PNG_TO_FILE = [
-  'on run argv',
-  '  set outPath to item 1 of argv',
-  '  set pngData to the clipboard as «class PNGf»',
-  '  set fp to open for access (POSIX file outPath) with write permission',
-  '  write pngData to fp',
-  '  close access fp',
-  'end run',
-].join('\n')
 
 const POWERSHELL_PNG_TO_FILE = [
   '[Console]::InputEncoding = [System.Text.Encoding]::UTF8',
@@ -119,7 +110,7 @@ export function sniffImageDimensions(bytes: Uint8Array, mediaType: string): { he
 
 export async function readClipboardImage(options: ReadClipboardImageOptions = {}): Promise<ClipboardImageRead> {
   const platform = options.platform ?? process.platform
-  if (platform !== 'darwin' && platform !== 'win32') return { kind: 'unsupported', platform }
+  if (platform !== 'win32') return { kind: 'unsupported', platform }
   const run = options.run ?? defaultRunner, keep = options.keep ?? CLIPBOARD_PASTE_KEEP, now = options.now ?? Date.now
   const dir = clipboardPasteDir(options.sessionId, options.tmpBase ?? tmpdir())
   try {
@@ -130,15 +121,7 @@ export async function readClipboardImage(options: ReadClipboardImageOptions = {}
   }
   const target = join(dir, `paste-${now()}-${process.pid}-${pasteCounter++}.png`)
   let wrote = false
-  if (platform === 'win32') {
-    try { await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', POWERSHELL_PNG_TO_FILE, target]); wrote = (await fileSizeOf(target)) > 0 } catch { wrote = false }
-  } else {
-    try { await run('pngpaste', [target]); wrote = (await fileSizeOf(target)) > 0 } catch { wrote = false }
-    if (!wrote) {
-      await unlink(target).catch(() => undefined)
-      try { await run('osascript', ['-e', OSASCRIPT_PNG_TO_FILE, target]); wrote = (await fileSizeOf(target)) > 0 } catch { wrote = false }
-    }
-  }
+  try { await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', POWERSHELL_PNG_TO_FILE, target]); wrote = (await fileSizeOf(target)) > 0 } catch { wrote = false }
   if (!wrote) { await unlink(target).catch(() => undefined); return { kind: 'no-image' } }
   try {
     const attachment = await loadImageAttachment(target)

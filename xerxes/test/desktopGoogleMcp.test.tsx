@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -68,8 +69,8 @@ describe('Google MCP catalog', () => {
   })
 
   test('unavailable hosts do not render credential fields or enabled actions', () => {
-    const html = render(null, { unavailable: 'Available only in local macOS Desktop' })
-    expect(html).toContain('Available only in local macOS Desktop')
+    const html = render(null, { unavailable: 'Available only in local Windows Desktop' })
+    expect(html).toContain('Available only in local Windows Desktop')
     expect(html).not.toContain('name="client_id"')
     expect(html).toContain('disabled=""')
   })

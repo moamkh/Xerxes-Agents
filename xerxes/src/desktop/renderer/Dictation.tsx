@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactElement, type Ref, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
@@ -7,7 +8,6 @@ import { desktopError } from './desktopRpc.js'
 import { Icon } from './Icon.js'
 import { LiveVoiceActive } from './LiveVoice.js'
 import { promptSpeech } from './promptSpeech.js'
-import { isMacPlatform, isWindowsPlatform, shortcutKeys } from './platform.js'
 import { VoiceMeter } from './VoiceEdge.js'
 import { cleanTranscript, dictate, holdThresholdMs, preferencesKey, readVoicePreferences, voiceChange, type Recording, type VoiceStep } from './voiceInput.js'
 
@@ -20,10 +20,7 @@ export const voiceHint = (phase: VoicePhase): string => HINTS[phase]
 
 function message(err: unknown): string {
   if (err instanceof DOMException) {
-    if (err.name === 'NotAllowedError') return isMacPlatform()
-      ? 'Allow microphone access for Xerxes Agents in System Settings, then try again.'
-      : isWindowsPlatform() ? 'Allow microphone access for Xerxes Agents in Settings → Privacy & security → Microphone, then try again.'
-      : 'Allow microphone access for Xerxes Agents in your system privacy settings, then try again.'
+    if (err.name === 'NotAllowedError') return 'Allow microphone access for Xerxes Agents in Settings → Privacy & security → Microphone, then try again.'
     if (err.name === 'NotFoundError' || err.name === 'OverconstrainedError') return 'Microphone unavailable. Choose a connected device in Settings → Voice.'
   }
   const detail = desktopError(err)
@@ -114,7 +111,7 @@ export function Dictation({ control, input, onText, onPreview, onPhase, onSettin
     const down = (e: KeyboardEvent) => {
       if (e.isComposing || e.defaultPrevented) return
       if (e.key === 'Escape' && current.current) { e.preventDefault(); e.stopImmediatePropagation(); cancel(); return }
-      if (!compact || !e.shiftKey || e.altKey || !(isMacPlatform() ? e.metaKey : e.ctrlKey) || e.key.toLowerCase() !== 'd' || !button.current?.getClientRects().length || document.querySelector('[aria-modal="true"], [role="menu"]')) return
+      if (!compact || !e.shiftKey || e.altKey || !e.ctrlKey || e.key.toLowerCase() !== 'd' || !button.current?.getClientRects().length || document.querySelector('[aria-modal="true"], [role="menu"]')) return
       if (e.target instanceof HTMLElement && e.target.closest('input, textarea, [contenteditable="true"]') && !e.target.matches('.composer__input')) return
       e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) press('key')
     }
@@ -124,11 +121,11 @@ export function Dictation({ control, input, onText, onPreview, onPhase, onSettin
   }, [prefs, liveVoice])
 
   if (prefs.engine === 'off') return null
-  const recording = step && typeof step === 'object' ? step : null, host = button.current?.closest('.composer-wrap, .voice-test'), mac = isMacPlatform()
+  const recording = step && typeof step === 'object' ? step : null, host = button.current?.closest('.composer-wrap, .voice-test')
   const label = recording ? 'Finish dictation' : step ? 'Cancel dictation' : 'Dictate'
-  const hint = recording ? 'Finish dictation · Esc to discard' : `${label} · ${shortcutKeys('⌘⇧D')} · ${prefs.engine === 'apple' ? mac ? 'On this Mac' : 'Apple Speech unavailable on this computer' : prefs.engine === 'windows' ? 'On this PC' : prefs.engine === 'parakeet' ? 'On this device' : 'Configured provider'}`
+  const hint = recording ? 'Finish dictation · Esc to discard' : `${label} · Ctrl+Shift+D · ${prefs.engine === 'windows' ? 'On this PC' : prefs.engine === 'parakeet' ? 'On this device' : 'Configured provider'}`
   return <span className="dictation">
-    <button ref={button} type="button" disabled={liveVoice} className={compact ? 'cchip composer__icon' : 'cchip'} aria-label={label} aria-pressed={Boolean(step)} title={liveVoice ? 'End live voice to dictate' : hint} aria-keyshortcuts={mac ? 'Meta+Shift+D' : 'Control+Shift+D'}
+    <button ref={button} type="button" disabled={liveVoice} className={compact ? 'cchip composer__icon' : 'cchip'} aria-label={label} aria-pressed={Boolean(step)} title={liveVoice ? 'End live voice to dictate' : hint} aria-keyshortcuts={'Control+Shift+D'}
       onPointerDown={e => { if (e.button !== 0 || !e.isPrimary) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); press('pointer') }}
       onPointerUp={() => release('pointer')} onPointerCancel={cancel} onClick={e => { if (!e.detail) press('click') }}>
       {compact && recording && <VoiceMeter recording={recording} host={host ?? null} />}

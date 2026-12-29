@@ -3,10 +3,11 @@ name: document-to-action-items
 description: Extract cited obligations, deadlines, and tasks from documents into verified action records.
 version: 1.0.0
 author: Ben Barclay (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [documents, ocr, action-items, deadlines, extraction, productivity]
 source: https://github.com/NousResearch/hermes-agent/tree/main/skills/productivity/document-to-action-items
 ---
+<!-- Modified for the Windows edition. -->
 
 # Document to Action Items
 

@@ -1,76 +1,12 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
-
-import { cp, mkdir, mkdtemp, rename, rm, symlink } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-
-import { PACKAGE_DIR, readPackageVersion, REPO_ROOT, runCommand } from './buildCommon.js'
-
-export function installerName(version: string, arch: string): string {
-  if (!/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(version)) throw new Error('Invalid installer version')
-  if (arch !== 'arm64' && arch !== 'x64') throw new Error('Unsupported macOS architecture')
-  return `Xerxes-Agents-${version}-macOS-${arch}.dmg`
-}
-
-export function installerLayoutScript(mount: string): string {
-  const folder = JSON.stringify(mount)
-  const background = JSON.stringify(join(mount, '.background', 'background.tiff'))
-  return `tell application "Finder"
-    set installerFolder to POSIX file ${folder} as alias
-    open installerFolder
-    delay 1
-    set installerWindow to front window
-    set current view of installerWindow to icon view
-    set toolbar visible of installerWindow to false
-    set statusbar visible of installerWindow to false
-    set bounds of installerWindow to {120, 120, 800, 588}
-    set options to icon view options of installerWindow
-    set arrangement of options to not arranged
-    set icon size of options to 96
-    set text size of options to 13
-    set background picture of options to POSIX file ${background}
-    set position of item "Xerxes Agents.app" of installerFolder to {170, 228}
-    set position of item "Applications" of installerFolder to {510, 228}
-    update installerFolder without registering applications
-    delay 2
-    close installerWindow
-  end tell`
-}
-
-const run = (command: string[]): Promise<void> => runCommand(command, { label: `Installer command (${command[0]})` })
+// Windows edition: the desktop installer is the portable Windows x64 ZIP.
 
 export async function buildDesktopInstaller(): Promise<string> {
-  if (process.platform === 'win32') return (await import('./packageDesktopWindows.js')).zipDesktopWindows()
-  if (process.platform !== 'darwin') throw new Error('The macOS installer must be built on macOS')
-  const version = await readPackageVersion(PACKAGE_DIR, 'installer build')
-  const pkgDir = process.env.XERXES_DESKTOP_PACKAGE_DIR?.trim() ? resolve(process.env.XERXES_DESKTOP_PACKAGE_DIR.trim()) : join(PACKAGE_DIR, 'dist')
-  const output = join(pkgDir, installerName(version, process.arch))
-  const temporary = await mkdtemp(join(tmpdir(), 'xerxes-installer-'))
-  const staging = join(temporary, 'contents'), mount = join(temporary, 'mounted')
-  const writable = join(temporary, 'layout.dmg'), finished = join(temporary, 'installer.dmg')
-  let attached = false
-  try {
-    await mkdir(join(staging, '.background'), { recursive: true })
-    await cp(join(pkgDir, 'Xerxes Agents.app'), join(staging, 'Xerxes Agents.app'), { recursive: true, verbatimSymlinks: true })
-    await symlink('/Applications', join(staging, 'Applications'))
-    await cp(join(REPO_ROOT, 'assets/installer/background.tiff'), join(staging, '.background/background.tiff'))
-    await run(['hdiutil', 'create', '-volname', `Xerxes Layout ${crypto.randomUUID().slice(0, 8)}`, '-srcfolder', staging, '-format', 'UDRW', '-fs', 'HFS+', writable])
-    await run(['hdiutil', 'attach', '-nobrowse', '-noautoopen', '-mountpoint', mount, writable])
-    attached = true
-    await run(['osascript', '-e', installerLayoutScript(mount)])
-    await run(['diskutil', 'renameVolume', mount, `Install Xerxes Agents ${version}`])
-    await run(['hdiutil', 'detach', mount])
-    attached = false
-    await run(['hdiutil', 'convert', writable, '-format', 'UDZO', '-o', finished])
-    await run(['hdiutil', 'verify', finished])
-    await rename(finished, output)
-    console.log(`Installer ready: ${output}`)
-    return output
-  } finally {
-    if (attached) await run(['hdiutil', 'detach', mount])
-    await rm(temporary, { recursive: true, force: true })
+  if (process.platform !== 'win32' || process.arch !== 'x64') {
+    throw new Error('The desktop installer requires Windows x64.')
   }
+  return (await import('./packageDesktopWindows.js')).zipDesktopWindows()
 }
 
 if (import.meta.main) await buildDesktopInstaller()

@@ -1,7 +1,8 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Windows edition: computer-use diagnosis checks only trusted PowerShell and Win32 UIA readiness.
 
-import { accessSync, constants, existsSync, statSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 
 import { formatAgentDefinitionLoadErrors, loadAgentDefinitions } from '../agents/definitions.js'
 import { formatConfigProvenance, getConfigProvenance } from '../core/config.js'
@@ -11,7 +12,7 @@ import { loadSystemDaemonConfig } from '../daemon/config.js'
 import { PROVIDERS } from '../llms/providerRegistry.js'
 import { CliWriter, createCliStyle, type CliWriterOptions } from './cliStyle.js'
 import { resolveWindowsPowerShellPath } from '../tools/computerUse/win32PowerShell.js'
-import { computerUseDisabled, DEFAULT_CUA_DRIVER, resolveCuaDriverPath } from './cuaDriverConfig.js'
+import { computerUseDisabled } from '../tools/computerUse/host.js'
 
 export type DiagnosisSeverity = 'fail' | 'ok' | 'warn'
 export interface Diagnosis { readonly fixHint: string; readonly message: string; readonly name: string; readonly severity: DiagnosisSeverity }
@@ -71,36 +72,20 @@ export function checkWindowsTooling(options: DoctorOptions = {}): Diagnosis {
     : diagnosis('windows-tooling', 'ok', 'Windows console tooling available')
 }
 
-function executableFile(path: string): boolean {
-  try { accessSync(path, constants.X_OK); return statSync(path).isFile() }
-  catch { return false }
-}
-
 export function checkComputerUse(options: DoctorOptions = {}): Diagnosis {
   const platform = options.platform ?? process.platform
-  if (platform !== 'darwin' && platform !== 'win32') return diagnosis('computer-use', 'ok', `Screen control through CuaDriver is not applicable on ${platform}`)
+  if (platform !== 'win32') return diagnosis('computer-use', 'ok', `Windows screen control is not applicable on ${platform}`)
   const environment = options.environment ?? process.env
-  const pathHint = 'Check XERXES_CUA_DRIVER or runtime.computer_use_cua_driver. Set an absolute path to the executable or remove the override to use the default.'
-  let driver: string
   try {
     const runtime = options.runtime ?? loadSystemDaemonConfig(options).runtime
     if (computerUseDisabled(runtime, environment)) return diagnosis('computer-use', 'ok', 'Screen control is disabled by configuration')
-    if (platform === 'win32') {
-      const powerShell = resolveWindowsPowerShellPath(environment).path
-      return (options.fileExists ?? existsSync)(powerShell)
-        ? diagnosis('computer-use', 'ok', `Windows screen control is available through PowerShell 5.1 and UI Automation after owner opt-in. Doctor found PowerShell at ${powerShell}; it did not launch PowerShell or inspect UI Automation.`)
-        : diagnosis('computer-use', 'warn', `Windows PowerShell 5.1 was not found at ${powerShell}, so screen control is unavailable`, 'Restore Windows PowerShell 5.1 at the trusted SystemRoot path; Xerxes does not install it.')
-    }
-    driver = resolveCuaDriverPath(runtime, environment)
+    const powerShell = resolveWindowsPowerShellPath(environment).path
+    return (options.fileExists ?? existsSync)(powerShell)
+      ? diagnosis('computer-use', 'ok', `Windows screen control is available through PowerShell 5.1 and UI Automation after owner opt-in. Doctor found PowerShell at ${powerShell}; it did not launch PowerShell or inspect UI Automation.`)
+      : diagnosis('computer-use', 'warn', `Windows PowerShell 5.1 was not found at ${powerShell}, so screen control is unavailable`, 'Restore Windows PowerShell 5.1 at the trusted SystemRoot path; Xerxes does not install it.')
   } catch (error) {
-    return platform === 'win32'
-      ? diagnosis('computer-use', 'warn', `Cannot resolve Windows PowerShell configuration: ${errorMessage(error)}`, 'Use a trusted absolute SystemRoot for the current Windows installation.')
-      : diagnosis('computer-use', 'warn', `Cannot resolve CuaDriver configuration: ${errorMessage(error)}`, pathHint)
+    return diagnosis('computer-use', 'warn', `Cannot resolve Windows PowerShell configuration: ${errorMessage(error)}`, 'Use a trusted absolute SystemRoot for the current Windows installation.')
   }
-  return (options.fileExists ?? executableFile)(driver)
-    ? diagnosis('computer-use', 'ok', `CuaDriver found at ${driver}. Doctor does not check its Accessibility and Screen Recording permissions; a guide opens on first use if one is missing.`)
-    : diagnosis('computer-use', 'warn', `CuaDriver is not installed or not executable at ${driver}, so agents cannot control the screen`,
-      driver === DEFAULT_CUA_DRIVER ? 'To install it, run `xerxes install --cua-driver`.' : pathHint)
 }
 
 export function checkConfigProvenance(_options: DoctorOptions = {}): Diagnosis {

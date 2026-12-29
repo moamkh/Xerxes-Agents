@@ -1,10 +1,11 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { describe, expect, it, vi } from 'vitest'
 import { createTerminalWatchdog, TERMINAL_MODE_RESET, type SttyRunner, withTerminalWatchdog } from './terminalModes.js'
 
 const ok = (stdout = '') => ({ exitCode: 0, stdout })
-function harness(handler: SttyRunner, platform: NodeJS.Platform = 'darwin') {
+function harness(handler: SttyRunner, platform: NodeJS.Platform = 'linux') {
   const events: string[] = []
   const runStty: SttyRunner = args => { events.push(`stty:${args.join(' ')}`); return handler(args) }
   const resetModes = () => { events.push('reset'); return true }

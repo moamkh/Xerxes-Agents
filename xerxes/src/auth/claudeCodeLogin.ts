@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -7,8 +8,6 @@ import { join } from 'node:path'
 
 import { ConfigurationError } from '../core/errors.js'
 import { asRecord, finiteNumber, optionalString } from '../core/parse.js'
-
-export const CLAUDE_CODE_KEYCHAIN_SERVICE = 'Claude Code-credentials'
 
 export interface ClaudeCodeLogin {
   readonly accessToken: string
@@ -18,9 +17,7 @@ export interface ClaudeCodeLogin {
 
 export interface ClaudeCodeLoginOptions {
   readonly environment?: Readonly<Record<string, string | undefined>>
-  readonly platform?: NodeJS.Platform
   readonly now?: () => number
-  readonly readKeychain?: () => Promise<string | undefined>
   readonly readFileText?: (path: string) => Promise<string>
 }
 
@@ -35,28 +32,13 @@ export function parseClaudeCodeCredential(text: string): ClaudeCodeLogin | undef
   return { accessToken, ...(expiresAt === undefined ? {} : { expiresAt }), ...(subscriptionType ? { subscriptionType } : {}) }
 }
 
-interface SourceRead { readonly text?: string; readonly problem?: string }
-
-async function keychainCredential(): Promise<SourceRead> {
-  const child = Bun.spawn(['/usr/bin/security', 'find-generic-password', '-s', CLAUDE_CODE_KEYCHAIN_SERVICE, '-w'], { stdout: 'pipe', stderr: 'ignore' })
-  let timedOut = false
-  const timer = setTimeout(() => { timedOut = true; child.kill() }, 30_000)
-  timer.unref?.()
-  try {
-    const [text, code] = await Promise.all([new Response(child.stdout).text(), child.exited])
-    if (code === 0 && text.trim()) return { text: text.trim() }
-    if (code === 44) return {}
-    return { problem: timedOut ? 'the macOS keychain prompt was not answered' : 'macOS keychain access was denied' }
-  } finally { clearTimeout(timer) }
-}
-
 export function claudeExecutable(environment: Readonly<Record<string, string | undefined>>): string | undefined {
   const windows = process.platform === 'win32'
   const home = (windows ? environment.USERPROFILE?.trim() || environment.HOME?.trim() : environment.HOME?.trim()) || homedir()
   const bunBin = join(environment.BUN_INSTALL?.trim() || join(home, '.bun'), 'bin')
   const extra = [
     join(home, '.local', 'bin'), join(home, '.claude', 'local'), bunBin,
-    ...(windows ? [] : ['/opt/homebrew/bin', '/usr/local/bin']),
+    ...(windows ? [] : ['/usr/local/bin']),
   ]
   const pathKey = windows ? Object.keys(environment).find(name => name.toLowerCase() === 'path') : 'PATH'
   const path = [pathKey ? environment[pathKey] : '', ...extra].filter(Boolean).join(windows ? ';' : ':')
@@ -75,26 +57,12 @@ export async function claudeCodeLogin(options: ClaudeCodeLoginOptions = {}): Pro
     throw new ConfigurationError('claude_code', 'Reading the Claude Code sign-in is turned off (XERXES_CLAUDE_CODE_LOGIN).')
   }
   const now = options.now ?? Date.now
-  const sources: Array<() => Promise<SourceRead>> = []
-  if ((options.platform ?? process.platform) === 'darwin') {
-    sources.push(options.readKeychain ? async () => ({ text: (await options.readKeychain!()) ?? '' }) : keychainCredential)
-  }
-  const dir = env.CLAUDE_CONFIG_DIR?.trim() || join(env.HOME?.trim() || homedir(), '.claude')
+  const dir = env.CLAUDE_CONFIG_DIR?.trim() || join(env.USERPROFILE?.trim() || env.HOME?.trim() || homedir(), '.claude')
   const read = options.readFileText ?? ((p: string) => readFile(p, 'utf8'))
-  sources.push(async () => ({ text: await read(join(dir, '.credentials.json')).catch(() => '') }))
-
-  let newest: ClaudeCodeLogin | undefined
-  const problems: string[] = []
-  for (const source of sources) {
-    const result = await source().catch((): SourceRead => ({}))
-    if (result.problem) problems.push(result.problem)
-    const login = parseClaudeCodeCredential(result.text ?? '')
-    if (login && (!newest || (login.expiresAt ?? Infinity) > (newest.expiresAt ?? Infinity))) newest = login
+  const login = parseClaudeCodeCredential(await read(join(dir, '.credentials.json')).catch(() => ''))
+  if (login && (login.expiresAt === undefined || login.expiresAt > now())) return login
+  if (login) {
+    throw new Error(`You're signed in, but Claude Code's saved access token lapsed ${when(login.expiresAt!)}. Claude Code renews it on its next request — use the Claude Code profile once or run 'claude' — and this card fills in.`)
   }
-  if (newest && (newest.expiresAt === undefined || newest.expiresAt > now())) return newest
-  if (newest) {
-    throw new Error(`You're signed in, but Claude Code's saved access token lapsed ${when(newest.expiresAt!)}. Claude Code renews it on its next request — use the Claude Code profile once or run 'claude' — and this card fills in.`)
-  }
-  if (problems.length) throw new Error(`Could not read Claude Code’s sign-in: ${problems.join('; ')}. Allow access when macOS asks, then refresh.`)
   throw new ConfigurationError('claude_code', "No Claude Code sign-in found. Run 'claude' and sign in with your Claude plan.")
 }

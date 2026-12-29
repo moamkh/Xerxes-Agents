@@ -55,6 +55,10 @@ test('Windows discovery trusts only the fixed executable and probes an isolated 
   expect(probes).toHaveLength(1)
   expect(probes[0]?.[0]).toEqual([WINDOWS_DOCKER_EXECUTABLE, ...windowsDockerProbeArgs()])
   expect(probes[0]?.[1]).toEqual({ timeoutMs: WINDOWS_DOCKER_PROBE_TIMEOUT_MS, env: WINDOWS_DOCKER_CLI_ENV })
+  expect(WINDOWS_DOCKER_PROBE_TIMEOUT_MS).toBeLessThanOrEqual(3_000)
+  const timedOut = await findCommandSandbox({ ...host, run: async () => 143 })
+  expect(timedOut.sandbox).toBeUndefined()
+  expect(timedOut.reason).toContain('unavailable')
   const probe = probes[0]?.[0] ?? []
   expect(probe.slice(0, 5)).toEqual([WINDOWS_DOCKER_EXECUTABLE, '--host', WINDOWS_DOCKER_HOST, 'run', '--pull=never'])
   expect(probe.slice(-6)).toEqual([WINDOWS_DOCKER_IMAGE, 'timeout', '-s', 'KILL', '5', 'true'])

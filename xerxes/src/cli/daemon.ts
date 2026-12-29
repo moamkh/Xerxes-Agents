@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -78,7 +79,7 @@ import { lspSettingsView, saveLspSettings } from '../lsp/settings.js'
 import { LspSettingsStore } from '../lsp/settingsStore.js'
 import { MCPManager } from '../mcp/manager.js'
 import { McpSettingsStore } from '../mcp/settingsStore.js'
-import { macGoogleAccounts, windowsGoogleAccounts } from '../mcp/googleAccounts.js'
+import { windowsGoogleAccounts } from '../mcp/googleAccounts.js'
 import { registerGoogleTools, type GoogleRequest } from '../mcp/googleTools.js'
 import { gatedGoogleRequest } from '../mcp/googleIsolation.js'
 import { AgentMemory, projectMemoryDirectoryFor } from '../memory/agentMemory.js'
@@ -94,8 +95,6 @@ import { PtySessionManager } from '../operators/pty.js'
 import { parseFailoverSettings } from '../runtime/accountFailover.js'
 import { bootstrap, bootstrapSubagentsForAgent } from '../runtime/bootstrap.js'
 import { ensureDaemonCompanionClis } from '../runtime/companionInstall.js'
-import { autoSetupCuaDriver } from '../runtime/cuaDriverConfig.js'
-import { CUA_DRIVER_AUTO_INSTALL_ENV, setUpCuaDriver } from '../runtime/cuaDriverInstall.js'
 import { EditFeedback } from '../runtime/editFeedback.js'
 import { defaultEscalationMode } from '../runtime/escalationPolicy.js'
 import { nativeFileMonitorSource } from '../runtime/fileMonitorSource.js'
@@ -133,7 +132,7 @@ import { registerAgentPresetTools } from '../tools/agentPresets.js'
 import { ASK_USER_OPTIONS_SCHEMA, ASK_USER_POLICY } from '../tools/askUserPolicy.js'
 import { BackgroundCommandManager } from '../tools/backgroundCommands.js'
 import { registerClaudeNotebookTools } from '../tools/claudeTools/notebook.js'
-import { MacOSComputerUseHost } from '../tools/computerUse/host.js'
+import { WindowsComputerUseHost } from '../tools/computerUse/host.js'
 import { registerCreatorForgeTool } from '../tools/creatorForge.js'
 import { FILE_READS_METADATA_KEY, fileStateTracker } from '../tools/fileState.js'
 import { googleSearchFromEnv, registerGoogleSearchTool } from '../tools/googleSearch.js'
@@ -230,8 +229,8 @@ export function createLearningServices(workspaceRoot: string, registry?: SkillRe
   return { store, applier: createReflectionApplier({ skills, activeWorkspace: () => getActiveSession<{ cwd: string }>()?.cwd ?? workspaceRoot }), lessons, sharing, projectSync }
 }
 
-/** The runtime's single native computer-use host (one CuaDriver connection), shared with XERXES screen control. */
-let runtimeComputerUseHost: MacOSComputerUseHost | undefined
+/** The runtime's single native Windows computer-use host, shared with XERXES screen control. */
+let runtimeComputerUseHost: WindowsComputerUseHost | undefined
 
 export function prepareDaemonRuntimeState(
   config: DaemonConfig,
@@ -282,7 +281,7 @@ export function prepareDaemonRuntimeState(
     disposeOwner: async (owner: string) => { await Promise.all([backgroundCommands.disposeOwner(owner), ptySessions.disposeOwner(owner)]) },
   }
   const subagentHosts = new Map<string, ReturnType<typeof createNativeSubagentHost>>(), boundaryRegistry = new BoundaryRegistry()
-  const promptSnapshots = new SessionPromptSnapshots(), computerUseHost = new MacOSComputerUseHost()
+  const promptSnapshots = new SessionPromptSnapshots(), computerUseHost = new WindowsComputerUseHost()
   const screenConsent = new ComputerUseConsentStore(join(home, 'superagent-computer-use.json'))
   const computerUseGate = new ComputerUseGate(() => screenConsent.read())
   runtimeComputerUseHost = computerUseHost
@@ -611,10 +610,8 @@ export async function runDaemonProcess(
       monitorWebhookHub ? { source: monitorWebhookHub, resolveWorkspace: o => resolveMonitorWorkspace(o, 'Webhook') } : undefined,
     )
     const buildId = await daemonBuildIdForEntry(entryDir, entryFile)
-    const google = !process.env.XERXES_DAEMON_SOCKET && socketPath === daemonPaths(projectDirectory).socketPath
-      ? process.platform === 'darwin' ? macGoogleAccounts(home)
-        : process.platform === 'win32' ? windowsGoogleAccounts(home) : undefined
-      : undefined
+    const google = !process.env.XERXES_DAEMON_SOCKET && socketPath === daemonPaths(projectDirectory).socketPath && process.platform === 'win32'
+      ? windowsGoogleAccounts(home) : undefined
     // Delegated callers (subagents, swarm workers, side questions) are refused before the account or credential vault is touched.
     const googleRequest: GoogleRequest = gatedGoogleRequest({
       accounts: google, localOnly: localOnlyActive, eligible: sessionId => daemon.isGoogleDesktopTurn(sessionId),
@@ -690,8 +687,6 @@ export async function runDaemonProcess(
         try { return runtimeComputerUseHost?.toolOptions(config.runtime)?.resolveSession?.({ sessionId: 'xerxes-superagent', agentId: 'xerxes', metadata: {} }) }
         catch { return undefined }
       },
-      // Owner-confirmed updates exist only for the packaged macOS app runtime.
-      appUpdates: process.platform === 'darwin' && process.execPath.includes('/Xerxes Agents.app/Contents/'),
       ...(idleExitMs === undefined ? {} : { idleExitMs }), ...(idleSessionEvictMs === undefined ? {} : { idleSessionEvictMs }),
       websocket: websocketOptions(config), ...(channelManager.hasConfiguredChannels ? { channelManager } : {}),
       ...(channelManager.hasWebhookChannels() ? { channelWebhook: daemonChannelWebhookOptions(config) } : {}), ...(pidPath ? { pidPath } : {}),
@@ -721,21 +716,6 @@ export async function runDaemonProcess(
           else if (o.status === 'failed') console.error(`Companion CLI auto-install failed (${name}): ${o.error}`)
         }
       })
-      // Every surface (terminal, Desktop, VS Code) shares this daemon, so the screen-control driver is set up here:
-      // installed if needed, then its permission setup opens at every start until the user has turned both switches on.
-      // A running Desktop app shows it in its own window; otherwise CuaDriver's guide opens.
-      if (process.platform === 'darwin' && autoSetupCuaDriver(config.runtime, process.env)) {
-        void setUpCuaDriver({ environment: process.env, signal: bgController.signal }).then(outcome => {
-          if (outcome.warning) console.error(`CuaDriver: ${outcome.warning}`)
-          if (bgController.signal.aborted) return
-          if (outcome.status !== 'present') console.error(`CuaDriver ${outcome.status}: ${outcome.path}`)
-          if (outcome.permissions === 'unknown') console.error('CuaDriver did not report its permissions; the guide opens on first use if one is missing')
-          if (outcome.permissions === 'guide') daemon.broadcast('notification', { level: 'warning', message: 'Finish setting up screen control: turn on Accessibility and Screen Recording in the CuaDriver window.' })
-        }).catch(error => {
-          const message = errorMessage(error)
-          if (!bgController.signal.aborted && !message.includes(CUA_DRIVER_AUTO_INSTALL_ENV)) console.error(`CuaDriver setup failed: ${message}`)
-        })
-      }
       void maintainClaudeCode({ inUse: profileStore.list().some(p => p.provider === 'claude-code'), signal: bgController.signal }).then(o => {
         if (bgController.signal.aborted) return
         if (o.action === 'failed') console.error(`Claude Code update failed: ${o.error}`)

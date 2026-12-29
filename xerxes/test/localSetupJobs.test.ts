@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 
@@ -8,9 +9,9 @@ import { NO_ENGINE_HELP } from '../src/local/command.js'
 
 const llamaDoctor = {
   ok: true, engine: 'llama-server', ready: false,
-  hardware: { platform: 'darwin', arch: 'arm64', total_mem_bytes: 24 * 2 ** 30, apple_silicon: true, gpu: { vendor: 'apple' } },
+  hardware: { platform: 'win32', arch: 'x64', total_mem_bytes: 24 * 2 ** 30, apple_silicon: false, gpu: { vendor: 'none' } },
   selection: { ok: true, model: 'ternary-bonsai-2-27b' },
-  llama_server: { found: true, path: '/opt/homebrew/bin/llama-server', build: 12110, version: '0.9.0', new_enough: true },
+  llama_server: { found: true, path: 'C:/Tools/llama-server.exe', build: 12110, version: '0.9.0', new_enough: true },
   model: { id: 'ternary-bonsai-2-27b', label: 'Ternary local-model 2 27B', present: false, verified: false, source_configured: true, bytes: 7_626_008_928 },
   server: { running: false, healthy: false, stale: false },
 }
@@ -30,11 +31,11 @@ test('doctor output becomes one status, whichever engine it reported on', () => 
     server: { running: false, port: null, contextLength: null }, memoryBytes: 24 * 2 ** 30, blocker: null,
   })
   expect(localStatusFromDoctor({
-    engine: 'mlx', ready: true, selection: { ok: true },
-    mlx_server: { found: true, mlx_lm_version: '0.32.2', new_enough: true },
-    model: { id: 'ternary-bonsai-2-27b', files_verified: 9, files_total: 9 },
+    engine: 'lmstudio', ready: true, selection: { ok: true },
+    lms: { found: true, version: '0.32.2', new_enough: true },
+    model: { id: 'ternary-bonsai-2-27b', present: true },
     server: { running: true, port: 11581, context_length: 32768 },
-  })).toMatchObject({ engine: { name: 'mlx', label: 'MLX', version: '0.32.2' }, model: { downloaded: true }, server: { running: true, port: 11581, contextLength: 32768 } })
+  })).toMatchObject({ engine: { name: 'lmstudio', label: 'LM Studio', version: '0.32.2' }, model: { downloaded: true }, server: { running: true, port: 11581, contextLength: 32768 } })
 })
 
 test('a missing or outdated engine, or a machine too small, is what blocks setup', () => {

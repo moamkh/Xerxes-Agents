@@ -3,10 +3,11 @@ name: simplify-code
 description: Parallel 4-reviewer cleanup of recent code changes.
 version: 1.0.0
 author: Nous Research (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [code-review, cleanup, refactor, parallel, simplify]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/software-development/simplify-code/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # Simplify Code — Parallel Review & Cleanup
 

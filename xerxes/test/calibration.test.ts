@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -19,24 +20,24 @@ afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
 const stat = (strategy: string, over: Partial<StrategyStats> = {}): StrategyStats => ({ strategy, runs: 5, accepted: 4, acceptRate: 0.8, medianWallMs: 1000, ...over })
 
 describe('hardwareKey', () => {
-  test('mac unified memory buckets by system memory', () => {
-    const mac: HardwareProfile = { platform: 'darwin', arch: 'arm64', totalMemBytes: 24 * GIB, appleSilicon: true, gpu: { vendor: 'apple' } }
-    expect(hardwareKey(mac)).toBe('darwin-arm64-apple-24g'); expect(hardwareKey({ ...mac, totalMemBytes: 36 * GIB })).toBe('darwin-arm64-apple-32g'); expect(hardwareKey({ ...mac, totalMemBytes: 6 * GIB })).toBe('darwin-arm64-apple-lt8g')
+  test('Windows CPU memory buckets by system memory', () => {
+    const windows: HardwareProfile = { platform: 'win32', arch: 'x64', totalMemBytes: 24 * GIB, gpu: { vendor: 'none' } }
+    expect(hardwareKey(windows)).toBe('win32-x64-cpu-24g'); expect(hardwareKey({ ...windows, totalMemBytes: 36 * GIB })).toBe('win32-x64-cpu-32g'); expect(hardwareKey({ ...windows, totalMemBytes: 6 * GIB })).toBe('win32-x64-cpu-lt8g')
   })
   test('nvidia keys on vram, tolerating slightly under-reported cards', () => {
-    const box: HardwareProfile = { platform: 'linux', arch: 'x64', totalMemBytes: 64 * GIB, appleSilicon: false, gpu: { vendor: 'nvidia', name: 'RTX 4090', vramBytes: Math.floor(23.9 * GIB) } }
+    const box: HardwareProfile = { platform: 'linux', arch: 'x64', totalMemBytes: 64 * GIB, gpu: { vendor: 'nvidia', name: 'RTX 4090', vramBytes: Math.floor(23.9 * GIB) } }
     expect(hardwareKey(box)).toBe('linux-x64-nvidia-24g-vram'); expect(hardwareKey({ ...box, gpu: { vendor: 'nvidia', vramBytes: 256 * GIB } })).toBe('linux-x64-nvidia-128g-vram')
   })
-  test('no gpu keys on system memory', () => { expect(hardwareKey({ platform: 'linux', arch: 'x64', totalMemBytes: 16 * GIB, appleSilicon: false, gpu: { vendor: 'none' } })).toBe('linux-x64-cpu-16g') })
+  test('no gpu keys on system memory', () => { expect(hardwareKey({ platform: 'linux', arch: 'x64', totalMemBytes: 16 * GIB, gpu: { vendor: 'none' } })).toBe('linux-x64-cpu-16g') })
   test('similar machines share a key', () => {
-    const base: HardwareProfile = { platform: 'linux', arch: 'x64', totalMemBytes: 16 * GIB, appleSilicon: false, gpu: { vendor: 'none' } }
+    const base: HardwareProfile = { platform: 'linux', arch: 'x64', totalMemBytes: 16 * GIB, gpu: { vendor: 'none' } }
     expect(hardwareKey({ ...base, totalMemBytes: 15.6 * GIB })).toBe(hardwareKey(base))
   })
 })
 
 describe('CalibrationStore', () => {
   test('record validates fields', () => {
-    const store = new CalibrationStore({ path }), good = { workload: 'csv-reconcile', hardwareKey: 'darwin-arm64-apple-24g', strategy: 'local-only', accepted: true, wallMs: 10 }
+    const store = new CalibrationStore({ path }), good = { workload: 'csv-reconcile', hardwareKey: 'win32-x64-cpu-24g', strategy: 'local-only', accepted: true, wallMs: 10 }
     for (const patch of [{ workload: 'has space' }, { strategy: '' }, { strategy: 'x'.repeat(81) }, { wallMs: -1 }, { wallMs: Number.NaN }, { costUsd: -0.1 }]) expect(() => store.record({ ...good, ...patch })).toThrow(ValidationError)
     expect(store.readAll()).toEqual([]); expect(() => store.record(good)).not.toThrow(); expect(store.readAll()).toHaveLength(1)
   })
@@ -94,8 +95,8 @@ describe('CalibrationStore', () => {
       { ...base, configId: 'cloud-strong', taskId: 't4', benchmark: 'dabstep', status: 'needs_review', accepted: false, score: 0, wallMs: 70 },
     ]
     const report: MatrixReport = { generatedAt: '2026-11-03T00:00:00Z', constrained: [], unrestricted: [], records, excluded: [] }
-    expect(store.importMatrixReport(report, { hardwareKey: 'darwin-arm64-apple-24g' })).toEqual({ imported: 4, skipped: 1 })
-    const rows = store.stats('dabstep', 'darwin-arm64-apple-24g'), local = rows.find(e => e.strategy === 'local-only'), cloud = rows.find(e => e.strategy === 'cloud-strong')
+    expect(store.importMatrixReport(report, { hardwareKey: 'win32-x64-cpu-24g' })).toEqual({ imported: 4, skipped: 1 })
+    const rows = store.stats('dabstep', 'win32-x64-cpu-24g'), local = rows.find(e => e.strategy === 'local-only'), cloud = rows.find(e => e.strategy === 'cloud-strong')
     expect(local).toMatchObject({ runs: 2, accepted: 1, acceptRate: 0.5, medianWallMs: 1000 }); expect(local?.meanCostUsd).toBeUndefined()
     expect(cloud).toMatchObject({ runs: 2, accepted: 1 }); expect(cloud?.meanCostUsd).toBeCloseTo(0.05)
   })

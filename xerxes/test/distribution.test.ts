@@ -1,13 +1,14 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { resolve } from 'node:path'
 
 import { expect, test } from 'bun:test'
 
 import {
-  BUN_POWERSHELL_INSTALL_SNIPPET, BUN_SHELL_INSTALL_SNIPPET, TERMUX_UNSUPPORTED_PACKAGES,
-  detectPlatform, filterTermuxDependencies, isTermuxUnsupportedPackage, renderHomebrewFormula, resolveTuiEntry,
+  BUN_POWERSHELL_INSTALL_SNIPPET, TERMUX_UNSUPPORTED_PACKAGES,
+  detectPlatform, filterTermuxDependencies, isTermuxUnsupportedPackage, resolveTuiEntry,
 } from '../src/runtime/distribution.js'
 
 test('TUI entry resolution supports staged packages and source workspaces', () => {
@@ -27,14 +28,14 @@ test('Bun platform detection identifies Termux and WSL from injected host values
     bunVersion: '1.3.12', environment: { PREFIX: '/data/data/com.termux/files/usr' }, platform: 'linux', release: '6.1.0-android',
   })
   expect(termux).toEqual({
-    bunVersion: '1.3.12', isDarwin: false, isLinux: true, isTermux: true, isWindows: false, isWsl: false, platform: 'linux', release: '6.1.0-android',
+    bunVersion: '1.3.12', isLinux: true, isTermux: true, isWindows: false, isWsl: false, platform: 'linux', release: '6.1.0-android',
   })
   expect(Object.isFrozen(termux)).toBe(true)
   expect(detectPlatform({
     bunVersion: '1.3.12', environment: { WSL_DISTRO_NAME: 'Ubuntu-24.04' }, platform: 'linux', release: '6.6.87.2-microsoft-standard-WSL2',
   })).toMatchObject({ isLinux: true, isTermux: false, isWsl: true })
   expect(detectPlatform({ bunVersion: '1.3.12', platform: 'win32', release: '10.0.26100' }))
-    .toMatchObject({ isDarwin: false, isLinux: false, isWindows: true })
+    .toMatchObject({ isLinux: false, isWindows: true })
 })
 
 test('Termux filtering copies npm dependency maps and only removes declared unsupported packages', () => {
@@ -48,21 +49,9 @@ test('Termux filtering copies npm dependency maps and only removes declared unsu
   expect(Object.isFrozen(filtered)).toBe(true)
 })
 
-test('the Homebrew renderer emits a Bun source formula without Python packaging claims', () => {
-  const formula = renderHomebrewFormula({ sha256: 'deadbeef', tarballUrl: 'https://example.test/xerxes-agent-0.3.0.tar.gz', version: '0.3.0' })
-  for (const s of [
-    'class XerxesAgent < Formula', 'version "0.3.0"', 'sha256 "deadbeef"', 'depends_on "oven-sh/bun/bun"',
-    '"install", "--production", "--frozen-lockfile"', 'xerxes/src/cli.ts', 'system bin/"xerxes", "--help"',
-  ]) expect(formula).toContain(s)
-  expect(formula).not.toContain('Language::Python')
-  expect(formula).not.toContain('python@3.11')
-  expect(() => renderHomebrewFormula({ sha256: 'a', tarballUrl: 'https://example.test/archive\nmalicious', version: '0.3.0' })).toThrow('tarballUrl must not contain a newline')
-  expect(() => renderHomebrewFormula({ entrypoint: '../cli.ts', sha256: 'a', tarballUrl: 'https://example.test/archive', version: '0.3.0' })).toThrow('entrypoint must be a relative')
-})
-
-test('Bun install snippets require a release-approved spec instead of asserting a registry publication', () => {
-  for (const s of ['https://bun.sh/install', 'XERXES_PACKAGE', 'bun add --global "$XERXES_PACKAGE"']) expect(BUN_SHELL_INSTALL_SNIPPET).toContain(s)
-  expect(BUN_SHELL_INSTALL_SNIPPET).not.toContain('uv pip install')
-  for (const s of ['bun.sh/install.ps1', 'XERXES_PACKAGE', 'bun add --global $env:XERXES_PACKAGE']) expect(BUN_POWERSHELL_INSTALL_SNIPPET).toContain(s)
-  expect(BUN_POWERSHELL_INSTALL_SNIPPET).not.toContain('uv tool install')
+test('Windows install instructions use the Windows branch of the fork', () => {
+  expect(BUN_POWERSHELL_INSTALL_SNIPPET).toContain("'https://raw.githubusercontent.com/moamkh/Xerxes-Agents/windows/scripts/install.ps1'")
+  expect(BUN_POWERSHELL_INSTALL_SNIPPET).toContain("$ErrorActionPreference = 'Stop'")
+  expect(BUN_POWERSHELL_INSTALL_SNIPPET).not.toContain('bun add --global')
+  expect(BUN_POWERSHELL_INSTALL_SNIPPET).not.toContain('erfanzar/')
 })

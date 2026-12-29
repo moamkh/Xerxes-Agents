@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 export const BUN_RELEASES = 'https://github.com/oven-sh/bun/releases/latest/download'
 
 export function remoteBunInstallScript(releases: string = BUN_RELEASES): string {
@@ -10,22 +11,14 @@ xerxes_fetch() {
   else return 127
   fi
 }
-xerxes_has_avx2() {
-  case "$(uname -s)" in
-    Linux) grep -qw avx2 /proc/cpuinfo 2>/dev/null ;;
-    Darwin) sysctl -n machdep.cpu.leaf7_features 2>/dev/null | grep -qi avx2 ;;
-    *) return 1 ;;
-  esac
-}
+xerxes_has_avx2() { grep -qw avx2 /proc/cpuinfo 2>/dev/null; }
 xerxes_is_musl() { [ -f /etc/alpine-release ] || ldd --version 2>&1 | grep -qi musl; }
-xerxes_is_rosetta() { [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" = 1 ]; }
 xerxes_bun_asset() {
-  case "$(uname -s)" in Linux) os=linux ;; Darwin) os=darwin ;; *) return 1 ;; esac
+  [ "$(uname -s)" = Linux ] || return 1
   case "$(uname -m)" in x86_64|amd64) arch=x64 ;; aarch64|arm64) arch=aarch64 ;; *) return 1 ;; esac
-  if [ "$os" = darwin ] && [ "$arch" = x64 ] && xerxes_is_rosetta; then arch=aarch64; fi
-  libc=''; if [ "$os" = linux ] && xerxes_is_musl; then libc=-musl; fi
+  libc=''; if xerxes_is_musl; then libc=-musl; fi
   baseline=''; if [ "$arch" = x64 ] && ! xerxes_has_avx2; then baseline=-baseline; fi
-  printf 'bun-%s-%s%s%s' "$os" "$arch" "$libc" "$baseline"
+  printf 'bun-linux-%s%s%s' "$arch" "$libc" "$baseline"
 }
 xerxes_sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d ' ' -f 1

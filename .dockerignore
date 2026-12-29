@@ -1,8 +1,0 @@
-.git
-node_modules
-xerxes/node_modules
-xerxes/dist
-tests
-playground
-docs/_build
-docs/_bun

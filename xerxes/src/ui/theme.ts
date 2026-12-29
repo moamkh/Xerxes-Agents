@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 //
 // Theme + palette for the Xerxes TUI. The shipped palette is "Night
 // Standard": neutral graphite surfaces, high-contrast text, and one brand
@@ -645,14 +646,7 @@ export const LIGHT_THEME: Theme = nocturneTheme({
 
 const TRUE_RE = /^(?:1|true|yes|on)$/
 const FALSE_RE = /^(?:0|false|no|off)$/
-// Previously defaulted Apple_Terminal to light mode on the assumption its
-// stock profile is white-on-black-text. That's wrong for any dark Apple
-// Terminal profile (e.g. the built-in "Pro" profile, a common choice) —
-// confirmed by a real repro: LIGHT_THEME's dark-navy/dark-amber text
-// (meant for a white background) rendering nearly invisible against an
-// actual black background. No TERM_PROGRAM value gets a light default now;
-// explicit XERXES_TUI_LIGHT/XERXES_TUI_THEME/XERXES_TUI_BACKGROUND/COLORFGBG
-// still override for anyone who genuinely runs a light terminal.
+// Prefer explicit background or theme hints over assumptions about terminal profiles.
 const LIGHT_DEFAULT_TERM_PROGRAMS = new Set<string>([])
 const LUMA_LIGHT_THRESHOLD = 0.6
 const HEX_3_RE = /^[0-9a-f]{3}$/
@@ -735,8 +729,8 @@ export function detectLightMode(
 
 function shouldNormalizeAnsiLightTheme(env: NodeJS.ProcessEnv = process.env, isLight = detectLightMode(env)): boolean {
   const colorTerm = (env.COLORTERM ?? '').trim().toLowerCase()
-  const termProgram = (env.TERM_PROGRAM ?? '').trim()
-  return termProgram === 'Apple_Terminal' && colorTerm !== 'truecolor' && colorTerm !== '24bit' && isLight
+  const ansi = env.FORCE_COLOR === '2' || /(?:^|-)256color$/i.test(env.TERM ?? '')
+  return ansi && !env.WT_SESSION && env.FORCE_COLOR !== '3' && colorTerm !== 'truecolor' && colorTerm !== '24bit' && isLight
 }
 
 export function normalizeThemeForAnsiLightTerminal(

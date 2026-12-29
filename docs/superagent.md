@@ -1,3 +1,4 @@
+<!-- Modified for the Windows edition. -->
 # Xerxes 24/7 superagent
 
 Status: local v0.8.34 delivery candidate on `xerxes-superagent-v0.8.34`, normally merged from `xerxes-superagent` onto release base `51f634bb`.
@@ -119,7 +120,7 @@ This is an actual native Hub-handler/identity/filesystem operation proof, not an
 ### Explicit remaining capability limits
 
 - GitHub has a native, bounded, explicit opt-in issues/PR/CI host and daemon composition port (`observationHosts`), disabled by default. Repository/credentials come only from host-owned selection; no CLI/GUI account-connection flow or ambient-account discovery is provided. First-page coverage and truncation are explicit. GPU/TPU and Xerxes UI screenshot adapters remain unconfigured by production composition. Unsupported hosts refuse rather than fabricate observations. No external account, live GitHub request or GUI action has been exercised.
-- Descriptor-anchored reads have been exercised on macOS. Linux implementation and Windows host support are not verified; Windows requires a secure native host rather than a pathname-only fallback.
+- Windows uses native handles to anchor file access. If the required checks are unavailable, the operation must fail closed.
 - `task_records` now provides byte-bounded, scope-bound reverse pages of retained Hub messages and tool/test/build results, including offline tasks. It exposes retention gaps and truncated records, filters permission/question payloads, and performs no daemon/model call. Literal queries filter one bounded page; empty matches do not mean the entire history was searched. Complete legacy snapshot/pre-compaction coverage remains unsupported. The older daemon tail route still hydrates archives and resolves only active tasks.
 - Disk subscriptions now have a model-free native sampler: the production Hub opts in, no RPC runs without an authorized explicit disk subscription, reads use disk-only health with a 5 s deadline, batches are bounded and non-overlapping, and shutdown cancels quietly. Persistent threshold-edge state suppresses repeated above-threshold alarms until recovery. Embedder/unit factories are off unless `diskPolling` is supplied. Scheduling callbacks remain data-only; the policy/kill/budget layer must be installed before C/D abilities are exposed.
 - A broad review timed out without a usable report. A fresh worktree-capture review could not access this nested worktree and produced no review conclusion. Completed narrow reviews and a later explicitly snippet-only independent review found actionable issues; regression tests drove the fixes. This is not a completed final full-tree safety review.

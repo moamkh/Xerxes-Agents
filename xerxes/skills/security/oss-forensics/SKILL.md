@@ -3,10 +3,11 @@ name: oss-forensics
 description: GitHub supply-chain forensics — recover deleted commits, detect force-push tampering, extract IOCs, report responsibly.
 version: 1.0.0
 author: Teknium (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [security, forensics, supply-chain, github, incident-response]
 source: https://github.com/NousResearch/hermes-agent/tree/main/optional-skills/security/oss-forensics
 ---
+<!-- Modified for the Windows edition. -->
 
 # Open-Source Supply-Chain Forensics
 

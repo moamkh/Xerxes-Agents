@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
@@ -196,7 +197,7 @@ export function parseMachines(json: JsonObject): readonly CockpitMachine[] | Coc
 export function parseLink(json: JsonObject): CockpitLink | CockpitFailure {
   const machineId = text(json.machine_id, 200)
   if (!machineId) return failure('bad_output', 'The Hub did not report which machine was linked.')
-  if (json.enrolled !== true) return failure('cli_failed', `The Hub was added, but this ${process.platform === 'darwin' ? 'Mac' : 'computer'} did not accept it. Try linking again.`)
+  if (json.enrolled !== true) return failure('cli_failed', `The Hub was added, but this computer did not accept it. Try linking again.`)
   return { machineId, remoteSocket: text(json.remote_socket, 4096) ?? '', servicePath: text(json.service_path, 4096) ?? null }
 }
 

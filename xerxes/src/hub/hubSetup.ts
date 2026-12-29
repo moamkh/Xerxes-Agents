@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { existsSync } from 'node:fs'
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
@@ -58,8 +59,12 @@ const LOGIN_LINK = /https:\/\/login\.tailscale\.com\/\S+/
 export function resolveTailscaleCli(platform: NodeJS.Platform, which: (name: string) => string | null = name => Bun.which(name)): string {
   const onPath = which('tailscale')
   if (onPath) return onPath
-  const bundled = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
-  return platform === 'darwin' && existsSync(bundled) ? bundled : 'tailscale'
+  const programFiles = process.env.ProgramFiles
+  if (platform === 'win32' && programFiles) {
+    const installed = join(programFiles, 'Tailscale', 'tailscale.exe')
+    if (existsSync(installed)) return installed
+  }
+  return 'tailscale'
 }
 
 export function parseTailscaleStatus(stdout: string): { readonly backendState: string; readonly dnsName?: string } {
@@ -82,8 +87,8 @@ function envPort(environment: Record<string, string | undefined>): number | unde
 
 async function tailscaleOrigin(deps: HubSetupDeps): Promise<string> {
   if ((await deps.run([deps.tailscale, 'version'], { timeoutMs: 10_000 })).code !== 0) {
-    throw new HubSetupError(`Tailscale is not installed (or not on PATH). ${deps.platform === 'darwin'
-      ? 'Install the Tailscale app from https://tailscale.com/download/mac and sign in'
+    throw new HubSetupError(`Tailscale is not installed (or not on PATH). ${deps.platform === 'win32'
+      ? 'Install the Tailscale app from https://tailscale.com/download/windows and sign in'
       : 'Install it with `curl -fsSL https://tailscale.com/install.sh | sh`'}, then run \`xerxes hub setup\` again.`)
   }
   const status = await deps.run([deps.tailscale, 'status', '--json'], { timeoutMs: 15_000 })
@@ -194,10 +199,13 @@ export async function runHubSetup(options: HubSetupOptions, deps: HubSetupDeps):
     } else out('    The owner already exists.')
 
     out('4/5 Background service')
-    out(`    Launcher: ${await ensureLauncher(deps.home, options.executable, options.scriptPath)}`)
+    if (deps.platform !== 'win32') out(`    Launcher: ${await ensureLauncher(deps.home, options.executable, options.scriptPath)}`)
     const spec = hubServiceSpec(options)
     let servicePath: string | undefined, healthy = false
-    if (options.service === false) out(`    Skipped. Run the Hub yourself: ${spec.argv.join(' ')}`)
+    if (deps.platform === 'win32') {
+      const command = spec.argv.map(arg => `'${arg.replaceAll("'", "''")}'`).join(' ')
+      out(`    Start the Hub in PowerShell and keep it open: & ${command}`)
+    } else if (options.service === false) out(`    Skipped. Run the Hub yourself: ${spec.argv.join(' ')}`)
     else {
       const installed = await installUserService(spec, deps)
       servicePath = installed.path

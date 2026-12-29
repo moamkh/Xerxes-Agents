@@ -1,3 +1,4 @@
+<!-- Modified for the Windows edition. -->
 <!--
 Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 Licensed under the Apache License, Version 2.0.
@@ -990,7 +991,7 @@ through their run configuration and retry snapshots.
 
 `memory_guard.get` returns `{ok, supported, limit_mb, effective_mb, default_mb,
 total_mb, environment_override}` for the guard that stops an agent command's
-process tree once its physical footprint (GPU memory included on macOS) passes
+process tree once its physical footprint passes
 the limit. `limit_mb` is the saved value, `null` for the default (half of
 `total_mb`) and `0` for off; `effective_mb` is what applies after
 `XERXES_COMMAND_MEMORY_LIMIT_MB`, which overrides the saved value when set.
@@ -1400,7 +1401,7 @@ Task permissions always require a person.
 | `superagent.list` | `{kind:'risk_preview',confirmation_id}` | Local owner only. For the owner's own pending, unexpired typed `risk.execute` card returns server-authored detail: `{ok:true,kind:'app_update',update:{revision,from,to,impact,rollback,trust}}` for `app.update`, or `{ok:true,kind:'computer_use',computer_use:{app,step}}` for `computer.use`. Otherwise `{ok:false}`. Never broadcast. |
 | `superagent.computer_use` | `{enabled?,autonomous?,window?,proof?}` | Local Desktop connection only. Windows Desktop may instead send just `window` and an owner proof bound to `\0superagent.computer_use.window\0` plus the exact value. While enabled, `list` returns `{ok:true,windows:[{id,app,title}]}` locally with one-use choice IDs valid for one minute. A selected ID, `status` or `stop` returns `{ok:true,shared:{app,expires} or null}` (Unix milliseconds). Selection restricts control to the exact visible window for ten minutes. Expiry blocks control until cleared or replaced. No window choices, titles or handles are broadcast. Selection changes invalidate earlier approvals. Turning off screen control revokes the selection. Without `window`, `enabled` or `autonomous`, returns `{ok:true,computer_use:{enabled,available,autonomous}}`. With boolean `enabled`, requires a single-use Desktop owner proof bound to `\0superagent.computer_use`; turning it off revokes immediately, invalidates pending screen-control cards and also turns Autonomous computer control off (turning screen control back on never restores it). With boolean `autonomous` alone, requires a proof bound to `\0superagent.computer_use.autonomous` and screen control on; while on, `computer.use` steps proposed in reply to the owner's own live private message (typed or spoken) run without a per-step Confirm card through the same audited confirm/dispatch/outcome path, and every other risky operation still needs Confirm. Every change bumps the consent epoch. Broadcasts a `computer_use` `superagent_event`. A model, wake, remote client or Hub cannot change either switch. |
 | `superagent.control` | `{paused?,autopilot?,dot?,watch?,inbox_read?}` | `{ok:true,control?,autopilot?,autopilot_settings?,dot?,dots?,watch?,unread_count?}` — pauses/resumes the local Superagent, toggles local Autopilot, controls a child Dot (`pause`/`resume`/`retire`/`wake_now`), controls a World Watcher (`toggle`/`remove`/`check_now`), or marks Inbox items read (`id` or `'all'`). |
-| `superagent.remotes.sync` | `{workspaces:[{id,label,host,project_dir,socket_path}]}` | `{ok:true,count}` — local-only RPC used by Desktop to federate currently connected SSH remote workspaces (via Desktop's live local forwarded Unix sockets) into the Mac's local Superagent so it can inspect and control remote sessions without running Superagent on the remote host. |
+| `superagent.remotes.sync` | `{workspaces:[{id,label,host,project_dir,socket_path}]}` | `{ok:true,count}` — local-only RPC used by Desktop to federate currently connected SSH remote workspaces (via Desktop's local forwarded connections) into the Windows desktop's local Superagent so it can inspect and control remote sessions without running Superagent on the remote host. |
 
 `workspace.filePreview` accepts `{session_key,path,allow_global?}` for an active session and returns
 `{ok:true,path,content,truncated}`. Relative paths resolve strictly inside that session's
@@ -1573,9 +1574,9 @@ handlers instead of silently redirecting them. The CLI owns MCP shutdown cleanup
 
 ### MCP settings host
 
-`mcp.google({action, session_key?, service?, client_id?, client_secret?, proof})` is available in local macOS and Windows Desktop workspaces.
+`mcp.google({action, session_key?, service?, client_id?, client_secret?, proof})` is available in local Windows Desktop workspaces.
 Electron main adds a single-use owner proof bound to `\0mcp.google` on the physical local socket.
-`configure` stores a Desktop OAuth client in macOS Keychain or Windows Credential Manager. `signin` and `signout` take `service` (`gmail` or `calendar`).
+`configure` stores a Desktop OAuth client in Windows Credential Manager. `signin` and `signout` take `service` (`gmail` or `calendar`).
 Poll `status` while `pending` names a service. Replies expose `ok`, `configured`, `gmail` and `calendar`
 (`connected`, `disconnected` or `expired`) and optional `pending` and safe `error` text, never credentials.
 Browser consent, loopback and refresh stay in the daemon. Native Google tools are for private local Desktop turns,
@@ -2628,16 +2629,16 @@ up to 32 selected local profiles/configured models for the selected SSH session
 and its delegated provider work. Local requests resolve saved same-route keys
 on each new request.
 
-The desktop also authorizes this without a review when the Mac's active
+The desktop also authorizes this without a review when the Windows desktop's active
 profile is a sign-in provider (`openai-codex`, `claude-code`), whose login
-cannot be copied: it lives in the Mac's keychain or is replaced on every
+cannot be copied: it lives in the local credential store or is replaced on every
 refresh. Opening a conversation (`initialize`/`session.open`) or reconnecting
 binds it to that profile, with the other shareable profiles as alternatives,
-when it is new or already bound to the Mac; one already run on the host's own
+when it is new or already bound to the desktop; one already run on the host's own
 providers is left alone. Access lasts eight hours, is renewed ten minutes
 before it ends while the window stays connected, and ends with the transport.
 
-Separately, on every SSH connect the desktop copies the Mac's key-based
+Separately, on every SSH connect the desktop copies the Windows desktop's key-based
 profiles to the workspace host with `provider.import { profiles, active }`, so
 they also work there as the host's own profiles. Each item is `{ name,
 provider, base_url, api_key, model, sampling? }`; the reply is `{ ok, imported,
@@ -2645,7 +2646,7 @@ updated, skipped: [{ name, reason }], selected? }` and, when anything changed,
 an `InitDone`. A name the host already has keeps its model and tuned limits:
 on the same endpoint a rotated key replaces the old one (`updated`), on
 another endpoint the host profile is kept (`host uses a different endpoint`).
-A host that never chose a provider selects `active`, the Mac's active profile,
+A host that never chose a provider selects `active`, the Windows desktop's active profile,
 or else the first copied profile that works (`selected`); without this its
 fallback was the built-in Claude Code profile and the model list stayed empty.
 A host's own choice is never changed. Sign-in providers and keyless profiles
@@ -3283,12 +3284,11 @@ lifecycle ACP RPCs bypass the foreground turn queue (`acp.agents`,
 `acp.import_session` runs serialized).
 
 Codex discovery checks `XERXES_CODEX_ACP_CMD`, the installed ACP binaries,
-then the Codex adapter in Zed's user registry on macOS and Linux before
+then the Codex adapter in Zed's user registry before
 falling back to `codex exec --json`. Explicit custom agent entries still
 override discovery. Automatically discovered adapters use the installed
 Codex CLI for their model list and execution when available. An explicit
-`CODEX_PATH` wins. On macOS, if the GUI path omits `~/.local/bin`, its standalone
-Codex takes precedence over a system Homebrew copy. Without a local CLI the
+`CODEX_PATH` wins. Without a local CLI the
 adapter keeps its bundled default. When Codex echoes an unlisted configured
 model alongside a separate live model/effort catalog, the ACP binding reports
 `current_model_unavailable: true`. Sending waits for a valid selection.

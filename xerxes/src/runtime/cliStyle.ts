@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 export type ColorDepth = 'none' | 'ansi16' | 'ansi256' | 'truecolor'
 export interface StyleEnvironment { readonly env?: Readonly<Record<string, string | undefined>>; readonly isTTY?: boolean }

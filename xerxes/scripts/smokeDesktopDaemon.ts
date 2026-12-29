@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 /** Test the exact desktop bundle before installing it. A successful build or
  * --version invocation never reaches the daemon's runtime factory. */
@@ -11,10 +12,10 @@ import { DAEMON_PROTOCOL_VERSION } from '../src/daemon/fingerprint.js'
 import { DaemonRpc } from '../src/desktop/main/daemon.js'
 
 export async function smokeDesktopDaemon(bundle: string): Promise<void> {
-  const windows = process.platform === 'win32'
-  const resources = resolve(bundle, windows ? 'resources' : 'Contents/Resources')
+  if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('This package requires Windows x64')
+  const resources = resolve(bundle, 'resources')
   const cli = join(resources, 'runtime', 'cli.js')
-  if (windows) {
+  {
     // The daemon can start even when a Bun-only import prevents Electron
     // from opening any windows. Check the actual packaged Node entry point.
     const main = await readFile(join(resources, 'app', 'main.js'), 'utf8')
@@ -25,25 +26,25 @@ export async function smokeDesktopDaemon(bundle: string): Promise<void> {
   const build = (await readFile(join(resources, 'runtime', 'build-id'), 'utf8')).trim()
   if (!/^[0-9a-f]{16}$/.test(build)) throw new Error('Missing desktop runtime fingerprint')
 
-  // Keep the socket short on macOS and never attach to an existing daemon.
-  const root = await mkdtemp(join(windows ? tmpdir() : '/tmp', 'xerxes-desktop-check-'))
+  // Use a private named pipe and never attach to an existing daemon.
+  const root = await mkdtemp(join(tmpdir(), 'xerxes-desktop-check-'))
   const projectDir = join(root, 'project')
-  const socketPath = windows ? '\\\\.\\pipe\\xerxes-test-' + randomUUID() : join(root, 'test.sock')
+  const socketPath = '\\\\.\\pipe\\xerxes-test-' + randomUUID()
   try {
     await mkdir(projectDir)
     const rpc = new DaemonRpc({ projectDir, socketPath, deadlineMs: 15_000 })
     const child = Bun.spawn([
-      join(resources, windows ? 'bun.exe' : 'bun'), cli, 'daemon', '--project-dir', projectDir,
+      join(resources, 'bun.exe'), cli, 'daemon', '--project-dir', projectDir,
       '--socket', socketPath, '--pid-file', join(root, 'test.pid'),
     ], {
       cwd: projectDir,
       env: {
         HOME: root, XERXES_HOME: join(root, '.xerxes'), TMPDIR: root,
-        ...(windows ? { SystemRoot: process.env.SystemRoot, PATH: process.env.PATH, USERPROFILE: root,
-          APPDATA: root, LOCALAPPDATA: root, TEMP: root, TMP: root } : { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }),
+        SystemRoot: process.env.SystemRoot, PATH: process.env.PATH, USERPROFILE: root,
+        APPDATA: root, LOCALAPPDATA: root, TEMP: root, TMP: root,
         XERXES_AUTO_INSTALL_COMPANIONS: '0', XERXES_CLAUDE_CODE_AUTOUPDATE: '0', XERXES_MODELS_DEV: '0',
       },
-      stdin: 'ignore', stdout: 'ignore', stderr: 'pipe',
+      windowsHide: true, stdin: 'ignore', stdout: 'ignore', stderr: 'pipe',
     })
     const diagnostics = new Response(child.stderr).text()
     try {

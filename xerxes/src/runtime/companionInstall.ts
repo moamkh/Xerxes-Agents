@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Windows edition: only install supported companion CLIs.
 
 import { accessSync, constants as fsConstants } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -7,9 +8,7 @@ import { homedir, tmpdir } from 'node:os'
 import { delimiter, isAbsolute, join, relative, sep } from 'node:path'
 
 import { errorMessage, isRecord } from '../core/parse.js'
-import { loadSystemDaemonConfig } from '../daemon/config.js'
 import { displayWindowsCommand } from './cliStyle.js'
-import { autoSetupCuaDriver, computerUseDisabled } from './cuaDriverConfig.js'
 
 export const CLAUDE_CODE_PACKAGE = '@anthropic-ai/claude-code'
 export const CODEX_PACKAGE = '@openai/codex'
@@ -21,7 +20,7 @@ export const AGY_OPT_IN_INSTALL_HINT =
   + `Install it explicitly with \`xerxes install --agy\` or from Desktop Settings → Providers. `
   + `Installing Google Antigravity is subject to the Google Antigravity Terms of Service (${AGY_TERMS_URL}).`
 
-export type CompanionInstallTarget = 'claude-code' | 'codex' | 'agy' | 'cua-driver'
+export type CompanionInstallTarget = 'claude-code' | 'codex' | 'agy'
 
 export const INSTALL_HELP = `Install optional Xerxes companion tools.
 
@@ -31,12 +30,7 @@ Usage:
   xerxes install --codex [--force] [--dry-run]
   xerxes install --agy [--force] [--dry-run]
   xerxes install --antigravity [--force] [--dry-run]
-  xerxes install --cua-driver [--dry-run]
   xerxes install --all [--force] [--dry-run]
-
-CuaDriver (--cua-driver) lets agents see and control apps on macOS. Xerxes installs
-it automatically; this command retries the install and opens the guide for its
-macOS permissions if one is off.
 
 Installing Google Antigravity CLI (--agy / --antigravity) is opt-in and subject
 to the Google Antigravity Terms of Service: ${AGY_TERMS_URL}
@@ -84,7 +78,7 @@ export interface EnsureDaemonCompanionClisHost {
 
 const INSTALL_TIMEOUT_MS = 5 * 60_000
 const UPDATE_EVERY_MS = 24 * 60 * 60_000
-const TARGET_META: Record<Exclude<CompanionInstallTarget, 'cua-driver'>, { binary: string; label: string; loginHint: string; pkg?: string }> = {
+const TARGET_META: Record<CompanionInstallTarget, { binary: string; label: string; loginHint: string; pkg?: string }> = {
   'claude-code': { binary: 'claude', label: 'Claude Code', loginHint: 'claude auth login', pkg: CLAUDE_CODE_PACKAGE },
   codex: { binary: 'codex', label: 'Codex', loginHint: 'codex login', pkg: CODEX_PACKAGE },
   agy: { binary: 'agy', label: 'Antigravity CLI (agy)', loginHint: 'agy acp --login' },
@@ -101,8 +95,7 @@ export function parseInstallCommandOptions(args: readonly string[]): InstallComm
       case '--claude-code': case '--cloud-code': targets.add('claude-code'); break
       case '--codex': targets.add('codex'); break
       case '--agy': case '--antigravity': targets.add('agy'); break
-      case '--cua-driver': targets.add('cua-driver'); break
-      case '--all': targets.add('claude-code'); targets.add('codex'); targets.add('agy'); if (process.platform === 'darwin') targets.add('cua-driver'); break
+      case '--all': targets.add('claude-code'); targets.add('codex'); targets.add('agy'); break
       case '--dry-run': dryRun = true; break
       case '--force': force = true; break
       case '--node': throw new InstallCommandError('The Bun runtime replaces the managed Node.js installer; --node is no longer supported.')
@@ -127,30 +120,6 @@ export async function runInstallCommand(args: readonly string[], host: InstallCo
   const run = host.run ?? (argv => Bun.spawn([...argv], { stdin: 'inherit', stderr: 'inherit', stdout: 'inherit' }).exited)
   let lastCommand: readonly string[] = [], installedAny = false, dryRanAny = false
   for (const target of targets) {
-    if (target === 'cua-driver') {
-      // install.sh delegates to this command. Shell flags alone cannot tell us
-      // about a saved opt-out, a custom driver, or the user's local-only mode.
-      const { parseLocalOnlyConfig } = await import('./localOnly.js')
-      const runtime = loadSystemDaemonConfig().runtime
-      const local = parseLocalOnlyConfig(runtime, process.env)
-      if (local || !autoSetupCuaDriver(runtime, process.env)) {
-        const reason = local ? 'fully local mode' : computerUseDisabled(runtime, process.env) ? 'computer use is disabled' : 'a custom driver is configured'
-        write(`Skipping managed CuaDriver setup: ${reason}.`)
-        if (targets.length === 1) return { command: [], status: 'skipped' }
-        continue
-      }
-      const { CUA_DRIVER_VERSION, setUpCuaDriver } = await import('./cuaDriverInstall.js')
-      if (options.dryRun) { write(`Would install CuaDriver ${CUA_DRIVER_VERSION} in /Applications`); dryRanAny = true; continue }
-      const result = await setUpCuaDriver({ explicit: true })
-      write(result.status === 'present' ? `CuaDriver is already installed: ${result.path}` : `CuaDriver ${CUA_DRIVER_VERSION} ${result.status}: ${result.path}`)
-      if (result.warning) write(`Warning: ${result.warning}`)
-      if (result.permissions === 'ready') write('Accessibility and Screen Recording are on.')
-      else if (result.permissions === 'desktop') write('Turn on Accessibility and Screen Recording in the Xerxes window that just opened.')
-      else if (result.permissions === 'guide') write('Turn on Accessibility and Screen Recording in the CuaDriver window that just opened.')
-      else write(`Could not read the CuaDriver permissions. To set them up, run: ${result.path} permissions grant`)
-      if (result.status !== 'present') installedAny = true
-      continue
-    }
     const meta = TARGET_META[target]
     const existing = findExecutable(meta.binary)
     if (existing && !options.force) {
@@ -278,7 +247,7 @@ export const companionCliSearchDirectories = (
   const directories = [
     bunGlobalBin(env, home), join(home, '.local', 'bin'), join(home, '.claude', 'local'), join(home, '.gemini', 'antigravity', 'bin'),
   ]
-  return process.platform === 'win32' ? directories : [...directories, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin']
+  return process.platform === 'win32' ? directories : [...directories, '/usr/local/bin', '/usr/bin', '/bin']
 }
 
 export function findCompanionCliBinary(

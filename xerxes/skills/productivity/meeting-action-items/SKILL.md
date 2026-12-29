@@ -3,10 +3,11 @@ name: meeting-action-items
 description: Turn meeting notes or transcripts into cited decisions, owners, and verified follow-up records.
 version: 1.0.0
 author: Ben Barclay (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [meetings, action-items, follow-up, productivity]
 source: https://github.com/NousResearch/hermes-agent/tree/main/skills/productivity/meeting-action-items
 ---
+<!-- Modified for the Windows edition. -->
 
 # Meeting Action Items
 

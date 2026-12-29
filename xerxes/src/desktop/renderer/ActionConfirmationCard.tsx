@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import type { ReactElement } from 'react'
 import { DecisionEdge } from './DecisionEdge.js'
@@ -16,8 +17,6 @@ export interface ActionConfirmationCardProps {
   readonly item: SupervisorConfirmation; readonly canAct: boolean; readonly onRespond: (decision: 'confirm' | 'cancel') => void
 }
 
-const short = (build: string) => build.slice(0, 8)
-const GATEKEEPER: Readonly<Record<string, string>> = { accepted: 'Gatekeeper accepts it', rejected: 'Gatekeeper does not trust this signer', unknown: 'Gatekeeper result unknown' }
 
 /** Server-authored detail for typed risk cards. Every string here comes from the daemon's own checks, never from model text. */
 function RiskDetail({ preview }: { readonly preview: RiskPreview }): ReactElement {
@@ -30,19 +29,7 @@ function RiskDetail({ preview }: { readonly preview: RiskPreview }): ReactElemen
       </dl>
     )
   }
-  const t = preview.trust
-  return (
-    <>
-      <dl className="action-card__facts">
-        <div><dt>Now</dt><dd>{preview.from.version} <span className="action-card__build">build {short(preview.from.build)}</span></dd></div>
-        <div><dt>New</dt><dd>{preview.to.version} <span className="action-card__build">build {short(preview.to.build)}</span></dd></div>
-        <div><dt>Signed by</dt><dd>{t.signer ?? 'Unknown'}{t.sameIdentity ? ', same identity as the installed app' : ', different identity'}</dd></div>
-        <div><dt>Trust</dt><dd>{t.signatureValid ? 'Signature valid' : 'Signature invalid'}. {GATEKEEPER[t.gatekeeper] ?? GATEKEEPER.unknown}{t.quarantined ? '. Quarantined' : ''}</dd></div>
-        <div><dt>Rollback</dt><dd>{preview.rollback}</dd></div>
-      </dl>
-      {preview.impact.length > 0 && <ul className="action-card__impact" aria-label="What happens">{preview.impact.map(i => <li key={i}>{i}</li>)}</ul>}
-    </>
-  )
+  return <p>Use Check for Updates in the Windows desktop app. This request cannot update the Windows edition.</p>
 }
 
 export function ActionConfirmationCard({ item, canAct, onRespond }: ActionConfirmationCardProps): ReactElement {
@@ -50,8 +37,8 @@ export function ActionConfirmationCard({ item, canAct, onRespond }: ActionConfir
   const settled = SETTLED[item.state], titleId = `action-card-${item.id}`
   const preview = item.runPreview, pending = item.state === 'pending'
   const risk = item.riskPreview, update = risk?.kind === 'app_update', screen = risk?.kind === 'computer_use'
-  const heading = update ? 'Update & Restart Xerxes Agents' : screen ? `Let Superagent use ${risk.app}` : title
-  const cancelLabel = update ? 'Later' : 'Cancel', confirmLabel = update ? 'Update & Restart' : screen ? 'Allow once' : run ? script ? 'Run script' : 'Run command' : 'Confirm'
+  const heading = update ? 'Unsupported update request' : screen ? `Let Superagent use ${risk.app}` : title
+  const cancelLabel = 'Cancel', confirmLabel = screen ? 'Allow once' : run ? script ? 'Run script' : 'Run command' : 'Confirm'
   const targets = item.targets.length === 0 ? null : <ul className="action-card__targets" aria-label="Affects">{item.targets.map(t => <li key={t}>{t}</li>)}</ul>
   return (
     <article className="action-card" data-action={run ? 'run' : risk?.kind ?? item.tool} aria-labelledby={titleId} data-state={item.state}>
@@ -71,13 +58,13 @@ export function ActionConfirmationCard({ item, canAct, onRespond }: ActionConfir
       {shortened && !risk && <p className="action-card__warning">This preview is shortened. Review the full action before approving.</p>}
       {pending && <div className="action-card__footer">
         <div className="action-card__meta">
-          <span>{!canAct ? 'Reconnect to confirm or cancel.' : update ? 'Nothing changes until you choose Update & Restart. It waits if work is running.' : 'Nothing runs until you confirm.'}</span>
+          <span>{!canAct ? 'Reconnect to confirm or cancel.' : update ? 'Cancel this request to dismiss it.' : 'Nothing runs until you confirm.'}</span>
           {item.requestedBy && <span>Requested by {/^xerxes$/i.test(item.requestedBy) ? 'Superagent' : item.requestedBy}</span>}
           {item.expiresAt && Number.isFinite(Date.parse(item.expiresAt)) && <span>Expires <time dateTime={item.expiresAt}>{new Date(item.expiresAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</time></span>}
         </div>
         <div className="action-card__actions" role="group" aria-label="Confirm or cancel this action">
           <button type="button" className="btn" disabled={!canAct} onClick={() => onRespond('cancel')}>{cancelLabel}</button>
-          <button type="button" className="btn btn--solid" disabled={!canAct} onClick={() => onRespond('confirm')}>{confirmLabel}</button>
+          {!update && <button type="button" className="btn btn--solid" disabled={!canAct} onClick={() => onRespond('confirm')}>{confirmLabel}</button>}
         </div>
       </div>}
       {item.state === 'confirming' && <p role="status">Sending…</p>}

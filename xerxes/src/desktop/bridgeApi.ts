@@ -1,14 +1,11 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Windows edition: native macOS integration has been removed for the moamkh/Xerxes-Agents Windows fork.
 
 import {
   COCKPIT_CHANNEL_PREFIX, COCKPIT_PROGRESS_EVENT, COCKPIT_SOCKET_EVENT, asCockpitProgress, asHubSocketEvent, isCockpitAction,
   type CockpitProgress, type HubSocketEvent,
 } from './hubShared.js'
-import {
-  MAC_PERMISSIONS_CHANNEL_PREFIX, MAC_PERMISSIONS_STATE_EVENT, asMacPermissionsState, isMacPermissionAction,
-  type MacPermissionsState,
-} from './macPermissionsShared.js'
 import {
   HUB_HEALTH_CHANNEL_PREFIX, HUB_HEALTH_STATE_EVENT, asHubHealthState, isHubHealthAction,
   type HubHealthState,
@@ -48,7 +45,7 @@ const METHOD = /^[A-Za-z0-9_.]{1,128}$/
 const SESSION_RE = /^[a-zA-Z0-9_-]{1,256}$/
 const ID_RE = /^[A-Za-z0-9_.:-]{1,200}$/
 const VOICE_ACTIONS = new Set([
-  'call-prepare', 'call-progress', 'call-view', 'call-synthesize', 'call-phonon', 'call-phonon-stop', 'speaker-check', 'speaker-preview',
+  'call-prepare', 'call-progress', 'call-view', 'call-synthesize',
   'options', 'check', 'transcribe', 'cancel', 'stream-start', 'stream-audio', 'stream-finish', 'stream-cancel',
   'model-state', 'model-download', 'model-cancel', 'model-remove', 'wake-state', 'wake-recognize', 'screen-look',
   'artemis-local', 'artemis-shortcut', 'artemis-interrupt', 'artemis-ready', 'artemis-voice',
@@ -144,9 +141,6 @@ export function createBridge(transport: BridgeTransport) {
       if (typeof factor !== 'number' || !Number.isFinite(factor) || factor < 0.5 || factor > 3) throw new TypeError('invalid zoom factor')
       transport.setZoomFactor(factor)
     },
-    getWindowChrome: (): Promise<{ trafficLights: boolean }> => transport.invoke('desktop:window-chrome') as Promise<{ trafficLights: boolean }>,
-    onWindowChrome: (handler: (state: { trafficLights: boolean }) => void): (() => void) =>
-      transport.on('desktop:window-chrome', s => { if (s && typeof s === 'object' && 'trafficLights' in s && typeof s.trafficLights === 'boolean') handler({ trafficLights: s.trafficLights }) }),
     onMenuCommand: (handler: (command: string) => void): (() => void) =>
       transport.on('desktop:menu', c => { if (typeof c === 'string' && c && c.length <= 64) handler(c) }),
     onArtemis: (handler: (command: WorkspaceAction) => void): (() => void) =>
@@ -203,8 +197,6 @@ export function createBridge(transport: BridgeTransport) {
       })
     },
     hubCockpit: (action: unknown, params: unknown = {}): Promise<unknown> => invokePrefixed(transport, COCKPIT_CHANNEL_PREFIX, isCockpitAction, 'Unknown Hub action', action, params),
-    macPermissions: (action: unknown, params: unknown = {}): Promise<unknown> => invokePrefixed(transport, MAC_PERMISSIONS_CHANNEL_PREFIX, isMacPermissionAction, 'Unknown permissions action', action, params),
-    onMacPermissions: (handler: unknown): (() => void) => safeOn<MacPermissionsState>(transport, MAC_PERMISSIONS_STATE_EVENT, handler, asMacPermissionsState),
     hubHealth: (action: unknown, params: unknown = {}): Promise<unknown> => invokePrefixed(transport, HUB_HEALTH_CHANNEL_PREFIX, isHubHealthAction, 'Unknown Hub health action', action, params),
     onHubHealth: (handler: unknown): (() => void) => safeOn<HubHealthState>(transport, HUB_HEALTH_STATE_EVENT, handler, asHubHealthState),
     onHubSocket: (handler: unknown): (() => void) => safeOn<HubSocketEvent>(transport, COCKPIT_SOCKET_EVENT, handler, asHubSocketEvent),
@@ -238,10 +230,6 @@ export function createBridge(transport: BridgeTransport) {
       if (contextId !== undefined && (!fresh || dir !== undefined || !Number.isSafeInteger(contextId))) return Promise.reject(new TypeError('Invalid workspace context'))
       if (opt?.draft !== undefined && !fresh) return Promise.reject(new TypeError('A draft requires a new task'))
       return transport.invoke('desktop:new-window', dir, resumeSessionId, fresh || undefined, existingOnly || undefined, preset, contextId, opt?.draft)
-    },
-    setWindowBlur(on: unknown): void {
-      if (typeof on !== 'boolean') throw new TypeError('invalid window blur')
-      void transport.invoke('desktop:window-blur', on)
     },
     backgroundData(name: unknown): Promise<string> {
       if (typeof name !== 'string' || !/^backgrounds\/background-\d+\.jpg$/.test(name)) return Promise.reject(new TypeError('invalid background'))

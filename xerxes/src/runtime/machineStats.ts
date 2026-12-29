@@ -1,10 +1,9 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { statfs } from 'node:fs/promises'
 import { cpus, freemem, totalmem } from 'node:os'
-
-import { parseVmStat } from '../local/memoryFit.js'
 
 export interface MachineUsage { readonly used: number; readonly total: number }
 export interface MachineStats { readonly cpu_percent: number | null; readonly memory: MachineUsage; readonly disk: MachineUsage | null }
@@ -32,13 +31,9 @@ export function createCpuMeter(sample: () => CpuSample = sampleCpu, wait: (ms: n
   }
 }
 
-/** `freemem()` ignores reclaimable cache on macOS and Linux, which would show a healthy machine as full. */
+/** `freemem()` ignores reclaimable cache on Linux, which would show a healthy machine as full. */
 async function availableMemory(): Promise<number> {
   try {
-    if (process.platform === 'darwin') {
-      const proc = Bun.spawn(['/usr/bin/vm_stat'], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', timeout: 2000 })
-      return parseVmStat(await new Response(proc.stdout).text()) ?? freemem()
-    }
     if (process.platform === 'linux') {
       const kb = /^MemAvailable:\s+(\d+)\s+kB$/m.exec(await Bun.file('/proc/meminfo').text())?.[1]
       if (kb) return Number(kb) * 1024

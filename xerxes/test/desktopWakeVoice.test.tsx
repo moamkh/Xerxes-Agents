@@ -1,16 +1,12 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { PHONON_VOICES, WAKE_REPLY_VOICES, replySpeaker, speakerId } from '../src/desktop/main/phononManifest.js'
 import { VoiceSettings } from '../src/desktop/renderer/VoiceSettings.js'
-import { phononSpeech } from '../src/desktop/renderer/phononSpeech.js'
 import { listenForWake } from '../src/desktop/renderer/wakeWord.js'
 import { wakeMatches, wakeWordIn, type WakeName, type WakeWord } from '../src/desktop/wake.js'
-
-const HARPER = '4SZHfMpw-p46Ywgs', MILES = 'd9XCyhjo4JhkHF1d', ZOEY = 'NbpkqMVS3CJeq2j8', HUGH = 'YyKcxPG7iIgS3jsK'
-const groupOf = (id: string) => PHONON_VOICES.find(v => v.id === id)?.group
 
 function withNavigator(platform: string, userAgent: string, run: () => void): void {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
@@ -34,22 +30,6 @@ test('the heard wake word is reported only when that name is listened for', () =
   }
 })
 
-test('Artemis replies in a female voice, Xerxes in a male one, and other calls keep the selected speaker', () => {
-  // Guards future edits of the single mapping constant: each name must exist and keep its gender.
-  expect(PHONON_VOICES.find(v => v.name === WAKE_REPLY_VOICES.Artemis)?.group).toMatch(/· Female$/u)
-  expect(PHONON_VOICES.find(v => v.name === WAKE_REPLY_VOICES.Xerxes)?.group).toMatch(/· Male$/u)
-  expect(WAKE_REPLY_VOICES).toEqual({ Artemis: 'Harper', Xerxes: 'Miles' })
-  expect(replySpeaker('Artemis', MILES)).toBe(HARPER)
-  expect(replySpeaker('Xerxes', ZOEY)).toBe(MILES)
-  expect(groupOf(replySpeaker('Artemis', null))).toBe('US · Female')
-  expect(groupOf(replySpeaker('Xerxes', null))).toBe('US · Male')
-  // No wake word: the Live voice button and chat calls use the Settings speaker, as before.
-  expect(replySpeaker(undefined, ZOEY)).toBe(ZOEY)
-  expect(replySpeaker(undefined, HUGH)).toBe(HUGH)
-  expect(replySpeaker(undefined, null)).toBe(speakerId(null))
-  expect(replySpeaker(undefined, '../bad')).toBe(MILES)
-})
-
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
 const speech = new Float32Array(9600).fill(0.08), quiet = new Float32Array(9600)
 async function heardBy(name: WakeName, words: string): Promise<WakeWord[]> {
@@ -69,35 +49,15 @@ test('the wake listener hands the heard name to activation', async () => {
   expect(await heardBy('Artemis', 'Hey Xerxes')).toEqual([])
 })
 
-test('Phonon speaks every sentence of a call with that call\u2019s reply speaker', async () => {
-  const speakers: unknown[] = []
-  const samples = new Float32Array(1920).fill(0.5)
-  const stream = phononSpeech(async (action, p) => {
-    if (action !== 'call-phonon') return true
-    if (p.text === undefined) return { done: true }
-    speakers.push(p.speaker)
-    return { samples }
-  }, async () => { throw new Error('The fallback voice must not be used.') }, () => replySpeaker('Artemis', MILES))
-  for (const text of ['Hello.', 'Done.']) {
-    for await (const frame of stream(text, new AbortController().signal)) expect(frame.sampleRate).toBe(24_000)
-  }
-  expect(speakers).toEqual([HARPER, HARPER])
-})
-
-test('Settings names the reply voice for each wake word', () => {
-  withNavigator('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', () => {
-    const html = renderToStaticMarkup(<VoiceSettings />)
-    expect(html).toContain('“Hey Artemis” answers as Harper')
-    expect(html).toContain('“Hey Xerxes” as Miles')
-  })
-})
-
 test('Windows exposes wake word settings with PC-specific privacy guidance', () => {
   withNavigator('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', () => {
     const html = renderToStaticMarkup(<VoiceSettings />)
     expect(html).toContain('voice-heading-wake')
     expect(html).toContain('Background wake')
     expect(html).toContain('Wake detection stays on this PC')
-    expect(html).not.toContain('Screen Recording permission')
+    expect(html).toContain('Replies use your default Windows voice when available.')
+    expect(html).toContain('“Hey Artemis”, “Hey Xerxes”, or both')
+    expect(html).toMatch(/id="voice-wake"[^>]+aria-checked="false"/)
+    expect(html).toMatch(/id="voice-background"[^>]+aria-checked="false"/)
   })
 })

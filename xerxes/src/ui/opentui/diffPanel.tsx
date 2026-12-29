@@ -1,7 +1,9 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 /** @jsxImportSource @opentui/react */
-import { CliRenderEvents, MacOSScrollAccel, RGBA, type CliRenderer, type ScrollBoxRenderable } from '@opentui/core'
+import { CliRenderEvents, RGBA, type CliRenderer, type ScrollBoxRenderable } from '@opentui/core'
+import { createWheelAcceleration } from '../lib/wheelAcceleration.js'
 import { useStore } from '@nanostores/react'
 import { useKeyboard, useRenderer, useTerminalDimensions } from '@opentui/react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -131,7 +133,7 @@ export function DiffPanelOverlay({ cwd, onClose, t }: { cwd?: string | undefined
   const gateway = useOptionalGateway(), renderer = useRenderer()
   const scrollRef = useRef<ScrollBoxRenderable | null>(null), indexScrollRef = useRef<ScrollBoxRenderable | null>(null)
   const overviewScroll = useRef(0), generation = useRef(0), untrackedLimit = useRef(50), seeking = useRef(false)
-  const scrollAcceleration = useMemo(() => new MacOSScrollAccel({ A: 0.75, maxMultiplier: 5, tau: 3.2 }), [])
+  const scrollAcceleration = useMemo(createWheelAcceleration, [])
   const [result, setResult] = useState<GitDiffResult | null>(null), [allResult, setAllResult] = useState<GitDiffResult | null>(null)
   const [detailPath, setDetailPath] = useState(''), [loading, setLoading] = useState(true)
   const [fileIdx, setFileIdx] = useState(0), [listingError, setListingError] = useState(''), [seek, setSeek] = useState<{ row: number } | null>(null)

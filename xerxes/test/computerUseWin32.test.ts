@@ -5,7 +5,7 @@ import { expect, test } from 'bun:test'
 
 import type { JsonObject } from '../src/types/toolCalls.js'
 import { ComputerUseSession, ComputerUseUnavailableError, type ActionResult, type ComputerUsePort } from '../src/tools/computerUse/backend.js'
-import { MacOSComputerUseHost } from '../src/tools/computerUse/host.js'
+import { WindowsComputerUseHost } from '../src/tools/computerUse/host.js'
 import { computerUse, formatCaptureResult } from '../src/tools/computerUse/tool.js'
 import { WindowsWindowSelection } from '../src/tools/computerUse/windowsSelection.js'
 import { Win32ComputerUseBackend } from '../src/tools/computerUse/win32.js'
@@ -54,8 +54,8 @@ class FakeRunner implements WindowsComputerUseRunner {
   }
 }
 
-test('Windows host routing preserves owner sessions and never initializes CuaDriver', async () => {
-  let driverCreated = false, stopped = 0
+test('Windows host routing preserves owner sessions and refuses non-Windows platforms', async () => {
+  let stopped = 0
   const action = (name: string): ActionResult => ({ ok: true, action: name })
   const port: ComputerUsePort = {
     isAvailable: () => true,
@@ -64,9 +64,8 @@ test('Windows host routing preserves owner sessions and never initializes CuaDri
     drag: () => action('drag'), scroll: () => action('scroll'), type: () => action('type'), key: () => action('key'), setValue: () => action('set_value'),
     wait: () => action('wait'), listApps: () => action('list_apps'), focusApp: () => action('focus_app'), stop: () => { stopped++ },
   }
-  const host = new MacOSComputerUseHost({
+  const host = new WindowsComputerUseHost({
     platform: 'win32', inputActivity: () => 'win32-last-input:00000001', createPort: () => port,
-    createDriver: () => { driverCreated = true; throw new Error('must not initialize') },
     createWindowsRunner: () => new FakeRunner(),
   })
   const options = host.toolOptions({}, {})
@@ -76,8 +75,8 @@ test('Windows host routing preserves owner sessions and never initializes CuaDri
   expect(second).not.toBe(options?.session)
   await options?.session?.start()
   await second?.start()
-  expect(driverCreated).toBe(false)
-  expect(new MacOSComputerUseHost({ platform: 'linux' }).toolOptions({}, {})).toBeUndefined()
+  expect(new WindowsComputerUseHost({ platform: 'darwin' }).toolOptions({ computer_use_enabled: true }, {})).toBeUndefined()
+  expect(new WindowsComputerUseHost({ platform: 'linux' }).toolOptions({}, {})).toBeUndefined()
   await host.dispose()
   expect(stopped).toBe(2)
 })

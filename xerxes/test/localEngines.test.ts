@@ -1,26 +1,24 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { createHash } from 'node:crypto'
 import { appendFileSync } from 'node:fs'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { rm } from 'node:fs/promises'
+import { join } from 'node:path'
 
 import { BUILTIN_MODELS, GIB, type CatalogEntry } from '../src/local/catalog.js'
 import { NO_ENGINE_HELP, runLocalCommand as run, type LocalCommandPorts, type SaveLocalProfileInput } from '../src/local/command.js'
-import { checkLlamaCpp, checkMlxLm, compareVersions, parseLlamaCppVersion, parseMlxLmVersion } from '../src/local/engineVersion.js'
+import { checkLlamaCpp, compareVersions, parseLlamaCppVersion } from '../src/local/engineVersion.js'
 import type { HardwareProfile } from '../src/local/hardware.js'
 import type { LmStudioEngine } from '../src/local/lmstudio.js'
-import { mlxAttention } from '../src/local/mlxConfig.js'
 import { createLocalServer, type LocalServer, type ManagedEngine, type ServerPorts, type ServerStatus, type StartOptions } from '../src/local/server.js'
 import { makeTempDir } from './support/tempWorkspace.js'
 
 let dir: string
 beforeEach(async () => { dir = await makeTempDir('xerxes-local-engines-') })
 afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
-const mac24: HardwareProfile = { platform: 'darwin', arch: 'arm64', totalMemBytes: 24 * GIB, appleSilicon: true, gpu: { vendor: 'apple' } }
-const linux24: HardwareProfile = { platform: 'linux', arch: 'x64', totalMemBytes: 24 * GIB, appleSilicon: false, gpu: { vendor: 'none' } }
+const windows24: HardwareProfile = { platform: 'win32', arch: 'x64', totalMemBytes: 24 * GIB, gpu: { vendor: 'none' } }
 
 describe('engine versions', () => {
   test('llama.cpp releases report a version and a build; older builds only a build', () => {
@@ -34,22 +32,8 @@ describe('engine versions', () => {
     expect(checkLlamaCpp({ version: '0.6.0' }, min)).toEqual({ ok: false, reason: 'too-old', found: '0.6.0' }); expect(checkLlamaCpp({ version: '0.7.0' }, min)).toEqual({ ok: true, found: '0.7.0' })
     expect(checkLlamaCpp({}, min)).toEqual({ ok: false, reason: 'unknown' })
   })
-  test('mlx-lm prints a bare version, compared numerically', () => {
-    expect(parseMlxLmVersion('0.32.2\n')).toBe('0.32.2'); expect(parseMlxLmVersion('error: no module')).toBeUndefined(); expect(compareVersions('0.32.10', '0.32.2')).toBeGreaterThan(0)
-    expect(checkMlxLm('0.32.0', '0.32.2')).toEqual({ ok: false, reason: 'too-old', found: '0.32.0' }); expect(checkMlxLm('0.32.2', '0.32.2')).toEqual({ ok: true, found: '0.32.2' })
-    expect(checkMlxLm(undefined, '0.32.2')).toEqual({ ok: false, reason: 'unknown' })
-  })
-})
-
-describe('MLX model shape', () => {
-  test('Ternary Bonsai 2 27B keeps a cache in one layer in four: 64 KiB per token', () => {
-    const layerTypes = Array.from({ length: 64 }, (_, l) => ((l + 1) % 4 === 0 ? 'full_attention' : 'linear_attention'))
-    expect(mlxAttention('/m', { model_type: 'prism_hadamard_qwen35', text_config: { num_hidden_layers: 64, full_attention_interval: 4, num_key_value_heads: 4, head_dim: 256, max_position_embeddings: 262_144, layer_types: layerTypes } }))
-      .toEqual({ architecture: 'prism_hadamard_qwen35', blockCount: 64, cachedLayers: 16, kvBytesPerToken: 65_536, contextLength: 262_144 })
-  })
-  test('a plain model caches every layer, and a config without a shape is an error', () => {
-    expect(mlxAttention('/m', { model_type: 'llama', num_hidden_layers: 2, num_attention_heads: 8, hidden_size: 512 }).kvBytesPerToken).toBe(2 * 8 * 64 * 2 * 2)
-    expect(() => mlxAttention('/m', { model_type: 'x' })).toThrow('num_hidden_layers is missing')
+  test('release versions compare numerically', () => {
+    expect(compareVersions('0.32.10', '0.32.2')).toBeGreaterThan(0)
   })
 })
 
@@ -65,38 +49,20 @@ function fakeProcesses(binaries: Record<string, string>) {
   return Object.assign(f, { ports })
 }
 
-describe('createLocalServer for mlx_lm.server', () => {
-  test('starts the folder with one request at a time and two prompt caches, in its own state file', async () => {
-    const f = fakeProcesses({ 'mlx_lm.server': '/venv/bin/mlx_lm.server' }), server = createLocalServer(f.ports, { engine: 'mlx', stateDir: dir, pollMs: 1 }); expect(server.engine).toBe('mlx')
-    const status = await server.start({ modelPath: '/models/Ternary-Bonsai-2-27B-mlx-2bit', port: 11581, ctxSize: 40_000 })
-    expect(f.spawned).toEqual([['/venv/bin/mlx_lm.server', '--model', '/models/Ternary-Bonsai-2-27B-mlx-2bit', '--host', '127.0.0.1', '--port', '11581', '--decode-concurrency', '1', '--prompt-concurrency', '1', '--prompt-cache-size', '2']])
-    expect(status).toMatchObject({ running: true, healthy: true, model: '/models/Ternary-Bonsai-2-27B-mlx-2bit' })
-    expect(JSON.parse(await readFile(join(dir, 'mlx-server.json'), 'utf8'))).toMatchObject({ bin: '/venv/bin/mlx_lm.server', ctxSize: 40_000, logPath: join(dir, 'mlx-server.log') })
-    expect(await createLocalServer(f.ports, { stateDir: dir }).status()).toEqual({ running: false, healthy: false, stale: false }); expect(await server.stop()).toMatchObject({ stopped: true })
-  })
-  test('the version comes from mlx_lm beside the server, and is unknown when that is missing', async () => {
-    const f = fakeProcesses({ 'mlx_lm.server': '/venv/bin/mlx_lm.server' }), server = createLocalServer(f.ports, { engine: 'mlx', stateDir: dir }); f.versionOutput = '0.32.2\n'
-    const versionBinary = join(dirname('/venv/bin/mlx_lm.server'), 'mlx_lm')
-    expect(await server.version()).toBeUndefined(); f.existing.add(versionBinary); expect(await server.version()).toBe('0.32.2'); expect(f.ran).toEqual([[versionBinary, '--version']])
-  })
-  test("llama-server's version is its own --version, and a missing binary names mlx-lm's install", async () => {
+describe('createLocalServer for Windows', () => {
+  test("llama-server's version is its own --version, and a missing binary names the Windows installer", async () => {
     const f = fakeProcesses({ 'llama-server': '/opt/bin/llama-server' }); f.versionOutput = 'version: 0.9.0 (build 11683, commit a1b2c3d)'
     expect(await createLocalServer(f.ports, { stateDir: dir }).version()).toContain('build 11683'); expect(f.ran).toEqual([['/opt/bin/llama-server', '--version']])
-    expect(String(await createLocalServer(fakeProcesses({}).ports, { engine: 'mlx', stateDir: dir }).start({ modelPath: '/m', port: 1, ctxSize: 1 }).catch(e => e))).toContain('uv tool install mlx-lm')
+    expect(String(await createLocalServer(fakeProcesses({}).ports, { stateDir: dir }).start({ modelPath: '/m', port: 1, ctxSize: 1 }).catch(e => e))).toContain('Install the Windows build')
   })
 })
 
-const mlxFiles: Record<string, string> = { 'config.json': '{"model_type":"llama","num_hidden_layers":2,"num_attention_heads":8,"hidden_size":512}', 'model.safetensors': 'weights'.repeat(64) }
-const tinyMlx: CatalogEntry = {
-  id: 'ternary-bonsai-2-27b', label: 'Tiny', fileName: 'tiny.gguf', minMemoryBytes: 1 * GIB, ctxSize: 8192, nativeContext: 262_144,
-  mlx: { repo: 'prism-ml/tiny-mlx', revision: 'abc123', dirName: 'tiny-mlx', files: Object.entries(mlxFiles).map(([path, c]) => ({ path, sha256: createHash('sha256').update(c).digest('hex'), bytes: Buffer.byteLength(c) })), minMemoryBytes: 1 * GIB, minMlxLm: '0.32.2' },
-}
 function engineHarness(hardware: HardwareProfile, options: { catalog?: readonly CatalogEntry[] } = {}) {
-  const out: string[] = [], err: string[] = [], profiles: SaveLocalProfileInput[] = [], fetched: string[] = [], starts: Record<ManagedEngine | 'lmstudio', StartOptions[]> = { 'llama-server': [], mlx: [], lmstudio: [] }
+  const out: string[] = [], err: string[] = [], profiles: SaveLocalProfileInput[] = [], fetched: string[] = [], starts: Record<ManagedEngine | 'lmstudio', StartOptions[]> = { 'llama-server': [], lmstudio: [] }
   const idle: ServerStatus = { running: false, healthy: false, stale: false }
-  const h = { binaries: { llama: '/opt/bin/llama-server' as string | undefined, mlx: '/venv/bin/mlx_lm.server' as string | undefined, lms: '/opt/lmstudio/bin/lms' as string | undefined }, versions: { llama: 'version: 0.9.0 (build 11683, commit a1b2c3d)' as string | undefined, mlx: '0.32.2' as string | undefined }, statuses: { 'llama-server': { ...idle }, mlx: { ...idle } } as Record<ManagedEngine, ServerStatus> }
+  const h = { binaries: { llama: '/opt/bin/llama-server' as string | undefined, lms: '/opt/lmstudio/bin/lms' as string | undefined }, versions: { llama: 'version: 0.9.0 (build 11683, commit a1b2c3d)' as string | undefined }, statuses: { 'llama-server': { ...idle } } as Record<ManagedEngine, ServerStatus> }
   const mkServer = (engine: ManagedEngine): LocalServer => ({
-    engine, findBinary: async () => (engine === 'mlx' ? h.binaries.mlx : h.binaries.llama), version: async () => (engine === 'mlx' ? h.versions.mlx : h.versions.llama),
+    engine, findBinary: async () => h.binaries.llama, version: async () => h.versions.llama,
     start: async s => (starts[engine].push(s), (h.statuses[engine] = { running: true, healthy: true, stale: false, pid: 77, port: s.port, model: s.modelPath })),
     stop: async () => (!h.statuses[engine].running ? { stopped: false, reason: 'not-running' } : ((h.statuses[engine] = { ...idle }), { stopped: true, pid: 77, forced: false })),
     status: async () => h.statuses[engine], recover: async () => ({ recovered: false, reason: 'not-managed' as const }),
@@ -107,64 +73,41 @@ function engineHarness(hardware: HardwareProfile, options: { catalog?: readonly 
     stop: async () => ({ stopped: false, reason: 'not-running' }), status: async () => ({ ...idle }), recover: async () => ({ recovered: false, reason: 'not-managed' as const }),
   }
   const ports: LocalCommandPorts = {
-    hardware: async () => hardware, fetch: async url => (fetched.push(url), new Response(mlxFiles[url.split('/').at(-1) ?? ''] ?? 'not the real weights', { status: 200 })),
-    server: mkServer('llama-server'), mlx: mkServer('mlx'), lmstudio, ...(options.catalog === undefined ? {} : { catalog: () => options.catalog! }),
+    hardware: async () => hardware, fetch: async url => (fetched.push(url), new Response('not the real weights', { status: 200 })),
+    server: mkServer('llama-server'), lmstudio, ...(options.catalog === undefined ? {} : { catalog: () => options.catalog! }),
     saveProfile: async i => { profiles.push(i) }, stdout: t => out.push(t), stderr: t => err.push(t), config: { local: { models_dir: join(dir, 'models') } }, env: { XERXES_HOME: dir },
   }
   return Object.assign(h, { ports, out, err, profiles, fetched, starts })
 }
 const body = (h: ReturnType<typeof engineHarness>): Record<string, any> => JSON.parse(h.out.at(-1) ?? '{}')
 
-describe('xerxes local picks engines in the order llama-server, mlx, LM Studio', () => {
+describe('xerxes local picks engines in the order llama-server, LM Studio', () => {
   test('with llama-server installed it is used, and the 27B downloads from the pinned Hugging Face file', async () => {
-    const h = engineHarness(mac24); expect(await run(['setup', '--json'], h.ports)).toBe(1)
+    const h = engineHarness(windows24); expect(await run(['setup', '--json'], h.ports)).toBe(1)
     expect(h.err.join('')).toContain('Engine: llama-server'); expect(h.err.join('')).toContain('Model: ternary-bonsai-2-27b')
     expect(h.fetched).toEqual([BUILTIN_MODELS.find(e => e.id === 'ternary-bonsai-2-27b')!.source!.url])
     expect(body(h).error).toMatchObject({ code: 'SIZE_MISMATCH' }); expect(h.starts['llama-server']).toEqual([]); expect(h.profiles).toEqual([])
   })
-  test('without llama-server, Apple silicon uses mlx; elsewhere it falls through to LM Studio', async () => {
-    const mac = engineHarness(mac24, { catalog: [tinyMlx] }); mac.binaries.llama = undefined; expect(await run(['setup', '--json'], mac.ports)).toBe(0); expect(body(mac)).toMatchObject({ engine: 'mlx' })
-    const linux = engineHarness(linux24); linux.binaries.llama = undefined; expect(await run(['setup', '--json'], linux.ports)).toBe(0); expect(body(linux)).toMatchObject({ engine: 'lmstudio' }); expect(linux.starts.mlx).toEqual([])
+  test('without llama-server, Windows falls through to LM Studio', async () => {
+    const h = engineHarness(windows24); h.binaries.llama = undefined; expect(await run(['setup', '--json'], h.ports)).toBe(0); expect(body(h)).toMatchObject({ engine: 'lmstudio' }); expect(h.starts['llama-server']).toEqual([])
   })
-  test('with no engine installed, setup names all three and downloads nothing', async () => {
-    const h = engineHarness(mac24); h.binaries = { llama: undefined, mlx: undefined, lms: undefined }; expect(await run(['setup', '--json'], h.ports)).toBe(1)
+  test('with no engine installed, setup names both and downloads nothing', async () => {
+    const h = engineHarness(windows24); h.binaries = { llama: undefined, lms: undefined }; expect(await run(['setup', '--json'], h.ports)).toBe(1)
     expect(body(h).error).toEqual({ code: 'BINARY_NOT_FOUND', message: NO_ENGINE_HELP }); expect(h.fetched).toEqual([])
   })
   test('a llama.cpp build older than the 27B needs is refused before any download; --yes goes on', async () => {
-    const h = engineHarness(mac24); h.versions.llama = 'version: 11236 (deadbee)'; expect(await run(['setup', '--json'], h.ports)).toBe(1)
+    const h = engineHarness(windows24); h.versions.llama = 'version: 11236 (deadbee)'; expect(await run(['setup', '--json'], h.ports)).toBe(1)
     expect(body(h).error.code).toBe('ENGINE_TOO_OLD'); expect(body(h).error.message).toContain('b11555'); expect(body(h).error.message).toContain('gibberish'); expect(h.fetched).toEqual([])
-    const unknown = engineHarness(mac24); unknown.versions.llama = undefined; expect(await run(['setup', '--json'], unknown.ports)).toBe(1); expect(body(unknown).error.code).toBe('ENGINE_VERSION_UNKNOWN')
-    const forced = engineHarness(mac24); forced.versions.llama = 'version: 11236 (deadbee)'; expect(await run(['setup', '--yes', '--json'], forced.ports)).toBe(1)
+    const unknown = engineHarness(windows24); unknown.versions.llama = undefined; expect(await run(['setup', '--json'], unknown.ports)).toBe(1); expect(body(unknown).error.code).toBe('ENGINE_VERSION_UNKNOWN')
+    const forced = engineHarness(windows24); forced.versions.llama = 'version: 11236 (deadbee)'; expect(await run(['setup', '--yes', '--json'], forced.ports)).toBe(1)
     expect(forced.err.join('')).toContain('Continuing because of --yes'); expect(forced.fetched).toHaveLength(1)
   })
 })
 
-describe('xerxes local with --engine mlx', () => {
-  test('setup downloads each pinned file, starts the folder and saves it as the model name', async () => {
-    const h = engineHarness(mac24, { catalog: [tinyMlx] }), folder = join(dir, 'models', 'tiny-mlx')
-    expect(await run(['setup', '--engine', 'mlx', '--ctx-size', '32768', '--json'], h.ports)).toBe(0)
-    expect(h.fetched).toEqual(['https://huggingface.co/prism-ml/tiny-mlx/resolve/abc123/config.json', 'https://huggingface.co/prism-ml/tiny-mlx/resolve/abc123/model.safetensors'])
-    expect(await readFile(join(folder, 'config.json'), 'utf8')).toBe(mlxFiles['config.json']!); expect(h.starts.mlx).toEqual([{ modelPath: folder, port: 11581, ctxSize: 32768 }])
-    expect(h.profiles).toEqual([{ name: 'bonsai-local', baseUrl: 'http://127.0.0.1:11581/v1', model: folder, provider: 'custom', dataTrust: 'local', promptProfile: 'lean', contextLimit: 32768 }])
-    expect(body(h)).toMatchObject({ ok: true, engine: 'mlx', model: folder, model_id: 'ternary-bonsai-2-27b', downloaded: true, started: true })
-    h.out.length = 0; expect(await run(['status', '--json'], h.ports)).toBe(0); expect(body(h)).toMatchObject({ running: true, engine: 'mlx', model: folder })
-    h.out.length = 0; expect(await run(['stop', '--json'], h.ports)).toBe(0); expect(body(h)).toMatchObject({ stopped: true, engine: 'mlx' })
-  })
-  test('the window is sized from free memory and the config when ctx_size is unset', async () => {
-    const h = engineHarness(mac24, { catalog: [tinyMlx] }), read: string[] = []
-    const ports: LocalCommandPorts = { ...h.ports, memoryFit: { freeBytes: async () => 12 * GIB, attention: async () => { throw new Error('not a gguf') }, weightsBytes: () => 0, mlxAttention: async f => (read.push(f), { architecture: 'x', blockCount: 1, cachedLayers: 1, kvBytesPerToken: 65_536 }) } }
-    expect(await run(['setup', '--engine', 'mlx', '--json'], ports)).toBe(0); expect(read).toEqual([join(dir, 'models', 'tiny-mlx')])
-    const win = h.starts.mlx[0]!.ctxSize; expect(win).toBeGreaterThan(8192); expect(h.profiles[0]?.contextLimit).toBe(win); expect(h.err.join('')).toContain('KiB of cache per token')
-  })
-  test('mlx-lm older than the model needs, a non-Apple machine and missing files are refused', async () => {
-    const old = engineHarness(mac24, { catalog: [tinyMlx] }); old.versions.mlx = '0.32.0'
-    expect(await run(['setup', '--engine', 'mlx', '--json'], old.ports)).toBe(1); expect(body(old).error.code).toBe('ENGINE_TOO_OLD'); expect(old.fetched).toEqual([])
-    const linux = engineHarness(linux24, { catalog: [tinyMlx] }); expect(await run(['setup', '--engine', 'mlx', '--json'], linux.ports)).toBe(1); expect(body(linux).error.message).toContain('Apple silicon only')
-    const missing = engineHarness(mac24, { catalog: [tinyMlx] }); expect(await run(['start', '--engine', 'mlx', '--json'], missing.ports)).toBe(1); expect(body(missing).error.code).toBe('MODEL_MISSING'); expect(missing.starts.mlx).toEqual([])
-  })
-  test('a changed file is not started', async () => {
-    const h = engineHarness(mac24, { catalog: [tinyMlx] }), folder = join(dir, 'models', 'tiny-mlx')
-    await mkdir(folder, { recursive: true }); await writeFile(join(folder, 'config.json'), mlxFiles['config.json']!); await writeFile(join(folder, 'model.safetensors'), 'tampered')
-    expect(await run(['start', '--engine', 'mlx', '--json'], h.ports)).toBe(1); expect(body(h).error.code).toBe('MODEL_NOT_VERIFIED'); expect(h.starts.mlx).toEqual([])
-  })
+test('Windows refuses unsupported engines even with --yes, before any download', async () => {
+  const h = engineHarness(windows24)
+  expect(await run(['setup', '--engine', 'mlx', '--yes', '--json'], h.ports)).toBe(2)
+  expect(h.fetched).toEqual([])
+  expect(h.starts['llama-server']).toEqual([])
+  expect(h.starts.lmstudio).toEqual([])
 })

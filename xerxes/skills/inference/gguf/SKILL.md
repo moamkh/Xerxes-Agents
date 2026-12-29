@@ -1,11 +1,12 @@
 ---
 name: gguf
-description: GGUF format and llama.cpp quantization for efficient CPU/GPU inference. Use when deploying models on consumer hardware, Apple Silicon, or when needing flexible quantization from 2-8 bit without GPU requirements.
+description: GGUF format and llama.cpp quantization for efficient CPU/GPU inference. Use when deploying models on consumer hardware or when needing flexible quantization from 2-8 bit without GPU requirements.
 version: 1.0.0
 author: Orchestra Research
 dependencies: [llama-cpp-python>=0.2.0]
-tags: [GGUF, Quantization, llama.cpp, CPU Inference, Apple Silicon, Model Compression, Optimization]
+tags: [GGUF, Quantization, llama.cpp, CPU Inference, Model Compression, Optimization]
 ---
+<!-- Modified for the Windows edition. -->
 
 # GGUF - Quantization Format for llama.cpp
 
@@ -14,19 +15,18 @@ tags: [GGUF, Quantization, llama.cpp, CPU Inference, Apple Silicon, Model Compre
 - License: MIT
 - Previous skill name: gguf-quantization
 
-The GGUF (GPT-Generated Unified Format) is the standard file format for llama.cpp, enabling efficient inference on CPUs, Apple Silicon, and GPUs with flexible quantization options.
+The GGUF (GPT-Generated Unified Format) is the standard file format for llama.cpp, enabling efficient inference on CPUs and GPUs with flexible quantization options.
 
 ## When to use GGUF
 
 **Use GGUF when:**
 - Deploying on consumer hardware (laptops, desktops)
-- Running on Apple Silicon (M1/M2/M3) with Metal acceleration
 - Need CPU inference without GPU requirements
 - Want flexible quantization (Q2_K to Q8_0)
 - Using local AI tools (LM Studio, Ollama, text-generation-webui)
 
 **Key advantages:**
-- **Universal hardware**: CPU, Apple Silicon, NVIDIA, AMD support
+- **Universal hardware**: CPU, NVIDIA, AMD support
 - **No Python runtime**: Pure C/C++ inference
 - **Flexible quantization**: 2-8 bit with various methods (K-quants)
 - **Ecosystem support**: LM Studio, Ollama, koboldcpp, and more
@@ -52,9 +52,6 @@ make
 
 # Build with CUDA (NVIDIA)
 make GGML_CUDA=1
-
-# Build with Metal (Apple Silicon)
-make GGML_METAL=1
 
 # Install Python bindings (optional)
 pip install llama-cpp-python
@@ -297,23 +294,6 @@ print(response.choices[0].message.content)
 ```
 
 ## Hardware optimization
-
-### Apple Silicon (Metal)
-
-```bash
-# Build with Metal
-make clean && make GGML_METAL=1
-
-# Run with Metal acceleration
-./llama-cli -m model.gguf -ngl 99 -p "Hello"
-
-# Python with Metal
-llm = Llama(
-    model_path="model.gguf",
-    n_gpu_layers=99,     # Offload all layers
-    n_threads=1          # Metal handles parallelism
-)
-```
 
 ### NVIDIA CUDA
 

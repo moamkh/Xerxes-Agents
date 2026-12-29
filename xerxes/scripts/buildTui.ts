@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 // Build the sole OpenTUI entry point into the canonical TUI artifact.
 
 import { mkdir } from 'node:fs/promises'
@@ -21,10 +22,7 @@ const stubDevtools: Bun.BunPlugin = {
 const OPENTUI_EXTERNAL = [
   'react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-reconciler',
   '@opentui/core', '@opentui/react',
-  '@opentui/core-darwin-x64', '@opentui/core-darwin-arm64',
-  '@opentui/core-linux-x64', '@opentui/core-linux-x64-musl',
-  '@opentui/core-linux-arm64', '@opentui/core-linux-arm64-musl',
-  '@opentui/core-win32-x64', '@opentui/core-win32-arm64',
+  '@opentui/core-win32-x64',
 ]
 
 await mkdir(dirname(out), { recursive: true })

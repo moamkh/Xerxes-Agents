@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
-export type TerminalNotifyProtocol = 'osc777' | 'osc99' | 'osc9' | 'osascript'
+// Modified for the Windows edition.
+export type TerminalNotifyProtocol = 'osc777' | 'osc99' | 'osc9'
 
 export interface TerminalNotifyOptions {
   readonly title: string
@@ -9,7 +10,6 @@ export interface TerminalNotifyOptions {
   readonly env?: Readonly<Record<string, string | undefined>>
   readonly platform?: NodeJS.Platform
   readonly write?: (chunk: string) => unknown
-  readonly runOsascript?: (script: string) => void
   readonly isTTY?: boolean
 }
 
@@ -35,15 +35,14 @@ function sanitizeSegment(raw: string, maxLen: number, stripSemicolon = false): s
 
 export function detectTerminalNotifyProtocol(
   env: Readonly<Record<string, string | undefined>> = process.env,
-  platform: NodeJS.Platform = process.platform,
+  _platform: NodeJS.Platform = process.platform,
 ): TerminalNotifyProtocol {
   const override = (env.XERXES_NOTIFY_PROTOCOL ?? '').trim().toLowerCase()
-  if (override === 'osc777' || override === 'osc99' || override === 'osc9' || override === 'osascript') return override
+  if (override === 'osc777' || override === 'osc99' || override === 'osc9') return override
   const tp = (env.TERM_PROGRAM ?? '').trim().toLowerCase(), term = (env.TERM ?? '').trim().toLowerCase()
   if (env.KITTY_WINDOW_ID || term.includes('kitty')) return 'osc99'
-  if (tp === 'iterm.app' || tp === 'warpterminal' || tp === 'hyper' || Boolean(env.WT_SESSION)) return 'osc9'
-  if (tp === 'rex' || tp === 'ghostty' || Boolean(env.GHOSTTY_RESOURCES_DIR) || tp === 'wezterm' || Boolean(env.WEZTERM_EXECUTABLE) || /ghostty|wezterm|rxvt|foot/.test(term)) return 'osc777'
-  return tp === 'apple_terminal' && platform === 'darwin' ? 'osascript' : 'osc777'
+  if (tp === 'warpterminal' || tp === 'hyper' || Boolean(env.WT_SESSION)) return 'osc9'
+  return 'osc777'
 }
 
 export function wrapMultiplexerPassthrough(
@@ -56,7 +55,7 @@ export function wrapMultiplexerPassthrough(
 }
 
 export function formatTerminalNotificationSequence(
-  protocol: Exclude<TerminalNotifyProtocol, 'osascript'>,
+  protocol: TerminalNotifyProtocol,
   rawTitle: string,
   rawBody: string,
   env: Readonly<Record<string, string | undefined>> = process.env,
@@ -71,15 +70,6 @@ export function formatTerminalNotificationSequence(
   return wrapMultiplexerPassthrough(raw, env)
 }
 
-const escAppleScript = (v: string) => v.replaceAll('\\', '\\\\').replaceAll('"', '\\"')
-
-function defaultRunOsascript(script: string): void {
-  try {
-    const bunGlobal = (globalThis as { Bun?: { spawn?: (cmd: string[], opts: Record<string, unknown>) => { unref?: () => void } } }).Bun
-    bunGlobal?.spawn?.(['osascript', '-e', script], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' }).unref?.()
-  } catch { /* non-fatal */ }
-}
-
 export const envDisablesTerminalNotifications = (env: Readonly<Record<string, string | undefined>> = process.env): boolean =>
   /^(?:0|false|off|no)$/.test((env.XERXES_NOTIFICATIONS ?? '').trim().toLowerCase())
 
@@ -87,13 +77,6 @@ export function sendTerminalNotification(options: TerminalNotifyOptions): Termin
   const env = options.env ?? process.env, protocol = detectTerminalNotifyProtocol(env, options.platform ?? process.platform)
   if (!(options.isTTY ?? Boolean(process.stdout?.isTTY))) return { sent: false, protocol }
   const write = options.write ?? ((chunk: string) => process.stdout.write(chunk))
-  if (protocol === 'osascript') {
-    const title = escAppleScript(sanitizeSegment(options.title, MAX_TITLE_CHARS) || 'Xerxes')
-    const body = escAppleScript(sanitizeSegment(options.body, MAX_BODY_CHARS) || title)
-    ;(options.runOsascript ?? defaultRunOsascript)(`display notification "${body}" with title "${title}"`)
-    if (options.bell) write('\x07')
-    return { sent: true, protocol }
-  }
   const formatted = formatTerminalNotificationSequence(protocol, options.title, options.body, env)
   write(formatted.sequence)
   if (options.bell) write('\x07')

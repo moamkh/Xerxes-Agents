@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { createHash, randomBytes } from 'node:crypto'
 
@@ -37,9 +38,8 @@ interface WindowsPorts {
 // Only these literal, locally constructed errors can cross the RPC or tool boundary.
 class AccountError extends Error {}
 const retry = 'Google access expired or was revoked. Sign in again in Settings → MCP.'
-const macLocked = 'Cannot access the macOS Keychain. Unlock it and try again.'
 const windowsLocked = 'Cannot access Windows Credential Manager. Unlock the current Windows user session and try again.'
-const safeMessage = (e: unknown, credentialError = macLocked) => e instanceof AccountError ? e.message : credentialError
+const safeMessage = (e: unknown, credentialError = windowsLocked) => e instanceof AccountError ? e.message : credentialError
 const missing = 'Set up your Google Desktop client ID in Settings → MCP first.'
 const tokenOptions = (ports: Ports) => ({ fetchImplementation: ports.fetch, now: ports.now, signal: AbortSignal.timeout(15_000) })
 
@@ -50,18 +50,6 @@ function systemVault(home: string): Ports['vault'] {
     async set(name, value) { await Bun.secrets.set({ service, name, value }) },
     async delete(name) { await Bun.secrets.delete({ service, name }) },
   }
-}
-
-export function macGoogleAccounts(home: string): GoogleAccounts {
-  if (process.platform !== 'darwin') throw new AccountError('Google sign-in requires macOS Keychain.')
-  return new GoogleAccounts({
-    vault: systemVault(home),
-    async open(url) {
-      const process = Bun.spawn(['/usr/bin/open', url], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
-      if (await process.exited !== 0) throw new AccountError('Could not open the system browser.')
-    },
-    fetch, now: () => Date.now() / 1000,
-  })
 }
 
 export function windowsGoogleAccounts(home: string, ports: WindowsPorts = {}): GoogleAccounts {

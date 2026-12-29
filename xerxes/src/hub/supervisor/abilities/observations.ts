@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { lstat, mkdtemp, mkdir, realpath, rm, statfs, symlink, utimes } from 'node:fs/promises'
 import { freemem, loadavg, tmpdir, totalmem, uptime } from 'node:os'
@@ -24,7 +25,7 @@ const SAFE_GIT_BASE: readonly string[] = [
 const SCRUBBED_GIT_ENV = {
   ...(process.platform === 'win32'
     ? { SystemRoot: process.env.SystemRoot ?? 'C:\\Windows', PATH: windowsGitDir, GIT_CONFIG_GLOBAL: 'NUL' }
-    : { PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin', GIT_CONFIG_GLOBAL: '/dev/null' }),
+    : { PATH: '/usr/local/bin:/usr/bin:/bin', GIT_CONFIG_GLOBAL: '/dev/null' }),
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '',
   GIT_SSH_COMMAND: '/usr/bin/false', GIT_ASKPASS: '/usr/bin/false', LC_ALL: 'C',

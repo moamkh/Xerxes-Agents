@@ -1,11 +1,12 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { Database } from 'bun:sqlite'
 import { expect, spyOn, test } from 'bun:test'
 import { chmod, link, mkdir, open, readdir, readFile, rmdir, stat, symlink, unlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, isAbsolute, join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 
 import { ProfileStore, type ProviderProfile } from '../src/bridge/profiles.js'
@@ -154,12 +155,11 @@ test('non-media files and folders are refused by both viewing tools', async () =
   }
 })
 
-test('missing FFmpeg reports the dependency and checks Homebrew even with a short PATH', () => {
+test('missing FFmpeg reports the dependency and checks absolute PATH directories', () => {
   for (const name of ['ffmpeg', 'ffprobe'] as const) {
     let path = ''
     expect(() => mediaExecutable(name, (_, opts) => { path = opts?.PATH ?? ''; return null }, '/nonexistent/xerxes-ffmpeg')).toThrow(name + ' missing')
-    expect(path).toContain('/opt/homebrew/bin')
-    expect(path).toContain('/usr/local/bin')
+    expect(path.split(delimiter).filter(Boolean)).toEqual((process.env.PATH ?? '').split(delimiter).filter(isAbsolute))
   }
 })
 
@@ -168,10 +168,10 @@ test('the app\'s bundled FFmpeg wins over PATH, and PATH still serves when the b
   await Promise.all([mkdir(bundled), mkdir(elsewhere)])
   for (const name of ['ffmpeg', 'ffprobe'] as const) {
     const searched: string[] = []
-    const which = (command: string) => { searched.push(command); return `/opt/homebrew/bin/${command}` }
+    const which = (command: string) => { searched.push(command); return join(elsewhere, command) }
     const exe = join(bundled, process.platform === 'win32' ? name + '.exe' : name)
-    // Missing: PATH and Homebrew.
-    expect(mediaExecutable(name, which, bundled)).toBe(`/opt/homebrew/bin/${name}`)
+    // Missing: use PATH.
+    expect(mediaExecutable(name, which, bundled)).toBe(join(elsewhere, name))
     // Present but not executable, a folder, or a link: refused, so PATH still serves.
     await writeFile(exe, '#!/bin/sh\n')
     await chmod(exe, 0o644)
@@ -179,19 +179,19 @@ test('the app\'s bundled FFmpeg wins over PATH, and PATH still serves when the b
       // Windows has no POSIX execute bit. An extensionless file is not a bundled .exe.
       await unlink(exe)
       await writeFile(join(bundled, name), 'extensionless')
-      expect(mediaExecutable(name, which, bundled)).toBe(`/opt/homebrew/bin/${name}`)
+      expect(mediaExecutable(name, which, bundled)).toBe(join(elsewhere, name))
     } else {
-      expect(mediaExecutable(name, which, bundled)).toBe(`/opt/homebrew/bin/${name}`)
+      expect(mediaExecutable(name, which, bundled)).toBe(join(elsewhere, name))
       await unlink(exe)
     }
     await mkdir(exe)
     await chmod(exe, 0o755)
-    expect(mediaExecutable(name, which, bundled)).toBe(`/opt/homebrew/bin/${name}`)
+    expect(mediaExecutable(name, which, bundled)).toBe(join(elsewhere, name))
     await rmdir(exe)
     const target = join(elsewhere, name)
     await writeFile(target, '#!/bin/sh\n', { mode: 0o755 })
     await symlink(target, exe)
-    expect(mediaExecutable(name, which, bundled)).toBe(`/opt/homebrew/bin/${name}`)
+    expect(mediaExecutable(name, which, bundled)).toBe(join(elsewhere, name))
     await unlink(exe)
     expect(searched).toEqual([name, name, name, name])
     // A regular executable file in the bundle wins without consulting PATH.

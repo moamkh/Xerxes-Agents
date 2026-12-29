@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -15,7 +16,7 @@ export async function smokeReleasePackage(archivePath: string): Promise<void> {
   try {
     await writeFile(join(dir, 'package.json'), `${JSON.stringify({ name: 'xerxes-release-smoke', private: true }, null, 2)}\n`, 'utf8')
     await runChecked([process.execPath, 'add', '--exact', archive], dir, 'install packed release')
-    const pkgDir = join(dir, 'node_modules', '@xsimurgh', 'xerxes-agents')
+    const pkgDir = join(dir, 'node_modules', '@moamkh', 'xerxes-agents-windows')
     const version = await runChecked([process.execPath, join(pkgDir, 'bin/xerxes'), '--version'], dir, 'run packed CLI')
     if (!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/u.test(version.stdout.trim())) throw new Error(`Packed CLI returned an invalid version: ${version.stdout.trim()}`)
     const probe = 'const core = await import("@opentui/core"); const react = await import("@opentui/react"); if (typeof core.createCliRenderer !== "function" || typeof react.createRoot !== "function") throw new Error("OpenTUI runtime exports are unavailable"); console.log("opentui-runtime-ok");'

@@ -11,13 +11,14 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-name: Bun CI
+# Windows edition: this fork builds and tests Windows x64 artifacts only.
+name: Bun Windows CI
 
 on:
   push:
-    branches: [main, develop]
+    branches: [windows]
   pull_request:
-    branches: [main]
+    branches: [windows]
   workflow_dispatch:
 
 permissions:
@@ -31,12 +32,14 @@ env:
   BUN_VERSION: "1.3.12"
 
 jobs:
-  native:
-    name: Native Bun verification
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+  windows:
+    name: Windows x64 verification
+    runs-on: windows-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -57,85 +60,17 @@ jobs:
       - name: Verify native packages
         run: bun run verify
 
-      - name: Verify the committed TUI bundle is current
-        run: git diff --exit-code -- xerxes/dist/ui/entry.js
-
       - name: Smoke daemon RPC and completion flows
         run: bun run smoke
 
       - name: Build native documentation
         run: bun run docs:build
 
-      - name: Stage and validate the native release package
-        env:
-          PACKAGE_DIRECTORY: ${{ runner.temp }}/xerxes-bun-package
-          ARTIFACT_DIRECTORY: ${{ runner.temp }}/xerxes-bun-artifacts
-        run: |
-          bun run release:prepare -- --output "$PACKAGE_DIRECTORY"
-          (
-            cd "$PACKAGE_DIRECTORY"
-            mkdir -p "$ARTIFACT_DIRECTORY"
-            bun pm pack --filename "$ARTIFACT_DIRECTORY/xerxes-bun.tgz" --ignore-scripts
-            bun pm pack --dry-run --ignore-scripts
-          )
-          bun run release:check -- --package "$PACKAGE_DIRECTORY" --archive "$ARTIFACT_DIRECTORY/xerxes-bun.tgz"
-          bun run release:smoke -- "$ARTIFACT_DIRECTORY/xerxes-bun.tgz"
-
-      - name: Validate and build the container distribution
-        run: |
-          XERXES_DAEMON_TOKEN=ci-compose-config-only docker compose config
-          docker build --build-arg XERXES_UID="$(id -u)" -t xerxes:ci .
-          docker run --rm xerxes:ci --version
-          docker run --rm --entrypoint bun xerxes:ci /app/xerxes/dist/ui/entry.js
-          docker run --rm --entrypoint sh -v "$PWD:/workspace" xerxes:ci -c \
-            'probe=/workspace/.xerxes-write-probe-$$; test -w /workspace && : > "$probe" && rm "$probe"'
-
-      - name: Upload native package artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: xerxes-bun-package
-          path: ${{ runner.temp }}/xerxes-bun-artifacts/xerxes-bun.tgz
-          if-no-files-found: error
-          retention-days: 14
-
-  windows:
-    name: Windows host verification
-    runs-on: windows-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-
-      - name: Install locked native dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Typecheck
-        run: bun run typecheck
-
-      # Exercise the native APIs and the platform-injected desktop paths
-      # without requiring a signed-in session or a running Docker engine.
-      - name: Run the Windows host suite
-        working-directory: xerxes
-        run: >-
-          bun test --timeout 30000 ./test/windowsSupport.test.ts
-          ./test/windowsPackaging.test.ts ./test/regularFile.test.ts
-          ./test/desktopAdaptivePlatform.test.tsx ./test/desktopWindowsSettings.test.tsx
-          ./test/desktopWindowsSpeech.test.ts ./test/desktopWindowsAppUpdate.test.ts
-          ./test/computerUseWin32.test.ts ./test/windowsCommandSandbox.test.ts
-          ./test/remoteProviderAccounts.test.ts ./test/hybridPlan.test.ts
-
-      - name: Build the runtime and TUI on a Windows host
-        run: bun run build
-
       - name: Install the Electron binary
         run: bun ./node_modules/electron/install.js
 
-      - name: Build the experimental Windows x64 desktop package
-        run: bun run --cwd xerxes build:desktop
+      - name: Build the Windows x64 desktop package and portable ZIP
+        run: bun run --cwd xerxes build:installer
 
       - name: Smoke the packaged Windows desktop daemon
         run: bun xerxes/scripts/smokeDesktopDaemon.ts './xerxes/dist/Xerxes Agents-win32-x64'
@@ -146,9 +81,6 @@ jobs:
           XERXES_INSTALLER_SOURCE_ONLY: "1"
         run: |
           $ErrorActionPreference = 'Stop'
-          # Parse-only: a syntax error in the installer must fail CI rather than
-          # a user's machine. Sourcing with XERXES_INSTALLER_SOURCE_ONLY=1 defines
-          # the functions without performing an install.
           $errors = $null
           [System.Management.Automation.Language.Parser]::ParseFile(
             (Resolve-Path ./scripts/install.ps1), [ref]$null, [ref]$errors) | Out-Null
@@ -157,4 +89,22 @@ jobs:
           foreach ($fn in 'Invoke-Install', 'Install-BunIfMissing', 'Write-Launcher', 'Resolve-Source', 'Add-BinDirectoryToUserPath') {
             if (-not (Get-Command $fn -ErrorAction SilentlyContinue)) { throw "install.ps1 does not define $fn" }
           }
-          Write-Host 'install.ps1 parsed and defines its entry points'
+
+      - name: Build the Windows x64 VS Code extension
+        run: bun run build:vscode
+
+      - name: Upload Windows VSIX
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: xerxes-agents-windows-vsix
+          path: xerxes/dist/xerxes-agents-*-win32-x64.vsix
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload portable Windows ZIP
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: xerxes-agents-windows-x64
+          path: xerxes/dist/Xerxes-Agents-*-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14

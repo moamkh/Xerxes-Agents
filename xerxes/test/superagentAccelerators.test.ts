@@ -1,11 +1,12 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { afterEach, expect, test } from 'bun:test'
 import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createAcceleratorProbeHost, parseNvidiaSmiCsv, parseRocmSmiJson, parseVmStatUsedBytes, type AcceleratorCommandRunner, type AcceleratorProbeResult } from '../src/daemon/superagentAccelerators.js'
+import { createAcceleratorProbeHost, parseNvidiaSmiCsv, parseRocmSmiJson, type AcceleratorCommandRunner } from '../src/daemon/superagentAccelerators.js'
 import { createConfiguredGitHubHostFromEnv } from '../src/daemon/superagentGitHub.js'
 import { observeWorkspace } from '../src/daemon/superagentObservation.js'
 import { WorkspaceObservations } from '../src/hub/supervisor/abilities/observations.js'
@@ -22,7 +23,7 @@ function gitSync(cwd: string, args: readonly string[]): void {
   const res = Bun.spawnSync(['git', ...args], {
     cwd,
     env: {
-      ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot!, PATH: join(process.env.ProgramFiles!, 'Git', 'cmd') } : { PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin' }), GIT_AUTHOR_NAME: 'Xerxes Test', GIT_AUTHOR_EMAIL: 'test@example.invalid',
+      ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot!, PATH: join(process.env.ProgramFiles!, 'Git', 'cmd') } : { PATH: '/usr/local/bin:/usr/bin:/bin' }), GIT_AUTHOR_NAME: 'Xerxes Test', GIT_AUTHOR_EMAIL: 'test@example.invalid',
       GIT_COMMITTER_NAME: 'Xerxes Test', GIT_COMMITTER_EMAIL: 'test@example.invalid'
     },
     stdout: 'pipe', stderr: 'pipe'
@@ -90,40 +91,24 @@ test('AMD ROCm probe parses rocm-smi JSON safely and skips system/empty entries'
   expect(parseRocmSmiJson('not-json')).toEqual([]); expect(parseRocmSmiJson('[]')).toEqual([])
 })
 
-test('Apple Silicon probe reports unified memory on darwin and refuses to fabricate on Intel Macs', async () => {
-  const appleRun: AcceleratorCommandRunner = async argv => {
-    if (argv[0] === 'sysctl' && argv[2] === 'machdep.cpu.brand_string') { return { exitCode: 0, stdout: 'Apple M3 Max\n' } }
-    if (argv[0] === 'sysctl' && argv[2] === 'hw.memsize') { return { exitCode: 0, stdout: String(64 * 1024 * 1024 * 1024) } }
-    if (argv[0] === 'vm_stat') {
-      return {
-        exitCode: 0,
-        stdout: [
-          'Mach Virtual Memory Statistics: (page size of 16384 bytes)', 'Pages free:                               100000.',
-          'Pages active:                             655360.', 'Pages wired down:                         262144.',
-          'Pages occupied by compressor:             131072.'
-        ].join('\n'),
-      }
-    }
-    return { exitCode: 127, stdout: '' }
+test('Windows probes local GPU tools without claiming unavailable devices', async () => {
+  const commands: string[] = [], environments: Readonly<Record<string, string>>[] = []
+  const result = await createAcceleratorProbeHost({
+    platform: 'win32', env: { PATH: 'C:\\untrusted', API_KEY: 'synthetic' },
+    run: async (argv, { env }) => {
+      commands.push(argv[0]!)
+      environments.push(env)
+      return { exitCode: 127, stdout: '' }
+    },
+  })()
+  expect(commands).toEqual(['nvidia-smi', 'rocm-smi'])
+  expect(environments).toHaveLength(2)
+  for (const env of environments) {
+    expect(env.PATH).toContain('System32')
+    expect(env.PATH).not.toContain('untrusted')
+    expect(env.API_KEY).toBeUndefined()
   }
-  const appleProbe = createAcceleratorProbeHost({ run: appleRun, platform: 'darwin', env: {} }); const appleResult = await appleProbe()
-  expect(appleResult.available).toBe(true); expect(appleResult.host_platform).toBe('darwin'); expect(appleResult.probed).toContain('apple-silicon')
-  expect(appleResult.accelerators).toEqual([
-    { vendor: 'apple', kind: 'gpu', index: 0, name: 'Apple M3 Max', unified_memory: true, memory_used_mib: 16384, memory_total_mib: 65536 },
-  ])
-  expect(parseVmStatUsedBytes('invalid output')).toBeUndefined()
-  const intelRun: AcceleratorCommandRunner = async argv => {
-    if (argv[0] === 'sysctl' && argv[2] === 'machdep.cpu.brand_string') { return { exitCode: 0, stdout: 'Intel(R) Core(TM) i9-9880H CPU @ 2.30GHz\n' } }
-    return { exitCode: 127, stdout: '' }
-  }
-  const intelResult = await createAcceleratorProbeHost({ run: intelRun, platform: 'darwin', env: {} })(); expect(intelResult.available).toBe(false)
-  expect(intelResult.accelerators).toEqual([])
-
-  if (process.platform === 'darwin' && process.arch === 'arm64') {
-    const liveResult = (await createAcceleratorProbeHost()()) as AcceleratorProbeResult; expect(liveResult.available).toBe(true)
-    expect(liveResult.host_platform).toBe('darwin'); const apple = liveResult.accelerators.find(device => device.vendor === 'apple')
-    expect(apple).toBeDefined(); expect(apple?.unified_memory).toBe(true); expect(apple?.memory_total_mib).toBeGreaterThan(0)
-  }
+  expect(result).toMatchObject({ available: false, host_platform: 'win32', accelerators: [] })
 })
 
 test('Google TPU detection uses local /dev/accel* and explicit env metadata without cloud metadata calls', async () => {

@@ -6,6 +6,7 @@ author: Orchestra Research
 dependencies: [openai-whisper, transformers, torch]
 tags: [Whisper, Speech Recognition, ASR, Multimodal, Multilingual, OpenAI, Speech-To-Text, Transcription, Translation, Audio Processing]
 ---
+<!-- Modified for the Windows edition. -->
 
 # Whisper - Robust Speech Recognition
 
@@ -45,7 +46,6 @@ OpenAI's multilingual speech recognition model.
 pip install -U openai-whisper
 
 # Requires ffmpeg
-# macOS: brew install ffmpeg
 # Ubuntu: sudo apt install ffmpeg
 # Windows: choco install ffmpeg
 ```

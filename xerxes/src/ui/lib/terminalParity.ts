@@ -1,12 +1,12 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { detectVSCodeLikeTerminal, type FileOps, isRemoteShellSession, shouldPromptForTerminalSetup } from './terminalSetup.js'
 
-export type MacTerminalHint = { key: string; message: string; tone: 'info' | 'warn' }
-export type MacTerminalContext = { isAppleTerminal: boolean; isRemote: boolean; isTmux: boolean; vscodeLike: null | 'cursor' | 'vscode' | 'windsurf' }
+export type TerminalHint = { key: string; message: string; tone: 'info' | 'warn' }
+export type TerminalContext = { isRemote: boolean; isTmux: boolean; vscodeLike: null | 'cursor' | 'vscode' | 'windsurf' }
 
-export const detectMacTerminalContext = (env: NodeJS.ProcessEnv = process.env): MacTerminalContext => ({
-  isAppleTerminal: (env['TERM_PROGRAM'] ?? '') === 'Apple_Terminal' || Boolean(env['TERM_SESSION_ID']),
+export const detectTerminalContext = (env: NodeJS.ProcessEnv = process.env): TerminalContext => ({
   isRemote: isRemoteShellSession(env),
   isTmux: Boolean(env['TMUX']),
   vscodeLike: detectVSCodeLikeTerminal(env),
@@ -15,14 +15,10 @@ export const detectMacTerminalContext = (env: NodeJS.ProcessEnv = process.env): 
 export async function terminalParityHints(
   env: NodeJS.ProcessEnv = process.env,
   options?: { fileOps?: Partial<FileOps>; homeDir?: string; platform?: NodeJS.Platform },
-): Promise<MacTerminalHint[]> {
-  const ctx = detectMacTerminalContext(env), hints: MacTerminalHint[] = [], platform = options?.platform ?? process.platform
+): Promise<TerminalHint[]> {
+  const ctx = detectTerminalContext(env), hints: TerminalHint[] = [], platform = options?.platform ?? process.platform
   if (ctx.vscodeLike && (await shouldPromptForTerminalSetup({ env, fileOps: options?.fileOps, homeDir: options?.homeDir, platform }))) {
-    const bindingHint = platform === 'win32' ? 'Ctrl+Enter / Ctrl+Z undo' : 'Cmd+Enter / undo'
-    hints.push({ key: 'ide-setup', tone: 'info', message: `Detected ${ctx.vscodeLike} terminal · run /terminal-setup for best ${bindingHint} parity` })
-  }
-  if (ctx.isAppleTerminal) {
-    hints.push({ key: 'apple-terminal', tone: 'warn', message: 'Apple Terminal detected · use /paste for image-only clipboard fallback, and try Ctrl+A / Ctrl+E / Ctrl+U if Cmd+←/→/⌫ gets rewritten' })
+    hints.push({ key: 'ide-setup', tone: 'info', message: `Detected ${ctx.vscodeLike} terminal · run /terminal-setup for best Ctrl+Enter / Ctrl+Z undo parity` })
   }
   if (ctx.isTmux) {
     hints.push({ key: 'tmux', tone: 'warn', message: 'tmux detected · clipboard copy/paste uses passthrough when available; allow-passthrough improves OSC52 reliability' })

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 import { createElement } from 'react'
@@ -7,15 +8,15 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { initialHubState } from '../src/client/hubStore.js'
 import { AutopilotPanel } from '../src/desktop/renderer/AutopilotPanel.js'
 import { ChannelsCard } from '../src/desktop/renderer/ChannelsPanel.js'
-import { MacPermissionsView } from '../src/desktop/renderer/MacPermissionsPanel.js'
+import { WindowsPermissionsCard } from '../src/desktop/renderer/WindowsPermissionsPanel.js'
 import { WatchPanel } from '../src/desktop/renderer/WatchPanel.js'
 import { Store } from '../src/desktop/renderer/store.js'
 
-test('an initial macOS permissions failure has an alert and usable Retry, not an endless spinner', () => {
-  const noop = () => {}
-  const html = renderToStaticMarkup(createElement(MacPermissionsView, { available: true, state: undefined, busy: null, error: 'Host unavailable', onOpen: noop, onRequest: noop, onRecheck: noop, onRemind: noop, onRelaunch: noop }))
-  for (const s of ['role="alert"', 'Host unavailable', 'Retry']) expect(html).toContain(s)
-  expect(html).not.toContain('Checking permissions…')
+test('Windows privacy links explain the two permission groups and disable missing native handlers', () => {
+  const html = renderToStaticMarkup(createElement(WindowsPermissionsCard))
+  expect(html).toContain('Microphone privacy')
+  expect(html).toContain('Windows Settings')
+  expect(html.match(/disabled=""/g)).toHaveLength(2)
 })
 
 test('channel refresh owns pending/error feedback, preserves rows on failure, and latest refresh wins', async () => {

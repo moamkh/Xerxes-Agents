@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { join } from 'node:path'
 
@@ -106,7 +107,6 @@ test('the card report names what set each value', () => {
   for (const s of [
     'LM Studio ternary-bonsai-2-27b-mlx (needs 16 GiB)',
     'llama-server Ternary-Bonsai-2-27B-Q2_0.gguf (needs 20 GiB and llama.cpp b11555+',
-    'mlx_lm.server prism-ml/Ternary-Bonsai-2-27B-mlx-2bit (needs 16 GiB and mlx-lm 0.32.2+)',
   ]) expect(byName['Local builds']?.card).toContain(s)
 })
 

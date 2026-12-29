@@ -1,16 +1,17 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { afterEach, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 
-import { appleSpeechRunner, desktopDictation, transcribeDictation, voiceOptions } from '../src/desktop/main/voice.js'
+import { desktopDictation, transcribeDictation, voiceOptions } from '../src/desktop/main/voice.js'
 import { matchingShortcuts } from '../src/desktop/renderer/Shortcuts.js'
 import { audibleRange, cleanTranscript, dictate, insertionAt, preferencesKey, readVoicePreferences, recordAudio, recordingLimitMs, speechPcm, type VoicePreferences } from '../src/desktop/renderer/voiceInput.js'
 import { VoiceSettings } from '../src/desktop/renderer/VoiceSettings.js'
 import { expectMarkupContainsAll } from './support/desktopHarness.js'
 
-const prefs: VoicePreferences = { engine: 'apple', language: 'en-US', microphone: '', dictionary: '', removeFillers: false, shortcut: 'auto' }
+const prefs: VoicePreferences = { engine: 'windows', language: 'en-US', microphone: '', dictionary: '', removeFillers: false, shortcut: 'auto' }
 const signal = new AbortController().signal
 const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
 const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
@@ -31,19 +32,19 @@ function setVoiceStorage(value: Record<string, unknown>): void {
 }
 
 test('voice settings, shortcut and test appear without opening a microphone', () => {
-  setNavigator('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
-  setVoiceStorage({ engine: 'apple', wake: true, backgroundWake: true, defaultsVersion: 2 })
-  expect(readVoicePreferences()).toMatchObject({ engine: 'apple', wake: true, backgroundWake: true })
+  setNavigator('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')
+  setVoiceStorage({ engine: 'windows', wake: true, backgroundWake: true, windowsWakeOptIn: true, defaultsVersion: 2 })
+  expect(readVoicePreferences()).toMatchObject({ engine: 'windows', wake: true, backgroundWake: true })
   const html = renderToStaticMarkup(<VoiceSettings />)
   expectMarkupContainsAll(html, ['Transcribe with', 'Words and corrections', 'Microphone', 'Test dictation', 'Off', 'I say', 'Write it as', 'Add row'])
   expect(html).not.toContain('<textarea')
   expect(html.match(/aria-label="Remove row /g)).toHaveLength(28)
   expect(html.match(/role="switch"/g)).toHaveLength(6)
   expectMarkupContainsAll(html, ['Let Artemis look at the screen when asked', 'Show captions in the floating panel'])
-  expectMarkupContainsAll(html, ['Background wake', 'Artemis or Xerxes', 'Wake detection stays on this Mac', 'Replies play aloud'])
+  expectMarkupContainsAll(html, ['Background wake', 'Artemis or Xerxes', 'Wake detection stays on this PC', 'Replies play aloud'])
   expect([...html.matchAll(/<h3[^>]*>([^<]*)/g)].map(m => m[1])).toEqual(['Live voice', 'Wake word', 'Dictation', 'Words and corrections'])
   expect(html).toContain('Live voice in Superagent')
-  expect(html.indexOf('aria-label="Voice sections"')).toBeLessThan(html.indexOf('class="voice-grid"'))
+  expect(html.indexOf('aria-label="Voice sections"')).toBeLessThan(html.indexOf('id="voice-heading-live"'))
   for (const section of ['live', 'wake', 'dictation', 'words']) {
     expect(html).toContain(`aria-controls="voice-heading-${section}"`)
     expect(html).toMatch(new RegExp(`<h3 id="voice-heading-${section}" tabindex="-1"`, 'i'))
@@ -51,11 +52,11 @@ test('voice settings, shortcut and test appear without opening a microphone', ()
   expect(html).toContain('built-in corrections')
   expect(html).toContain('Example:')
   expect(html).not.toContain('value="TeeTime"')
-  expect(matchingShortcuts('dictate', true)[0]?.items[0]?.keys).toBe('⌘⇧D')
-  expect(matchingShortcuts('Ctrl+Shift+D', false)[0]?.items[0]?.label).toContain('Dictate')
+  expect(matchingShortcuts('dictate')[0]?.items[0]?.label).toContain('Dictate')
+  expect(matchingShortcuts('Ctrl+Shift+D')[0]?.items[0]?.label).toContain('Dictate')
 })
 
-test('Windows keeps local, Parakeet, provider and explicit wake choices separate from Apple', () => {
+test('Windows keeps local, Parakeet, provider and explicit wake choices separate and rejects old engines', () => {
   setNavigator('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')
   setVoiceStorage({ engine: 'parakeet', wake: true, backgroundWake: true, windowsWakeOptIn: true, defaultsVersion: 2 })
   const saved = readVoicePreferences()
@@ -65,14 +66,14 @@ test('Windows keeps local, Parakeet, provider and explicit wake choices separate
   const html = renderToStaticMarkup(<VoiceSettings />)
   expectMarkupContainsAll(html, ['On this PC · Windows Speech', 'On this device · Parakeet (English)', 'Configured provider', 'Microphone and Ctrl+Shift+D', 'Background wake'])
   expect(html).toContain('voice-heading-wake')
-  expect(html).not.toContain('value="apple"')
+  expect(html).not.toContain('value="obsolete"')
 
-  setVoiceStorage({ engine: 'apple', wake: true, backgroundWake: true, defaultsVersion: 2 })
+  setVoiceStorage({ engine: 'obsolete', wake: true, backgroundWake: true, defaultsVersion: 2 })
   expect(readVoicePreferences()).toMatchObject({ engine: 'off', wake: false, backgroundWake: false })
   const stale = renderToStaticMarkup(<VoiceSettings />)
   expect(stale).toContain('Dictation and its shortcut are disabled.')
   expect(stale).not.toContain('id="voice-engine"')
-  expect(stale).not.toContain('value="apple"')
+  expect(stale).not.toContain('value="obsolete"')
   expect(stale).not.toContain('value="provider"')
 })
 
@@ -101,24 +102,30 @@ test('quiet clips are rejected and edges are trimmed with padding before local s
   expect(pcm[20000]).toBe(0)
 })
 
-test('local recognition uses only the bundled executable and rejects unknown engines and bad payloads', async () => {
-  const audio = { engine: 'apple', language: 'en-US', mediaType: 'audio/pcm', bytes: new Uint8Array([0, 1]) }, seen: unknown[] = []
-  const local = async (...args: unknown[]) => { seen.push(args); return 'local text' }
-  expect(await desktopDictation('check', audio, signal, {}, '/fixed', local)).toBe(true)
-  expect(await desktopDictation('transcribe', audio, signal, {}, '/fixed', local)).toBe('local text')
-  expect(seen).toEqual([['/fixed', 'en-US', signal], ['/fixed', 'en-US', signal, audio.bytes]])
+test('local recognition uses only Windows Speech and rejects unknown engines and bad payloads', async () => {
+  const audio = { engine: 'windows', language: 'en-US', mediaType: 'audio/pcm', bytes: new Uint8Array([0, 1]) }, seen: unknown[] = []
+  const local = {
+    async check(...args: unknown[]) { seen.push(args); return true as const },
+    async transcribe(...args: unknown[]) { seen.push(args); return 'local text' },
+  }
+  expect(await desktopDictation('check', audio, signal, {}, null, local)).toBe(true)
+  expect(await desktopDictation('transcribe', audio, signal, {}, null, local)).toBe('local text')
+  expect(seen).toEqual([['en-US', signal], [audio.bytes, 'en-US', signal]])
   for (const bad of [{ engine: 'other' }, { language: '--help' }, { mediaType: 'audio/webm' }, { bytes: new Uint8Array(1) }, { bytes: new Uint8Array(16000 * 2 * 302) }]) {
-    await expect(desktopDictation('transcribe', { ...audio, ...bad }, signal, {}, '/fixed', local)).rejects.toThrow()
+    await expect(desktopDictation('transcribe', { ...audio, ...bad }, signal, {}, null, local)).rejects.toThrow()
   }
   expect(seen).toHaveLength(2)
-  await expect(desktopDictation('check', audio, signal, {}, null, local)).rejects.toThrow('macOS 26')
-  await expect(desktopDictation('check', { engine: 'provider' }, signal, {}, '/fixed', local)).rejects.toThrow('XERXES_DICTATION')
+  await expect(desktopDictation('check', audio, signal, {})).rejects.toThrow('Windows Speech requires Windows')
+  await expect(desktopDictation('check', { engine: 'provider' }, signal, {}, null, local)).rejects.toThrow('XERXES_DICTATION')
 })
 
 test('local failure never calls the configured provider, options expose only hostname and model', async () => {
   const env = { XERXES_DICTATION_API_KEY: 'test-only', XERXES_DICTATION_BASE_URL: 'https://test:example@transcriber.invalid/v1?query=no' }
-  expect(voiceOptions(env, true)).toEqual({ apple: true, host: 'transcriber.invalid', model: 'whisper-1' })
-  await expect(desktopDictation('check', { engine: 'apple' }, signal, env, '/fixed', async () => { throw new Error('speech unavailable') })).rejects.toThrow('speech unavailable')
+  expect(voiceOptions(env)).toEqual({ host: 'transcriber.invalid', model: 'whisper-1' })
+  await expect(desktopDictation('check', { engine: 'windows' }, signal, env, null, {
+    async check() { throw new Error('speech unavailable') },
+    async transcribe() { throw new Error('unexpected transcription') },
+  })).rejects.toThrow('speech unavailable')
 })
 
 test('provider gets the selected language without dictionary or draft', async () => {
@@ -134,7 +141,7 @@ test('cancel pending preflight without opening the microphone or accepting stale
   const controller = new AbortController(), calls: string[] = []
   await expect(dictate(prefs, controller.signal, () => {}, async (action, data) => {
     calls.push(action)
-    if (action === 'check') { expect(data).toEqual({ engine: 'apple', language: 'en-US' }); controller.abort() }
+    if (action === 'check') { expect(data).toEqual({ engine: 'windows', language: 'en-US' }); controller.abort() }
     return true
   })).rejects.toThrow()
   expect(calls).toEqual(['check', 'cancel'])
@@ -168,7 +175,7 @@ test('synthetic recording releases the microphone before routing PCM or compress
   try {
     install('MediaRecorder', Recorder); install('OfflineAudioContext', Decoder)
     install('navigator', { mediaDevices: { getUserMedia: async () => { live = true; return { getAudioTracks: () => [], getTracks: () => [{ stop: () => { live = false } }] } } } })
-    for (const engine of ['apple', 'provider', 'windows'] as const) {
+    for (const engine of ['parakeet', 'provider', 'windows'] as const) {
       const flow: string[] = []
       const text = await dictate({ ...prefs, engine, dictionary: 'easy dell=EasyDeL' }, signal, step => {
         if (typeof step === 'string') flow.push(step); else { flow.push('recording'); step.stop() }
@@ -187,10 +194,19 @@ test('synthetic recording releases the microphone before routing PCM or compress
   }
 })
 
-test('warm local dictation skips redundant setup, rechecks new languages and invalidates on failure', async () => {
-  const calls: string[] = []
-  const run = appleSpeechRunner(async (_h, lang, _s, audio) => { calls.push(lang + (audio ? ' transcribe' : ' prepare')); if (lang === 'fr-FR' && audio) throw new Error('model unavailable'); return '' })
-  await run('/helper', 'en-US', signal); await run('/helper', 'en-US', signal); await run('/helper', 'en-US', signal, new Uint8Array(2))
-  await run('/helper', 'fr-FR', signal); await expect(run('/helper', 'fr-FR', signal, new Uint8Array(2))).rejects.toThrow('model unavailable'); await run('/helper', 'fr-FR', signal)
-  expect(calls).toEqual(['en-US prepare', 'en-US transcribe', 'fr-FR prepare', 'fr-FR transcribe', 'fr-FR prepare'])
+test('Windows Speech checks the selected language on every request and propagates errors', async () => {
+  const calls: unknown[] = []
+  const windows = {
+    async check(language: unknown) {
+      calls.push(language)
+      if (language === 'fr-FR') throw new Error('Language unavailable')
+      return true as const
+    },
+    async transcribe() { throw new Error('unexpected transcription') },
+  }
+  const check = (language: string) => desktopDictation('check', { engine: 'windows', language }, signal, {}, null, windows)
+  expect(await check('en-US')).toBe(true)
+  await expect(check('fr-FR')).rejects.toThrow('Language unavailable')
+  expect(await check('en-US')).toBe(true)
+  expect(calls).toEqual(['en-US', 'fr-FR', 'en-US'])
 })

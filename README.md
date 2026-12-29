@@ -1,333 +1,81 @@
-<div align="center">
+<!-- Modified for the Windows edition. -->
+# Xerxes Agents for Windows
 
-<img src="https://raw.githubusercontent.com/erfanzar/Xerxes-Agents/main/assets/logo-128.png" width="96" alt="Xerxes logo" />
+Use coding agents from PowerShell, the desktop app, or VS Code. The three clients share a local daemon, so you can open a terminal conversation in the desktop app, review its changes, and continue the task there.
 
-# Xerxes
+This is the **Windows x64 edition** maintained in [moamkh/Xerxes-Agents](https://github.com/moamkh/Xerxes-Agents/tree/windows). It builds on [Erfan Zare Chavoshi’s original project](https://github.com/erfanzar/Xerxes-Agents). This fork ships its own source, Windows packaging, and update configuration. Its maintained branch is `windows`.
 
-### One open-source workspace for every coding agent, on every machine
+## Start from PowerShell
 
-[![npm](https://img.shields.io/npm/v/%40xsimurgh%2Fxerxes-agents?logo=npm&color=cb3837)](https://www.npmjs.com/package/@xsimurgh/xerxes-agents)
-[![npm downloads](https://img.shields.io/npm/dm/%40xsimurgh%2Fxerxes-agents)](https://www.npmjs.com/package/@xsimurgh/xerxes-agents)
-[![Bun CI](https://github.com/erfanzar/Xerxes-Agents/actions/workflows/bun-ci.yml/badge.svg)](https://github.com/erfanzar/Xerxes-Agents/actions/workflows/bun-ci.yml)
-[![Bun 1.3.12+](https://img.shields.io/badge/Bun-1.3.12%2B-f9f1e1?logo=bun&logoColor=111)](https://bun.sh/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
-
-**Run Claude Code, Codex, Antigravity and Xerxes' own multi-agent swarms side by side, on your laptop or a remote SSH host, and follow the same live tasks from the desktop app, the terminal, VS Code or your phone.**
-
-[Install](#quick-start) · [Why Xerxes](#why-xerxes) · [Platforms](#platform-support) · [Capabilities](#capabilities) · [External ACP](#external-acp-runtimes) · [Immortals Swarms](#immortals-multi-agent-swarms) · [Docs](#documentation)
-
-</div>
-
-<!--
-  Demo slot. Record a 30–60 s clip (for example: start a Claude Code task on an SSH host
-  from your phone, then watch the swarm board update in Desktop), save it as
-  assets/screenshots/xerxes-demo.gif, and uncomment the block below.
-
-<p align="center">
-  <img src="assets/screenshots/xerxes-demo.gif" width="900" alt="Xerxes running Claude Code and an Immortals swarm across a laptop and an SSH host" />
-</p>
--->
-
-## Why Xerxes
-
-- **Every agent in one app.** Bind any thread to Claude Code, OpenAI Codex, Google Antigravity, a custom ACP agent or Xerxes' native agent, and switch runtimes mid-thread. History, file previews, diffs and approvals stay in one place.
-- **Every machine, every screen.** One daemon per machine owns the work. Desktop, terminal, VS Code and a paired phone show the same live tasks, including tasks on remote SSH hosts such as a GPU or TPU box, and work keeps running across reconnects.
-- **Multi-agent swarms built in.** Immortals swarms put a coordinator, workers and verifiers on a shared message board. Each worker can get its own git worktree or clone, and every surface shows the live board and graph.
-- **Open source and self-hosted.** Apache-2.0. Use your own API keys or subscriptions, or local models on any OpenAI-compatible server, such as Ollama, LM Studio, vLLM or eSurge. Commands run in a macOS Seatbelt or Linux bubblewrap sandbox, and credentials stay out of the repository.
-
-## Platform support
-
-| Surface | macOS | Linux | Windows |
-| --- | --- | --- | --- |
-| Desktop app | Apple silicon (`.dmg`) | Not yet | Experimental x64 (unsigned portable `.zip`) |
-| Terminal (CLI and OpenTUI) | Yes | Yes | Experimental |
-| VS Code extension | arm64, x64 | arm64, x64 | x64 |
-
-Phones and tablets pair through Xerxes Hub (`xerxes hub`) and run in the device's browser.
-
----
-
-## Quick start
-
-One-line install for macOS and Linux (needs `git` and `curl`; installs [Bun](https://bun.sh/) if it's missing). When it finishes, open a new terminal and run `xerxes`:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/erfanzar/Xerxes-Agents/main/scripts/install.sh | sh
-```
-
-### Desktop app (macOS / Windows)
-
-On macOS, download `Xerxes-Agents-<version>-macOS-arm64.dmg` from [GitHub Releases](https://github.com/erfanzar/Xerxes-Agents/releases/latest) and drag **Xerxes Agents.app** into `/Applications`.
-
-On Windows x64, run `bun install --frozen-lockfile`, `bun ./node_modules/electron/install.js`, then `bun run --cwd xerxes build:installer` from the repository root. Extract `xerxes/dist/Xerxes-Agents-<version>-Windows-x64.zip` and run `Xerxes Agents.exe`. This experimental package is unsigned.
-
-Windows features use the following local services.
-
-- **Voice** uses installed Windows Speech voices and recognizers. Enable wake-word listening explicitly in voice settings. Microphone access is required for live dictation.
-- **Codex login** uses an active Xerxes or Codex CLI sign-in on Windows. Run `xerxes auth login codex --browser` for a new ChatGPT login or `xerxes auth login codex --from-cli` to explicitly import your Codex CLI sign-in.
-- **Computer control** uses Windows UI Automation. In **Superagent → Controls → Safety**, turn on screen control. Native agents can capture a named foreground window and click, append text, set values or scroll on accessible controls. Private Superagent chat limits input to verified Notepad controls.
-- **Window sharing** limits access to one window for ten minutes. Select **Choose window**, pick the target and click **Share window**. Share only content you intend to show the provider. Keep the window restored and select it again if its title changes. **Stop sharing** returns to foreground control. **Turn off** revokes screen control.
-- **Keyboard and mouse** actions require a shared window. Native agents can send a shortcut, move the pointer, click, double-click, triple-click, right-click, middle-click, scroll with the wheel or drag inside the window. Each physical action needs your confirmation even with autonomy on. Xerxes brings the shared window forward. Keep your hands off the keyboard and mouse until the step finishes. Password fields, Windows key shortcuts and app switching are blocked.
-- **Autonomous commands** require Docker Desktop with Linux containers and the pinned image in [windowsCommandSandbox.ts](xerxes/src/security/windowsCommandSandbox.ts) cached locally. The sandbox mounts the workspace read-only, allows temporary files and disables networking.
-- **Desktop updates** require a matching Windows x64 release ZIP and a published SHA-256 digest. The updater validates the package before replacing the app and keeps the previous version for recovery.
-
-To test Windows UI Automation on an unlocked desktop with .NET Framework 4.x, run `bun xerxes/scripts/smokeWindowsComputerUse.ts`. It opens its own temporary test window. Leave the mouse and keyboard idle until it closes.
-
-To check a local package before installing it, run `bun xerxes/scripts/smokeDesktopDaemon.ts './xerxes/dist/Xerxes Agents-win32-x64'`. Windows tests of SSH setup also use the shell and Perl bundled with Git for Windows.
-
-### CLI & Terminal (OpenTUI)
-
-Requires [Bun 1.3.12 or newer](https://bun.sh/). Install [`@xsimurgh/xerxes-agents`](https://www.npmjs.com/package/@xsimurgh/xerxes-agents) globally:
-
-```bash
-bun add --global @xsimurgh/xerxes-agents
-# or
-npm install --global @xsimurgh/xerxes-agents
-
-xerxes
-```
-
-Or run without a global install:
-
-```bash
-bunx @xsimurgh/xerxes-agents
-# or
-npx --yes @xsimurgh/xerxes-agents
-```
-
-> **Package-name note:** install `@xsimurgh/xerxes-agents`, not `xerxes`. The unscoped npm package named `xerxes` is unrelated to this project.
-
-The package exposes three binaries: `xerxes` (interactive TUI & CLI), `xerxes-acp` (Agent Client Protocol server), and `xerxes-agents` (alias).
-
-### Install from `main`
-
-```bash
-# macOS / Linux
-curl -fsSL https://raw.githubusercontent.com/erfanzar/Xerxes-Agents/main/scripts/install.sh | sh
-```
-
-Re-running the same command fast-forwards and rebuilds a managed checkout under `${XERXES_INSTALL_DIRECTORY:-$HOME/.xerxes-bun}` and writes launchers to `${XERXES_BIN_DIRECTORY:-$HOME/.local/bin}` without killing active sessions.
+Install [Git for Windows](https://gitforwindows.org/) and [Bun](https://bun.sh/) 1.3.12 or newer. Run the following in a folder where you want to keep the checkout.
 
 ```powershell
-# Windows (PowerShell — writes xerxes.cmd and xerxes-acp.cmd under %LOCALAPPDATA%\Xerxes\bin)
-git clone https://github.com/erfanzar/Xerxes-Agents.git
-cd Xerxes-Agents
-./scripts/install.ps1
-```
-
-Or run directly from source:
-
-```bash
-git clone https://github.com/erfanzar/Xerxes-Agents.git
-cd Xerxes-Agents
+git clone --branch windows https://github.com/moamkh/Xerxes-Agents.git Xerxes-Agents-Windows
+Set-Location Xerxes-Agents-Windows
 bun install --frozen-lockfile
 bun run build
+bun run xerxes doctor
+```
+
+Choose a provider. For Codex, run `bun run xerxes auth login codex --browser` and finish the browser sign-in. To import an existing Codex CLI sign-in instead, use `bun run xerxes auth login codex --from-cli`. See the [configuration guide](docs/configuration-guide.md) for other providers and local models.
+
+```powershell
 bun run xerxes
 ```
 
-### VS Code extension
+For a single request, try `bun run xerxes "Explain the project layout"`. To see the available commands, run `bun run xerxes --help`. The [deployment guide](docs/deployment-guide.md) covers the optional `xerxes.cmd` and `xerxes-acp.cmd` launchers.
 
-Install the platform-specific `.vsix` (`darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64`, or `win32-x64`) from [GitHub Releases](https://github.com/erfanzar/Xerxes-Agents/releases/latest) via **Extensions → … → Install from VSIX…** (or from the VS Code Marketplace). It bundles Bun, shares sessions and providers with Desktop and CLI, opens diffs/files directly in VS Code, and supports **Send Selection to Xerxes** (`⌘⌥X` / `Ctrl+Alt+X`).
+## Desktop app
 
----
+Install the Electron binary once after installing the locked dependencies. To build and open the desktop app, run these commands from the repository root.
 
-## Capabilities
-
-| Area | Highlights |
-| --- | --- |
-| **Desktop Workspace** | Vibes & Neo visual styles, themed palettes & backdrops, Machine + Project grouped Sidebar V2 with inbox triage (pin/snooze/settle), 3-pane Provider/Model/Thinking/Permissions picker, Side Question (`/btw`), immediate **Steer now** (`⌘⏎`) & queued follow-ups, Files/Diff/Git/Terminal/Artifacts/Outputs tabs, and an embedded Browser with SSH port forwarding |
-| **External ACP Runtimes** | Switch any thread live between **Xerxes Native**, **Google Antigravity (`agy acp`)**, **Claude Code**, **OpenAI Codex**, or custom ACP commands with per-runtime model/thinking/mode controls, `ask_question` elicitation, Turbo auto-approve, and SSH ADC/API-key transfer |
-| **Immortals Swarms** | Native multi-agent swarms with a shared `#main` / custom channel message board, coordinator/worker/verifier/narrator/monitor roles, isolated git worktrees (`share` / `branch`), interactive Swarm Board & Graph, and synced Desktop/TUI/VS Code/Mobile surfaces |
-| **Native Terminal (OpenTUI)** | React 19 + OpenTUI renderer with streaming Markdown, thinking, compact tool trails, live Agents rail, Background Agent View (`Left` / `/background`), and live Terminals inspector (`F8` / `/terminals`) |
-| **Hub, Mobile & Channels** | Pair phones and tablets via Xerxes Hub (`xerxes hub`), run **XERXES Supervisor** across workspaces, connect **Slack** with one-click Sign in with Slack, and bridge **Telegram** or **Discord** gateways |
-| **SWE Tools & Generative UI** | Native `apply_patch`, `outline`, `test_discovery`, LSP symbol/diagnostic integration, working-set compaction, and sandboxed inline HTML & 3D widgets (`Xerxes3D`) |
-| **Security & Sandboxing** | Default `auto` policy with locked pre-existing inputs, macOS Seatbelt and Linux bubblewrap command sandboxes, prompt-injection scanning, explicit host ports, and zero credentials in source control |
-| **Persistent State & Cron** | Durable SQLite/FTS sessions with `/resume`, `/branch`, `/compact`, `/snapshot`, `/rollback`, tiered memory, and daemon-owned scheduled jobs (`/cron`) |
-
----
-
-## External ACP runtimes
-
-Click the runtime trigger in the Desktop composer (or run `/acp` in the TUI) to bind a session to an external agent runtime while keeping Xerxes's UI, session history, approvals, file previews, and remote SSH transport:
-
-- **Google Antigravity (`agy acp`)**:
-  - Defaults to **Turbo** mode (host auto-approval) with live model, thinking-level, boolean/grouped config option, and mode switching, plus mid-turn live steering and out-of-turn permission/elicitation handling.
-  - Strictly isolated thin-client ACP v1 transport: forwards only locally typed human messages verbatim to `agy acp` (no injected `XERXES.md` / `.xerxes/*` context, no Xerxes-composed turns or hidden git/retry/shell follow-up prompts, raw `@file` resources, and no Hub/schedule automation driving Antigravity).
-  - Full ACP protocol support: form & URL elicitations (`elicitation/complete`), granular per-option permission prompts, multi-file diffs & rich tool content blocks (`image`, `resource`, `resource_link`, `terminal`), live `tool_update` streaming, `usage_update` cost tracking, `authenticate` / `authMethods`, `session/list` & `session/fork`, and MCP server / `--add-dir` pass-through.
-  - Read-only projection of Antigravity swarms, artifacts, subagents, background `run_command` jobs, `schedule` timers, and `task-*.log` files into **Activity** and **Background**.
-  - Transfers user-owned Google Cloud ADC or Gemini API keys to remote SSH hosts over stdin without ever reading or exporting Antigravity's own Google sign-in.
-- **Claude Code** (`claude` stream-json) & **OpenAI Codex** (`codex` ACP) & **Custom ACP**:
-  - Strict runtime isolation keeps each runtime's own slash commands, skills, and capabilities clean without cross-leaking native Xerxes commands.
-
----
-
-## Immortals multi-agent swarms
-
-Run coordinated teams of agents directly inside any workspace (see [docs/swarm.md](docs/swarm.md)):
-
-- **Roles**: coordinator, authors/workers, verifiers, narrator, and stall monitor.
-- **Shared Message Board**: real-time `@mention` wakeups, channels, status snapshots, and live worker inspection.
-- **Worktree Isolation**: workers can share the workspace (`inherit`), get a shared-repo worktree (`share`), or run in an isolated clone (`branch`).
-- **Interactive Surfaces**: inspect the live **Swarm Board** and **Swarm Graph** in Desktop, TUI, VS Code, and Mobile.
-
----
-
-## Run it
-
-```bash
-# Interactive OpenTUI session
-xerxes
-
-# One-shot request
-xerxes "explain this repository"
-
-# Resume a persistent session
-xerxes --resume <session-id>
-
-# Pipe stdin for one-shot execution
-printf 'summarize the current project' | xerxes
-
-# Project-scoped JSON-RPC daemon
-xerxes daemon --project-dir .
-
-# Agent Client Protocol server over stdio
-xerxes acp --project-dir .
-
-# Subscription quota windows (Claude, Codex, Kimi Code, Z.ai)
-xerxes usage [provider]
-
-# Export a session transcript
-xerxes export [session]
-
-# Run a skill directly without opening the TUI
-xerxes skill <skill> [arguments]
-
-# Check installation, Bun, providers, and external runtimes
-xerxes doctor
+```powershell
+bun ./node_modules/electron/install.js
+bun run --cwd xerxes desktop
 ```
 
-### Everyday slash commands
+For a portable copy, run `bun run --cwd xerxes build:installer`. Extract the entire `xerxes/dist/Xerxes-Agents-<version>-Windows-x64.zip` to a new folder and run **Xerxes Agents.exe**. The local build is unsigned. Keep its runtime and resources together.
 
-```text
-/help                 show commands, plugins, and shortcuts
-/provider             create or switch provider profiles
-/model                choose a model and reasoning effort
-/acp                  connect, configure, or disconnect external ACP runtimes
-/btw <question>       ephemeral read-only side question without polluting chat
-/swarm                open or control Immortals multi-agent swarms
-/goal                 set or manage an iterative objective loop
-/plan [msg|off]       enter plan mode or steer planning
-/new                  start a fresh session
-/resume <id|name>     resume saved work
-/background [prompt]  detach into Agent View while the turn keeps running
-/agents               inspect active sub-agents and presets
-/terminals            inspect live background and interactive shells (F8)
-/skills               inspect discovered skills (/skill <name> to invoke)
-/permissions          select auto, accept-all (/yolo), manual, or plan
-/delegate             set delegation eagerness: off, auto (default), or eager
-/cron                 manage scheduled jobs
-/status               show runtime, context, and session status
-```
+- **Computer control** starts off. Enable it under **Superagent → Controls → Safety**. Use **Choose window → Share window** for keyboard shortcuts, mouse actions and dragging. The share expires after ten minutes. Each physical action needs a separate confirmation. [Read the control limits](docs/computer-control-status.md) before sharing sensitive windows.
+- **Voice** uses installed Windows voices and recognizers. Check microphone access in Windows settings before trying dictation. Wake-word listening is optional.
+- **Sandboxed commands** require Docker Desktop with Linux containers and the [pinned image](xerxes/src/security/windowsCommandSandbox.ts) cached locally. This sandbox disables networking and mounts the workspace read-only.
 
-In the Desktop composer while a turn is running, press **`Enter`** to queue a follow-up or **`⌘⏎` / `Ctrl+⏎`** (or click **Steer now** on the composer or any queued item) to interrupt the current step and steer immediately.
+## VS Code
 
----
+Run `bun run build:vscode` from the repository root. In VS Code, open the Command Palette with **Ctrl+Shift+P**, choose **Extensions: Install from VSIX…**, and select the `win32-x64.vsix` package under `xerxes/dist`.
 
-## Configure a provider
+## Update the Windows edition
 
-Run `/provider` in the TUI or open **Settings → Providers** in Desktop to configure API keys, subscription OAuth/ADC accounts, or local OpenAI-compatible servers (Ollama, LM Studio, vLLM, eSurge, etc.). Environment variables also work out of the box:
+Save local changes, check that `origin` points to `moamkh/Xerxes-Agents`, and run these commands on the `windows` branch.
 
-```bash
-export ANTHROPIC_API_KEY='…'
-# or OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY, XAI_API_KEY, ...
-xerxes
-```
-
-`XERXES_HOME` controls where Xerxes stores profiles, credentials, sessions, daemon sockets, and memory (defaults to `~/.xerxes`). Credentials always stay outside the repository. See [docs/configuration-guide.md](docs/configuration-guide.md).
-
----
-
-## Workspace customizations & extensions
-
-- **Instructions**: `XERXES.md`, `XERXES.local.md`, `AGENTS.md`, and `.xerxes/*.md` notes.
-- **Skills**: `SKILL.md` bundles discovered from `.xerxes/skills/`, `.agents/skills/`, `~/.xerxes/skills/`, and bundled skills.
-- **Agents & Commands**: specialist agent definitions in `.xerxes/agents/` & `.agents/`, and custom slash command templates in `.xerxes/commands/` (with `$ARGUMENTS` expansion).
-- **MCP & Plugins**: manage MCP servers (`/reload-mcp`) and workspace plugins (`/plugins`) directly from Desktop or TUI.
-- **Channels**: connect Slack from Desktop (**Settings → Hub & Slack**), or launch Telegram directly with `xerxes telegram --token "$TELEGRAM_BOT_TOKEN"`.
-
----
-
-## Architecture
-
-```text
-Desktop (Electron) · Terminal (OpenTUI) · VS Code · Mobile / Hub
-                             │
-                             │ v35 NDJSON JSON-RPC (local socket / SSH / Hub tunnel)
-                             ▼
-                        Bun Daemon
-     ├── Native Provider Routing (streaming, retries, caching, budgets)
-     ├── External ACP Bridges (Antigravity agy acp, Claude Code, Codex, custom)
-     ├── Immortals Swarm Host & Sub-agent Orchestrator
-     ├── Tool Registry, SWE Tools, LSP, Permissions & OS Sandbox (Seatbelt / bwrap)
-     ├── Durable SQLite/FTS Sessions, Replay, Compaction, Snapshots & Tiered Memory
-     └── Skills, MCP, Plugins, Channels (Slack/Telegram/Discord) & Cron Scheduler
-```
-
-Every surface consumes the same serializable daemon event vocabulary; the daemon guarantees a terminal event for every turn and keeps work running cleanly across reconnects and remote SSH hops.
-
----
-
-## Development
-
-```bash
+```powershell
+git switch windows
+git pull --ff-only origin windows
 bun install --frozen-lockfile
-
-# Full repository verification gate (repo checks, all 6 TS projects, runtime/TUI/mobile tests, builds)
-bun run verify
-
-# Targeted checks & builds
-bun run check                       # assertBunOnly + all 6 TypeScript projects
-bun run test:runtime                # Bun runtime & desktop unit/integration tests
-bun run test:ui                     # OpenTUI tests
-bun run --cwd xerxes test:mobile    # Mobile web tests
-bun run build                       # runtime + TUI + mobile bundles
-bun run --cwd xerxes build:desktop  # macOS .app; experimental Windows x64 package
-bun run --cwd xerxes build:installer # macOS .dmg; Windows experimental x64 unsigned portable ZIP
-bun run --cwd xerxes build:vscode   # VS Code .vsix extension
-bun run docs:build                  # Native Bun docs output
-git diff --check
+bun run build
 ```
 
-### Release validation
+Rebuild any desktop ZIP or VSIX you use. Desktop update checks use this fork’s releases and require a matching Windows ZIP with a valid SHA-256 digest. If no suitable release exists, use the source build above.
 
-```bash
+Maintainers can [review and integrate upstream updates](WINDOWS-MAINTENANCE.md) while keeping Windows-specific changes separate. The original project’s package registry and release downloads follow its own development cycle.
+
+## Verify a build
+
+```powershell
 bun run verify
-RELEASE_ROOT="$(mktemp -d)"
-PACKAGE_DIR="$RELEASE_ROOT/package"
-ARCHIVE="$RELEASE_ROOT/xerxes-agents-$(bun -p 'require("./package.json").version').tgz"
-bun run release:prepare -- --output "$PACKAGE_DIR"
-(cd "$PACKAGE_DIR" && bun pm pack --filename "$ARCHIVE" --ignore-scripts)
-bun run release:check -- --package "$PACKAGE_DIR" --archive "$ARCHIVE"
-bun run release:smoke -- "$ARCHIVE"
+bun run smoke
+bun run docs:build
 ```
 
----
+After building the desktop package, test its daemon with `bun xerxes/scripts/smokeDesktopDaemon.ts './xerxes/dist/Xerxes Agents-win32-x64'`. For live input tests, run `bun xerxes/scripts/smokeWindowsComputerUse.ts` on an unlocked desktop with .NET Framework 4.x. This opens a temporary test window. Leave the mouse and keyboard idle until it closes.
 
-## Documentation
+## Guides
 
-- [Desktop workspace](docs/desktop-workspace.md)
-- [Immortals swarms](docs/swarm.md)
-- [Hub protocol & remote access](docs/hub-protocol.md)
-- [XERXES Supervisor & Slack](docs/supervisor-slack.md)
-- [Configuration guide](docs/configuration-guide.md)
-- [Deployment guide](docs/deployment-guide.md)
-- [System architecture](docs/system-architecture.md)
-- [Testing guide](docs/testing-guide.md)
-- [Changelog](docs/changelog.md)
-- [Contributing](docs/contributing.md) & [AGENTS.md](AGENTS.md)
+[Desktop workspace](docs/desktop-workspace.md) · [Configuration](docs/configuration-guide.md) · [Immortals swarms](docs/swarm.md) · [Hub protocol](docs/hub-protocol.md) · [Architecture](docs/system-architecture.md) · [Testing](docs/testing-guide.md)
 
 ## Acknowledgements
+
+This Windows fork modifies Xerxes Agents by Erfan Zare Chavoshi and contributors. The source retains the original copyright notices and [Apache License 2.0](LICENSE).
 
 Xerxes' OpenTUI presentation was informed by [superagent-ai/grok-cli](https://github.com/superagent-ai/grok-cli) (MIT License).
 

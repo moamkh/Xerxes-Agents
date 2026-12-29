@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 
@@ -64,7 +65,7 @@ const COMPUTER_USE: ToolDefinition = {
 }
 
 test('live permissionModeProvider transitions update runSafety disposition and commandSandbox mid-turn', async () => {
-  let liveMode: PermissionMode = 'plan'; const fakeSandbox = { kind: 'seatbelt' } as unknown as BoundCommandSandbox
+  let liveMode: PermissionMode = 'plan'; const fakeSandbox = { kind: 'docker-desktop' } as unknown as BoundCommandSandbox
   const observedContexts: Array<BoundCommandSandbox | undefined> = []; const prompts: string[] = []
   const runSafety: RunSafetyPort = {
     toolDisposition: call => call.function.name === 'exec_command' ? 'allow' : undefined, commandSandbox: () => fakeSandbox, approved: () => undefined

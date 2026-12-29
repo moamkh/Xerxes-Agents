@@ -1,11 +1,12 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { useCallback, useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react'
 import { ImageThumbnail } from './ImageView.js'
 import { desktopError, record, text, type RpcRecord } from './desktopRpc.js'
 import { isVscodeHost } from './host.js'
 import { isWindowsPlatform } from './platform.js'
-import { isMacPlatform, localMachineLabel } from './runModeView.js'
+import { localMachineLabel } from './runModeView.js'
 import { WidgetFrame } from './WidgetFrame.js'
 import { PREVIEW_IMAGE_SCRIPT, previewImageRequests, readPreviewImages } from './filePreviewImages.js'
 
@@ -199,7 +200,7 @@ export const RichFilePreview = ({ preview, requestedSheet, chooseSheet, actions,
   : preview.kind === 'pdf' ? <PdfPreview preview={preview} /> : preview.kind === 'html' ? <HtmlPreview key={preview.path} preview={preview} localRoot={localRoot} /> : <Unavailable message={preview.message}>{actions}</Unavailable>
 
 export function FileActions({ path, cwd, remote, onError, onAction }: { path: string; cwd: string; remote: boolean; onError?: (message: string) => void; onAction?: () => void }): ReactElement {
-  const [error, setError] = useState(''), bridge = typeof window === 'undefined' ? undefined : window.xerxes, showLabel = isMacPlatform() ? 'Show in Finder' : isWindowsPlatform() ? 'Show in File Explorer' : 'Show in folder'
+  const [error, setError] = useState(''), bridge = typeof window === 'undefined' ? undefined : window.xerxes, showLabel = isWindowsPlatform() ? 'Show in File Explorer' : 'Show in folder'
   useEffect(() => { setError(''); onError?.('') }, [path, onError])
   const unavailable = remote ? `The file is on the SSH host, not on ${localMachineLabel()}` : !bridge?.fileAction || !cwd ? 'Update the app to open files from here' : ''
   const report = (msg: string): void => { if (onError) onError(msg); else setError(msg) }

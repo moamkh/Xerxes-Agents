@@ -11,17 +11,9 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+# Modified for the Windows edition.
 
-# Windows counterpart to install.sh: install the locked Bun workspace and the
-# production launchers.
-#
-# Deliberate differences from the shell installer, all of them Windows facts
-# rather than preferences:
-#   * Launchers are .cmd shims, because PATH entries on Windows are resolved
-#     through PATHEXT and an extensionless file is not executable.
-#   * PATH is persisted to the user environment via .NET rather than by appending
-#     to a shell rc file; cmd and PowerShell do not share one.
-#   * Running processes are found with Get-CimInstance, because there is no `ps`.
+# Windows edition. Install the locked workspace and the two native .cmd launchers.
 
 #Requires -Version 5.1
 [CmdletBinding()]
@@ -30,16 +22,17 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$RepositoryUrl = 'https://github.com/erfanzar/Xerxes-Agents.git'
+$RepositoryUrl = 'https://github.com/moamkh/Xerxes-Agents.git'
+$RepositoryBranch = 'windows'
 $InstallDirectory = if ($env:XERXES_INSTALL_DIRECTORY) {
   $env:XERXES_INSTALL_DIRECTORY
 } else {
-  Join-Path $env:USERPROFILE '.xerxes-bun'
+  Join-Path $env:USERPROFILE '.xerxes-windows'
 }
 $BinDirectory = if ($env:XERXES_BIN_DIRECTORY) {
   $env:XERXES_BIN_DIRECTORY
 } else {
-  Join-Path $env:LOCALAPPDATA 'Xerxes\bin'
+  Join-Path $env:LOCALAPPDATA 'Xerxes-Windows\bin'
 }
 
 # Presentation. Write-Host honours the host's colour capability and is a no-op for
@@ -150,9 +143,6 @@ function Install-BunIfMissing {
 
 function Initialize-BinDirectory {
   if (-not $BinDirectory) { Stop-WithError 'XERXES_BIN_DIRECTORY cannot be empty' }
-  if (-not [System.IO.Path]::IsPathRooted($BinDirectory)) {
-    Stop-WithError "XERXES_BIN_DIRECTORY must be an absolute path: $BinDirectory"
-  }
   # A launcher directory containing ';' would corrupt every PATH it is added to,
   # and one containing control characters cannot round-trip through the registry.
   if ($BinDirectory.Contains(';')) {
@@ -160,6 +150,9 @@ function Initialize-BinDirectory {
   }
   if ($BinDirectory -match '[\x00-\x1f]') {
     Stop-WithError 'XERXES_BIN_DIRECTORY cannot contain control characters'
+  }
+  if (-not [System.IO.Path]::IsPathRooted($BinDirectory)) {
+    Stop-WithError "XERXES_BIN_DIRECTORY must be an absolute path: $BinDirectory"
   }
   New-Item -ItemType Directory -Force -Path $BinDirectory | Out-Null
   return (Resolve-Path -LiteralPath $BinDirectory).ProviderPath
@@ -185,7 +178,7 @@ function Resolve-Source {
   if (Test-CheckoutRoot $localRoot) { return $localRoot }
 
   Assert-Command git
-  $expectedRemote = if ($env:XERXES_REPOSITORY_URL) { $env:XERXES_REPOSITORY_URL } else { $RepositoryUrl }
+  # The managed checkout always follows this fork. Explicit local sources never pull.
 
   if (Test-Path -LiteralPath $InstallDirectory) {
     $managedRoot = (Resolve-Path -LiteralPath $InstallDirectory).ProviderPath
@@ -193,28 +186,29 @@ function Resolve-Source {
       Stop-WithError "managed checkout is incomplete: $managedRoot"
     }
     # Refuse to touch a checkout that is not the one this installer manages, is
-    # not on main, or has local work. Updating it could destroy the user's edits.
+    # not on the Windows branch, or has local work. Updating it could destroy the user's edits.
     $actualRemote = (& git -C $managedRoot remote get-url origin 2>$null)
     if ($LASTEXITCODE -ne 0) { Stop-WithError "managed checkout has no origin remote: $managedRoot" }
-    if ($actualRemote.Trim() -ne $expectedRemote) {
-      Stop-WithError "managed checkout origin does not match ${expectedRemote}: $($actualRemote.Trim())"
+    if ($actualRemote.Trim() -cne $RepositoryUrl) {
+      Stop-WithError "managed checkout origin does not match $RepositoryUrl"
     }
     $branch = (& git -C $managedRoot symbolic-ref --quiet --short HEAD 2>$null)
     if ($LASTEXITCODE -ne 0) { Stop-WithError "managed checkout is detached; refusing to update: $managedRoot" }
-    if ($branch.Trim() -ne 'main') {
-      Stop-WithError "managed checkout is on $($branch.Trim()), expected main: $managedRoot"
+    if ($branch.Trim() -cne $RepositoryBranch) {
+      Stop-WithError "managed checkout is on $($branch.Trim()), expected ${RepositoryBranch}: $managedRoot"
     }
     $status = (& git -C $managedRoot status --porcelain --untracked-files=normal)
+    if ($LASTEXITCODE -ne 0) { Stop-WithError "could not check managed checkout status: $managedRoot" }
     if ($status) { Stop-WithError "managed checkout has local changes; refusing to update: $managedRoot" }
 
     Write-Info "updating native Bun source in $managedRoot"
-    & git -C $managedRoot pull --ff-only origin main
+    & git -C $managedRoot pull --ff-only --no-tags origin $RepositoryBranch | Out-Host
     if ($LASTEXITCODE -ne 0) { Stop-WithError "managed checkout cannot be fast-forwarded: $managedRoot" }
     return $managedRoot
   }
 
   Write-Info "cloning native Bun source into $InstallDirectory"
-  & git clone --depth 1 $expectedRemote $InstallDirectory
+  & git clone --depth 1 --single-branch --branch $RepositoryBranch --no-tags -- $RepositoryUrl $InstallDirectory | Out-Host
   if ($LASTEXITCODE -ne 0) { Stop-WithError "could not clone native Bun source into $InstallDirectory" }
   return (Resolve-Path -LiteralPath $InstallDirectory).ProviderPath
 }
@@ -281,6 +275,9 @@ function Warn-RunningXerxesProcesses {
 }
 
 function Invoke-Install {
+  if ($env:OS -ne 'Windows_NT' -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
+    Stop-WithError 'Xerxes Agents for Windows requires a Windows x64 PowerShell session.'
+  }
   Write-Banner
 
   Write-Info 'checking prerequisites'

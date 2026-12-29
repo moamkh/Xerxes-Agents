@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -102,8 +103,8 @@ describe('VS Code extension UI/UX fixes', () => {
 })
 
 describe('OpenTUI terminal UI/UX pure invariants', () => {
-  test('Apple Terminal light mode emits valid #rrggbb hex strings (never ansi256 / neon magenta) and primitives coerce defensively', () => {
-    const normalized = normalizeThemeForAnsiLightTerminal(LIGHT_THEME, { TERM_PROGRAM: 'Apple_Terminal' } as NodeJS.ProcessEnv, true)
+  test('ANSI terminal light mode emits valid #rrggbb hex strings (never ansi256 / neon magenta) and primitives coerce defensively', () => {
+    const normalized = normalizeThemeForAnsiLightTerminal(LIGHT_THEME, { TERM: 'xterm-256color' } as NodeJS.ProcessEnv, true)
     for (const [role, value] of Object.entries(normalized.color)) {
       expect(value, `role ${role} must not emit ansi256(...)`).not.toMatch(/^ansi256\(/i)
       expect(value, `role ${role} must be valid hex`).toMatch(/^#[0-9a-f]{6}$/i)

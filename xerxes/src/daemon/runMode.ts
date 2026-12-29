@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { atomicWriteTextSync } from '../core/atomicFs.js'
 import { protectNewWindowsPath } from '../security/windowsPrivate.js'

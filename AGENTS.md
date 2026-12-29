@@ -1,3 +1,4 @@
+<!-- Modified for the Windows edition. -->
 # AGENTS.md
 
 Xerxes (`@xsimurgh/xerxes-agents` v0.8.70) is a Bun-native (Bun 1.3.12+) strict TypeScript monorepo built around one global v35 JSON-RPC daemon serving OpenTUI, Electron Desktop, VS Code, Mobile PWA, Hub/Supervisor, Channels, and external ACP bridges.
@@ -21,7 +22,7 @@ Xerxes (`@xsimurgh/xerxes-agents` v0.8.70) is a Bun-native (Bun 1.3.12+) strict 
 | **Mobile PWA & Shared Client** | `xerxes/src/mobile/`, `xerxes/src/client/` | `xerxes/tsconfig.mobile.json` (`types: []`) | `bun run --cwd xerxes test:mobile` (`vitest.mobile.config.ts`) | `bun run --cwd xerxes build:mobile` |
 | **Hub, Supervisor & Slack Broker** | `xerxes/src/hub/`, `xerxes/src/slack-broker/` | `xerxes/tsconfig.json` (`hub/protocol.ts` also in `tsconfig.mobile.json`) | `bun test xerxes/test/hub*.test.ts xerxes/test/slackBroker.test.ts` | `bun run build:runtime` + `bun run --cwd xerxes build:mobile` |
 | **Examples** | `examples/` | `examples/tsconfig.json` | `bun test xerxes/test/rootExamples.test.ts` | `bunx tsc --noEmit -p examples/tsconfig.json` |
-| **Packaging, Docker & Releases** | `packaging/runtime/`, `Dockerfile`, `scripts/`, `xerxes/scripts/` | `xerxes/tsconfig.json` | `bun test xerxes/test/{containerDistribution,nativeWorkflowContract,installerParity}.test.ts` | `bun run release:prepare` / `release:check` / `release:smoke` |
+| **Windows Packaging & Releases** | `scripts/`, `xerxes/scripts/` | `xerxes/tsconfig.json` | `bun test xerxes/test/{containerDistribution,nativeWorkflowContract,installerParity}.test.ts` | `bun run release:prepare` / `release:check` / `release:smoke` |
 | **Evaluation Playground** | `xerxes/playground/`, `xerxes/scripts/realUseCheck.ts` | `xerxes/tsconfig.json` | `bun test xerxes/test/realUseCheck.test.ts` | `bun run real-use` / `playground:{warmup,hard}` |
 | **SWE Benchmark** | `xerxes/bench/swe/` | `xerxes/tsconfig.json` (`include` has `bench/**`) | `bun test xerxes/test/benchSwe*.test.ts` | `bun xerxes/bench/swe/cli.ts traps` (Tier 0, $0, CI; Tier 1/2 in `xerxes/bench/swe/README.md`) |
 | **Bundled Skills & Docs** | `xerxes/skills/` (119), `docs/` | `xerxes/tsconfig.json` | `bun test xerxes/test/bundledSkill*.test.ts` | `bun run docs:build` / `copyBundledSkills.ts` |
@@ -59,7 +60,7 @@ bun run docs:build                          # deterministic Markdown + AST-only 
 git diff --check
 
 # Desktop, VS Code & Release packaging
-bun run --cwd xerxes build:desktop          # build:runtime -> buildDesktop.ts -> packageDesktopMac.ts
+bun run --cwd xerxes build:desktop          # build:runtime -> buildDesktop.ts -> packageDesktopWindows.ts
 bun run build:vscode                        # build:runtime -> buildDesktop.ts -> buildVscode.ts (.vsix)
 bun run release:prepare -- --output <dir>   # then bun pm pack -> release:check -- --package <dir> --archive <tgz> -> release:smoke -- <tgz>
 bun run --cwd xerxes fix-license-headers    # normalizes `#` headers in .sh/.yml/.yaml/Dockerfile

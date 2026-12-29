@@ -3,10 +3,11 @@ name: email-inbox-triage
 description: Triage an inbox into a bounded queue of decisions — prioritize threads, draft replies safely, apply only approved mutations.
 version: 1.0.0
 author: Ben Barclay (benbarclay), Hermes Agent (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [email, inbox, triage, replies, productivity]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/email/email-inbox-triage/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # Email Inbox Triage
 

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { isRecord } from '../core/parse.js'
 import { planSpawn } from '../core/windowsSpawn.js'
 import { encodeLspMessage, LspMessageDecoder } from './framing.js'

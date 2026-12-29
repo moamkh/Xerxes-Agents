@@ -1,3 +1,4 @@
+<!-- Modified for the Windows edition. -->
 # Xerxes-Agents Repository Harness (`.agents/`)
 
 Shared developer harness discovered natively by both Antigravity and Xerxes (`projectWorkspace.ts`, `skills.ts`): domain rules, on-demand procedural skills, invocable commands, read-only specialist auditors, and deep lookup tables.
@@ -26,7 +27,7 @@ Shared developer harness discovered natively by both Antigravity and Xerxes (`pr
 - `.agents/rules/client-surfaces-and-hub.md` — 5 surface tsconfigs, `types: []` browser purity, Desktop/VS Code bridge, Hub v1, OpenTUI, CSS/WCAG AA, zero-DOM SSR tests.
 - `.agents/rules/design-system.md` — Paseo-aligned UI craft: tonal surface ladder, 3-tier typography, pill/segmented controls, normalized status/dot bands, hover/focus hygiene (`docs/design.md`).
 - `.agents/rules/acp-swarms-and-agents.md` — Antigravity/ACP isolation, Immortals swarms/worktrees/RPC boundary, subagents & `default/agent.yaml`, Goal Mode, Superagent A/B/C/D.
-- `.agents/rules/testing-packaging-and-ci.md` — Test runner routing, `bun run verify`, Bun-only & SHA-pinned CI, 9+4 version sync, `packaging/runtime`, skills/docs/examples/playground.
+- `.agents/rules/testing-packaging-and-ci.md` — Test runner routing, `bun run verify`, Bun-only & SHA-pinned CI, 9+4 version sync, `bun.lock`, skills/docs/examples/playground.
 
 ### Skills (`.agents/skills/`)
 - `.agents/skills/xerxes-verify/SKILL.md` — Tiered verification ladder from narrow checks/tests to CI gates.
@@ -35,7 +36,7 @@ Shared developer harness discovered natively by both Antigravity and Xerxes (`pr
 - `.agents/skills/xerxes-surfaces-dev/SKILL.md` — OpenTUI, Desktop, VS Code, Mobile PWA, Shared Client, and Hub/Supervisor/Slack.
 - `.agents/skills/xerxes-design-review/SKILL.md` — Paseo-aligned UI critique, redesign, hover/focus audit, and headless Electron visual QA.
 - `.agents/skills/xerxes-acp-and-swarms/SKILL.md` — External ACP bridges, Immortals swarms, subagents/worktrees, Goal Mode, Superagent.
-- `.agents/skills/xerxes-release-and-packaging/SKILL.md` — 9+4 version bumps, `packaging/runtime` sync, `.tgz` pack/check/smoke, Docker, DMG, VSIX.
+- `.agents/skills/xerxes-release-and-packaging/SKILL.md` — 9+4 version bumps, `bun.lock` sync, `.tgz` pack/check/smoke, Windows ZIP and VSIX.
 - `.agents/skills/xerxes-playground-and-docs/SKILL.md` — Eval suites (`playground:*`, `sweCli.ts`, `real-use`), bundled skills, docs, offline examples.
 
 ### Commands (`.agents/commands/`)

@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 export interface LlamaCppVersion { readonly build?: number; readonly version?: string }
 export type VersionCheck =
@@ -29,12 +30,11 @@ export function compareVersions(a: string, b: string): number {
 }
 
 export function checkLlamaCpp(found: LlamaCppVersion, minimum: { readonly build: number; readonly version: string }): VersionCheck {
-  if (found.build === undefined) return checkMlxLm(found.version, minimum.version)
+  if (found.build === undefined) return checkReleaseVersion(found.version, minimum.version)
   const label = `build ${found.build}${found.version === undefined ? '' : ` (${found.version})`}`
   return found.build >= minimum.build ? { ok: true, found: label } : { ok: false, reason: 'too-old', found: label }
 }
 
-export const parseMlxLmVersion = (text: string): string | undefined => /(?:^|\s)v?(\d+\.\d+\.\d+)/.exec(text.trim())?.[1]
-export const checkMlxLm = (found: string | undefined, minimum: string): VersionCheck =>
+const checkReleaseVersion = (found: string | undefined, minimum: string): VersionCheck =>
   found === undefined ? { ok: false, reason: 'unknown' }
     : compareVersions(found, minimum) >= 0 ? { ok: true, found } : { ok: false, reason: 'too-old', found }

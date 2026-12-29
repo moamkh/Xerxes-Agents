@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
@@ -71,7 +72,7 @@ const CONTENT_SEARCH_TOOLS = new Set(['GrepTool', 'Grep'])
 const NAME_GLOB_TOOLS = new Set(['GlobTool', 'Glob'])
 const PATH_KEYS = ['file_path', 'path', 'directory_path', 'directory', 'notebook_path', 'source', 'destination', 'output_path', 'repo_path'] as const
 const SEARCH_EXECUTABLES = new Set(['rg', 'ag', 'ack', 'fd', 'find', 'tar', 'zip', 'rsync'])
-const FOLD_CASE = process.platform === 'darwin' || process.platform === 'win32'
+const FOLD_CASE = process.platform === 'win32'
 
 const isExternalCodeTool = (name: string): boolean => { const l = name.toLowerCase(); return l.startsWith('mcp__') || l.startsWith('mcp_') || l.startsWith('plugin_') }
 const isDataProcessorWrite = (name: string, inputs: JsonObject): boolean => DATA_PROCESSOR_WRITE_OPERATIONS[name] !== undefined && inputs.operation === DATA_PROCESSOR_WRITE_OPERATIONS[name]

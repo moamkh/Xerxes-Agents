@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 import { createElement } from 'react'
@@ -7,7 +8,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 
 import { FileActions, PREVIEW_KINDS, previewReplyOf, renderedViewOf, requestKinds, requestPreview, RichFilePreview, shownNote, type RichPreview } from '../src/desktop/renderer/FilePreview.js'
 import { isWindowsPlatform } from '../src/desktop/renderer/platform.js'
-import { isMacPlatform } from '../src/desktop/renderer/runModeView.js'
 import { expectMarkupContainsAll } from './support/desktopHarness.js'
 import { previewImageRequests, readPreviewImages } from '../src/desktop/renderer/filePreviewImages.js'
 
@@ -102,7 +102,7 @@ test('unscoped HTML renders in an empty sandbox, images as data URLs, and unavai
 
 test('Open and platform-specific file reveal actions are offered on every file, and disabled with a reason on an SSH workspace', () => {
   const local = renderToStaticMarkup(createElement(FileActions, { path: './out/a.xlsx', cwd: '/work', remote: false }))
-  const showLabel = isMacPlatform() ? 'Show in Finder' : isWindowsPlatform() ? 'Show in File Explorer' : 'Show in folder'
+  const showLabel = isWindowsPlatform() ? 'Show in File Explorer' : 'Show in folder'
   expect(local).toContain('Open in default app'); expect(local).toContain(`>${showLabel}</button>`)
   expectMarkupContainsAll(renderToStaticMarkup(createElement(FileActions, { path: './out/a.xlsx', cwd: '/work', remote: true })), ['disabled=""', 'on the SSH host'])
 })

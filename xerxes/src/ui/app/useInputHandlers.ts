@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { useStore } from '@nanostores/react'
 import { useEffect, useRef } from 'react'
 
@@ -8,7 +9,7 @@ import { providerPromptCancelAnswer } from '../domain/providerPrompt.js'
 import type { ApprovalRespondResponse, ConfigSetResponse, SecretRespondResponse, SudoRespondResponse, VoiceRecordResponse } from '../gatewayTypes.js'
 import { isCompletionMenuVisible } from '../lib/completion.js'
 import { copyLatestAssistantMessage } from '../lib/copyText.js'
-import { isAction, isCopyShortcut, isMac, isVoiceToggleKey } from '../lib/platform.js'
+import { isAction, isCopyShortcut, isVoiceToggleKey } from '../lib/platform.js'
 import { computePrecisionWheelStep, initPrecisionWheel } from '../lib/precisionWheel.js'
 import { forceRedraw, useInput } from '../lib/terminalRuntime.opentui.js'
 import { computeWheelStep, initWheelAccelForHost } from '../lib/wheelAccel.js'
@@ -240,7 +241,6 @@ export function useInputHandlers(ctx: InputHandlerContext): InputHandlerResult {
       if (terminal.hasSelection) return void terminal.selection.copySelection()
       const inputSel = getInputSelection()
       if (inputSel && inputSel.end > inputSel.start) { inputSel.clear(); return }
-      if (isMac) return
     }
 
     if (isCtrl(key, ch, 'x')) {

@@ -3,10 +3,11 @@ name: unbroker
 description: Consent-gated workflow to find and remove a person's data from data-broker and people-search sites.
 version: 1.0.0
 author: SHL0MS (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [privacy, data-broker, opt-out, ccpa, gdpr, security]
 source: https://github.com/NousResearch/hermes-agent/tree/main/optional-skills/security/unbroker
 ---
+<!-- Modified for the Windows edition. -->
 
 # Unbroker
 

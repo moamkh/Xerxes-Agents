@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { afterEach, expect, test } from 'bun:test'
 import { Store } from '../src/desktop/renderer/store.js'
@@ -21,7 +22,7 @@ test('the update state and actions reach the window through the default bridge',
   expect(actions).toContain('state'); expect(push).toBeFunction()
   push!({ phase: 'current', version: '0.6.21' })
   expect(store.getSnapshot().appUpdate).toEqual({ phase: 'current', version: '0.6.21' })
-  push!({ phase: 'available', installable: true, release: { version: '0.6.22', notes: 'Fixes', pageUrl: 'https://github.com/erfanzar/Xerxes-Agents/releases/tag/v0.6.22' } })
+  push!({ phase: 'available', installable: true, release: { version: '0.6.22', notes: 'Fixes', pageUrl: 'https://github.com/moamkh/Xerxes-Agents/releases/tag/v0.6.22' } })
   expect(store.getSnapshot().appUpdate).toMatchObject({ phase: 'available', version: '0.6.22', installable: true })
   await store.appUpdateAction('dismiss'); expect(actions).toContain('dismiss')
   await store.appUpdateAction('check'); expect(store.getSnapshot().appUpdate).toEqual({ phase: 'current', version: '0.6.21' })

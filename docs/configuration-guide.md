@@ -1,84 +1,17 @@
+<!-- Modified for the Windows edition. -->
 # Configuration guide
 
-## macOS computer use
+## Windows computer use
 
-Agents see and control apps through CuaDriver only. Xerxes lazily opens one
-`cua-driver mcp` stdio connection per runtime. There is no other backend: the old
-`runtime.computer_use_backend` and `computer_use_jpeg_quality` settings are ignored.
-`runtime.computer_use_enabled: false` or `XERXES_COMPUTER_USE=off` turns the tool off.
+Screen control starts off. To grant access, open **Superagent → Controls → Safety** on the local desktop. An eligible native agent can inspect a named foreground window through Windows UI Automation. Use **Choose window → Share window** before sending a physical keyboard shortcut, click, scroll or drag. Each physical action requires a separate confirmation, including in autonomous mode. Leave the mouse and keyboard idle until the action finishes.
 
-Xerxes installs CuaDriver 0.84.1 in `/Applications` when its runtime starts, whether
-you use the terminal, Desktop or VS Code. `scripts/install.sh` installs it too. The
-download comes from CuaDriver's GitHub release and is placed only if its pinned
-checksum and its publisher's code signature match. A new install has usage reporting
-and update checks turned off. An older copy signed by the same publisher is updated
-and keeps its own settings; a newer copy is left alone. If the driver is still
-installing, the first screen-control call waits for it or reports why it failed. Run
-`xerxes install --cua-driver` to retry. Set `XERXES_AUTO_INSTALL_CUA_DRIVER=0` to stop
-automatic installs. Fully local mode never downloads it. The installer skips the
-managed driver if computer use is disabled or a custom driver is configured.
+Window sharing expires after ten minutes. Keep the target open and restored, and share it again if the title changes. **Stop sharing** ends the window-specific grant. **Turn off** revokes screen control. A model provider can receive captured content, so only share windows you intend to expose to it.
 
-Override the binary with an absolute `runtime.computer_use_cua_driver` path or
-`XERXES_CUA_DRIVER` (environment wins). Xerxes does not install or update a driver at
-a custom path. No PATH entry is required. CuaDriver owns its own Accessibility and
-Screen Recording permissions (`com.trycua.driver`), and only you can turn them on.
-Xerxes checks them each time its runtime starts, after an install, and before an agent
-first uses the tool. While one is off, it opens a window that walks you through both
-switches: Xerxes' own setup window when the Desktop app is running, otherwise CuaDriver's
-guide. Fully local mode and `XERXES_AUTO_INSTALL_CUA_DRIVER=0` both suppress this automatic startup window.
-To open it again, run `xerxes install --cua-driver` or use Settings › macOS permissions
-in Desktop. If the status is unreadable, use **Re-check**; an unknown status is not a grant.
-Driver calls time out after 30 seconds and can be cancelled. Xerxes can reconnect
-and retry a rejected read, but it never replays input after a disconnect. Runtime
-shutdown closes the MCP connection. Doctor checks for an executable file, not grants.
+- Set `runtime.computer_use_enabled` to `false` or `XERXES_COMPUTER_USE=off` to disable the tool.
+- Set `runtime.computer_use_max_edge` or `XERXES_COMPUTER_USE_MAX_EDGE` to limit the longest image edge in pixels. The default is 1,568, and accepted values range from 256 to 8,192.
+- Use an interactive Windows session with Windows PowerShell 5.1. If an app exposes no accessible controls, request a fresh capture and review the available actions.
 
-**macOS permissions do not enable agent access.** Screen control starts off. The local
-owner can enable it in **Superagent › Controls › Safety**. Confirm individual actions
-on the connection that started the turn. Opt-in autonomy for native agents requires
-a verified private Desktop turn; a terminal or forwarded socket does not inherit it.
-Turning off Screen control cancels pending confirmations and withdraws pending setup
-requests from agents. It cannot undo an input already sent to an app.
-
-**Working alongside an agent.** Name the app the agent should use. You can keep
-working in a different app. Xerxes prefers background delivery. If an approved
-action can't be sent in the background, Xerxes can briefly bring the verified
-window to the foreground. An approval covers that possibility for the same action.
-It won't repeat input that may already have reached the app. A change of target,
-user takeover or loss of consent stops the action.
-
-A named capture never opens or raises an app. If the window is missing or needs
-focus, the agent can use `focus_app` to open or raise it, then capture again to
-check the document or tab. Two windows of the same app aren't separate workspaces:
-background typing, keys and untargeted scrolling require a single eligible window.
-For a specific scroll pane, use an element or window-local coordinates.
-
-Capture with `mode: som` (image + AX elements), `ax` (AX only), or `vision`
-(image only), optionally targeting an app name or bundle ID. Window captures use
-`computer_use_max_edge` / `XERXES_COMPUTER_USE_MAX_EDGE` (default 1568) and at most
-300 AX nodes; `max_elements` controls how many are displayed in the tool result.
-Element indices are Xerxes' 1-based references to opaque driver snapshot tokens,
-not the driver's zero-based indices. `click`, `type`, `set_value`, and `scroll`
-can target an element; capture again after an action before reusing indices.
-`capture_after: true` obtains a fresh snapshot after successful input, which also
-serves as the capture for the next input. In a result, `ok` means the input was sent;
-`outcome` is `verified` only when its effect was confirmed.
-
-For long documents, a named `ax` or `som` capture can show a page of unprotected
-static text. Follow the returned index and offset, for example
-`{"action":"capture","app":"Safari","mode":"ax","element":7,"text_offset":4096}`.
-Each page reads a fresh snapshot. Check the window and element again. A driver
-may truncate the text. If scrolling shows the same view or alternates between two
-views, switch to paging, Find, or a different pane rather than repeating the input.
-
-Coordinates are **pixels in the last returned image**, not macOS logical points.
-CuaDriver reverses Retina and image-size scaling itself, so Xerxes passes
-window-local image coordinates unchanged. Element-based drags use AX frame
-centers converted from screen points into that image's window-local pixels.
-A named capture never launches an app or falls back to another app. If it reports
-no usable window, open the intended window first. Only `focus_app` may launch the
-app. Without an app target or a usable window, `som` and `vision` can return a
-full-desktop image in native pixels for inspection. The native input guard still
-requires a window it can revalidate. `ax` never falls back to a screenshot.
+See [Windows computer control](computer-control-status.md) for action limits and troubleshooting.
 
 ## Hub
 
@@ -121,18 +54,18 @@ xerxes hub setup [--name "Erfan"] [--port 8737] [--no-service] [--no-pair]
 
 It reads the machine's tailnet name, turns on `tailscale serve` (printing the one approval
 link Tailscale requires and waiting for it), saves the HTTPS origin to
-`<XERXES_HOME>/hub/settings.json`, creates the owner, installs the Hub as a per-user
-background service (systemd user unit on Linux, launchd agent on macOS) and prints a phone
+`<XERXES_HOME>/hub/settings.json`, creates the owner, configures the Hub
+and prints a phone
 pairing link and QR. Running it again keeps the owner and refreshes the rest. Environment
 variables still override the saved settings.
 
 `setup` also writes a launcher `~/.xerxes/bin/xerxes` (mode 0755) that other machines use
 over ssh (`hub link`, `hub remote`).
 
-On each machine whose chats should appear (for example a Mac behind a home router):
+On each machine whose chats should appear (for example a PC behind a home router):
 
 ```sh
-xerxes hub link user@hub-host [--machine Mac] [--json] \
+xerxes hub link user@hub-host [--machine Workstation] [--json] \
   [--remote-xerxes '~/.bun/bin/bun ~/xerxes/dist/cli.js'] [--no-service]
 ```
 
@@ -275,17 +208,7 @@ value is reported and the default applies.
 **Desktop live voice** opens from the XERXES page. On first use the app
 downloads and verifies the local English speech models. It transcribes the
 microphone locally and sends the finished text to your configured XERXES
-model. On macOS, the default local voice is Miles from Gradium Phonon 31M
-English. Audio plays as the model generates it. If the helper or verified
-model is unavailable, the app falls back to installed Apple speech or local
-Kokoro. No voice provider key is needed.
-
-Mac builds use Cargo to compile the locked Rust helper in
-`xerxes/native/phonon`. Signed releases include the helper and its license
-notices. Developers without Cargo can still build with the fallback voice.
-To switch the speaker, change `PHONON_VOICE` in
-`xerxes/src/desktop/main/phononManifest.ts` and rebuild. Only the selected
-embedding downloads.
+model. Use an installed Windows voice for playback. Review the selected microphone, language and dictation options under **Settings → Voice**.
 
 In your private thread, Auto can start eligible actions you request by voice
 when it is active for that workspace. XERXES announces the action as it starts.
@@ -629,8 +552,8 @@ run. Each mode is a combination of settings the runtime already has:
   the app says so.
 - **Seeing where a task ran:** every provider round is charged to its task: the main agent's,
   each subagent's and each advisor call (with the bytes it sent). In Hybrid the desktop composer
-  shows the split ("35% on this Mac"), and **Usage** opens with the task model by model: role, on
-  this Mac or in the cloud, calls, tokens and cloud cost. The terminal UI's `/usage` prints the
+  shows the split ("35% on this PC"), and **Usage** opens with the task model by model: role, on
+  this PC or in the cloud, calls, tokens and cloud cost. The terminal UI's `/usage` prints the
   same lines. Shares are by tokens processed.
 - **RPC:** `run_mode.get` and `run_mode.set` (`mode`, and optionally `worker_profile`: the main
   profile, which is the lead in Hybrid); `local.status`, `local.setup` (optionally `then_mode`:
@@ -690,26 +613,11 @@ llama-server.
    - **The 27B:** downloads the `Q2_0` GGUF (7.6 GB), which stock llama.cpp runs from build b11555
      (release v0.7.0). Prism's smaller `PQ2_0` and `PTQ1_0` packings still need its fork; pass one
      with `--model-file`.
-   - **Finding the binary:** `llama-server` is found on `PATH`, then in `/opt/homebrew/bin`,
-     `/usr/local/bin`, `~/.local/bin` and `~/.lmstudio/bin`, so the desktop app finds it when
-     opened from Finder. Set `runtime.local.llama_server_path` (`XERXES_LOCAL_LLAMA_SERVER`) to
-     use another.
-2. **`mlx`** (Apple silicon only): supervises mlx-lm's `mlx_lm.server`, installed with
-   `uv tool install mlx-lm`.
-   - **The 27B:** downloads the 2-bit MLX pack (8.6 GB) into a folder under the models directory.
-     mlx-lm runs it from 0.32.2, the first release with its model type (`prism_hadamard_qwen35`).
-   - **Request shape:** one request at a time and two prompt caches, so cached prompts don't
-     crowd the weights out of memory.
-   - **Model name:** the saved profile's model is the folder's path. `mlx_lm.server` treats any
-     other model name in a request as a new model to download.
-   - **Context window:** mlx-lm has no window setting. The window recorded for compaction is sized
-     from free memory and the model's `config.json`, as for llama-server.
-   - **Finding the binary:** `runtime.local.mlx_server_path` (`XERXES_LOCAL_MLX_SERVER`) points
-     at another `mlx_lm.server`. Its version is read from the `mlx_lm` command beside it.
-3. **`lmstudio`**: drives LM Studio's `lms` CLI. It starts LM Studio's server if it is not running,
+   - Add `llama-server.exe` to PATH or set `runtime.local.llama_server_path`
+     (`XERXES_LOCAL_LLAMA_SERVER`) to its full path.
+2. **`lmstudio`**: drives LM Studio's `lms` CLI. It starts LM Studio's server if it is not running,
    then runs `lms load <key> --context-length <n> --parallel 1 --gpu max --identifier <key> -y`.
-   Ternary local-model 2 27B's MLX pack has the key `ternary-bonsai-2-27b-mlx`. LM Studio runs it
-   with its own bundled runtime, so whether a model loads depends on LM Studio's version.
+   Model compatibility depends on the runtime bundled with LM Studio.
    - `--model-key <key>` loads any model from `lms ls` instead of the catalog choice.
    - `lms` is found on `PATH` or in `~/.lmstudio/bin`. Set `runtime.local.lms_path`
      (`XERXES_LOCAL_LMS`) to use another.
@@ -746,15 +654,12 @@ With either engine:
   - **llama-server** sizes it from the memory free when it starts: half of what is left after the
     weights and a 1 GiB reserve, divided by the cache one token needs, up to the model's own window.
     The cache per token comes from the GGUF header; a hybrid model such as Ternary local-model 2 27B
-    keeps a cache in only one layer in four (64 KiB per token). Free memory is the GPU's free VRAM,
-    macOS's free, inactive, speculative and purgeable pages, or Linux's `MemAvailable`. `setup`
+    keeps a cache in only one layer in four (64 KiB per token). Xerxes uses available GPU or system memory when it can be measured. `setup`
     and `start` print the window and why. If the header or free memory cannot be read, they say so
     and use the catalog's fixed window (16,384 for the 27B, sized for a 24 GB machine).
   - **LM Studio** gets the catalog's fixed window.
   An LM Studio model outside the catalog with no size set loads LM Studio's default window.
-  LM Studio does not apply `--context-length` to every model. On a 24 GB M4 Pro it loads Ternary
-  local-model 2 27B's MLX pack with 42,752 tokens whatever is asked, while stock models get the size
-  asked for. `setup` says when the loaded window differs and records the loaded one.
+  LM Studio can choose a different context size. `setup` says when the loaded window differs and records the loaded one.
 - **Window discovery:** neither engine reports its loaded window in `/v1/models`. For any profile
   whose base URL is on this machine (`localhost`, `127.0.0.1`, `::1`), the daemon asks the server
   each time it discovers models: on attach, in the model picker, and on refresh. It asks LM Studio's
@@ -784,8 +689,8 @@ With either engine:
   Sub-agents follow the same rule for their own model. Set `runtime.prompt_profile` (or
   `XERXES_PROMPT_PROFILE`, or the profile's `prompt_profile`) to `full` or `lean` to choose
   yourself.
-- **Sampling:** a local-model 2 model gets the sampling Prism publishes for it, wherever it runs. MLX
-  and llama.cpp servers, LM Studio included, don't read the model's `generation_config.json`, so a
+- **Sampling:** a local-model 2 model gets the sampling Prism publishes for it, wherever it runs.
+  llama.cpp servers, LM Studio included, don't read the model's `generation_config.json`, so a
   value Xerxes leaves out is the engine's default, not the model's.
   - With thinking on (the default), the 27B gets temperature 1.0, top_p 0.95, top_k 20, min_p 0,
     presence_penalty 0 and repetition_penalty 1.0. The 2B, 4B and 9B get the same with
@@ -942,14 +847,10 @@ permission mode. In `auto`, each session gets a safety floor for its working fol
   - `.git`, `node_modules` and virtual environments are never written without asking.
 - **Outputs:** a new file in the folder, or one the session created, is written
   without asking: `WriteFile`, `XlsxWriter`, `XlsxConvert`, `CSVProcessor` writes and edits.
-- **Commands:** `exec_command` runs in an OS sandbox without asking. The sandbox
-  reads anything and writes only the folder and a per-session temp folder (its
-  `TMPDIR`). It can't change, delete or rename inputs, and has no network.
-  - **Runners:** macOS uses Seatbelt (`sandbox-exec`), and also refuses requests to
-    other apps through LaunchServices or Apple events. Linux uses bubblewrap
-    (`bwrap`), which must be installed and allowed to create user namespaces.
-  - **Leaving the sandbox:** a call with `unsandboxed: true` (to download, or to
-    change an input the user asked about) asks first.
+- **Commands.** On Windows, the sandbox uses Docker Desktop with Linux containers.
+  The pinned image must already be cached locally. The container has no network
+  and mounts the workspace read-only. It can write temporary files inside the
+  container. Requests to run outside the sandbox require approval.
 - **No floor:** with no working sandbox, or a folder of more than 2,000 files, there
   are no locked inputs and commands ask as before. The run says why.
 - **One-shot runs** (`xerxes "prompt"` and `--resume`) can't ask, so they refuse

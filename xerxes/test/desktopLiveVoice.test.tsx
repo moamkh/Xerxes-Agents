@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -54,12 +55,13 @@ test('incomplete or malformed helper output is never accepted as a final result'
 
 test('stale audio and cancellation cannot mutate another take', async () => {
   let cancelled = 0
-  const stream = new LiveSpeech(() => {
+  const stream = new LiveSpeech()
+  const open = () => {
     let finish!: (value: string) => void
     const done = new Promise<string>(resolve => { finish = resolve })
     return { done, cancel() { cancelled++; finish('') }, async write() { return 'live' }, finish() { finish('complete'); return done } }
-  })
-  const run = (action: string, id: string) => stream.handle(action, { id }, '/bundled')
+  }
+  const run = (action: string, id: string) => stream.handle(action, { id, engine: 'parakeet' }, open)
   await run('stream-start', 'first')
   await run('stream-cancel', 'first')
   await run('stream-start', 'second')
@@ -166,7 +168,7 @@ test('the decision contour follows narrow and wide cards with rounded or square 
   }
 })
 
-test('Mac capture shows words during recording, flushes a short last frame and retries a broken stream locally', async () => {
+test('Parakeet capture shows words during recording, flushes a short last frame and retries a broken stream locally', async () => {
   const prior = new Map<string, PropertyDescriptor | undefined>()
   const install = (k: string, value: unknown) => { prior.set(k, Object.getOwnPropertyDescriptor(globalThis, k)); Object.defineProperty(globalThis, k, { configurable: true, value }) }
   let mic = false, port!: { onmessage?: (e: { data: Float32Array }) => void; close(): void }
@@ -180,7 +182,7 @@ test('Mac capture shows words during recording, flushes a short last frame and r
     for (const broken of [false, true]) {
       const flow: string[] = [], controller = new AbortController()
       let current: Recording | undefined
-      const result = dictate({ engine: 'apple', language: 'en-US', microphone: '', dictionary: '', removeFillers: false, shortcut: 'auto' }, controller.signal, step => {
+      const result = dictate({ engine: 'parakeet', language: 'en-US', microphone: '', dictionary: '', removeFillers: false, shortcut: 'auto' }, controller.signal, step => {
         if (typeof step === 'object') { current = step; flow.push(step.live ? 'live' : 'fallback') }
       }, async (action, data) => {
         if (action === 'stream-audio') { flow.push('audio ' + (data?.bytes as Uint8Array).byteLength); if (broken) throw new Error('stream interrupted'); return 'pending' }
@@ -197,7 +199,7 @@ test('Mac capture shows words during recording, flushes a short last frame and r
         current!.stop()
         expect(await result).toBe(broken ? 'local text' : 'finished')
         expect(mic).toBe(false)
-        expect(flow).toContain(broken ? 'apple retry 4480' : 'audio 640')
+        expect(flow).toContain(broken ? 'parakeet retry 4480' : 'audio 640')
       } finally { controller.abort(); await result.catch(() => {}) }
     }
   } finally {

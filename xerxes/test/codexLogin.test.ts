@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import type { ChildProcess, spawn as SpawnFn, SpawnOptions } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 
@@ -212,14 +213,12 @@ test('Windows opens the complete Codex authorize URL as one explorer.exe argumen
   expect(query.get('extras')).toBe('one&two+three')
 })
 
-test('Darwin and Linux retain their browser opener commands and options', () => {
+test('Codex refuses browser handoff on unsupported hosts', () => {
   const authorizeUrl = 'https://auth.example.test/oauth/authorize?state=state-123&code_challenge=pkce-challenge&extras=one%26two%2Bthree'
-  for (const [platformId, command] of [['darwin', 'open'], ['linux', 'xdg-open']] as const) {
+  for (const platformId of ['darwin', 'linux'] as const) {
     const { calls, spawn } = fakeSpawn()
-    expect(openExternalUrl(authorizeUrl, { spawn, platform: () => platformId })).toBe(true)
-    expect(calls).toEqual([{
-      command, args: [authorizeUrl], options: { detached: true, stdio: 'ignore' },
-    }])
+    expect(openExternalUrl(authorizeUrl, { spawn, platform: () => platformId })).toBe(false)
+    expect(calls).toEqual([])
   }
 })
 

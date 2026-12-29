@@ -3,10 +3,11 @@ name: humanizer
 description: Humanize text by stripping AI writing patterns and adding real voice.
 version: 1.0.0
 author: Nous Research (adapted for Xerxes)
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [writing, editing, humanize, creative]
 source: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/creative/humanizer/SKILL.md
 ---
+<!-- Modified for the Windows edition. -->
 
 # Humanizer: Remove AI Writing Patterns
 

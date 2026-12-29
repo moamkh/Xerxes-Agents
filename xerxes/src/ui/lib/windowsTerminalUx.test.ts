@@ -28,20 +28,16 @@ async function configuredKeys(platform: NodeJS.Platform): Promise<string[]> {
 }
 
 describe('Windows terminal key hints', () => {
-  it('uses explicit Windows labels while preserving macOS and Linux glyphs', () => {
+  it('keeps Windows labels when controlling a remote shell', () => {
     expect(pageUpKeyLabel('win32')).toBe('Ctrl+B')
     expect(pageDownKeyLabel('win32')).toBe('Ctrl+F')
     expect(pageKeyLabel('win32')).toBe('Ctrl+B/Ctrl+F')
     expect(shiftTabKeyLabel('win32')).toBe('Shift+Tab')
     expect(panelResizeKeyLabel('win32')).toBe('Shift+Ctrl+←/→')
-    for (const platform of ['darwin', 'linux'] as const) {
-      expect(pageKeyLabel(platform)).toBe('⌃b/⌃f')
-      expect(shiftTabKeyLabel(platform)).toBe('⇧Tab')
-      expect(panelResizeKeyLabel(platform)).toBe('⇧⌘/⌃←/→')
-    }
+    expect(pageKeyLabel('linux')).toBe('Ctrl+B/Ctrl+F')
   })
 
-  it('describes Windows copy, paste, editor, resize, and shell hints without Apple keys', () => {
+  it('describes Windows copy, paste, editor, resize, and shell hints without platform-specific glyphs', () => {
     const hints = hotkeysForPlatform('win32', { SSH_TTY: 'pts/0' })
     const rendered = JSON.stringify(hints)
     expect(rendered).not.toMatch(/Cmd|⌘|⌃|⇧|⌥/)
@@ -50,14 +46,14 @@ describe('Windows terminal key hints', () => {
     expect(rendered).toContain('Alt+V')
     expect(rendered).toContain('$VISUAL or $EDITOR')
     expect(rendered).toContain('!dir')
-    expect(JSON.stringify(hotkeysForPlatform('darwin'))).toContain('Cmd+C')
-    expect(JSON.stringify(hotkeysForPlatform('darwin'))).toContain('!ls')
+    expect(rendered).toContain('Ctrl+C')
+    expect(JSON.stringify(hotkeysForPlatform('linux'))).toContain('!ls')
   })
 })
 
 describe('Windows IDE terminal setup', () => {
   it('resolves platform-specific configuration paths and fails closed without APPDATA', () => {
-    expect(getVSCodeStyleConfigDir('Code', 'darwin', {}, '/Users/test')).toBe(join('/Users/test', 'Library', 'Application Support', 'Code', 'User'))
+    expect(getVSCodeStyleConfigDir('Cursor', 'win32', { APPDATA: tmpdir() })).toBe(join(tmpdir(), 'Cursor', 'User'))
     expect(getVSCodeStyleConfigDir('Code', 'win32', { APPDATA: 'C:\\Roaming' }, 'C:\\Users\\test')).toBe(join('C:\\Roaming', 'Code', 'User'))
     expect(getVSCodeStyleConfigDir('Code', 'win32', {}, 'C:\\Users\\test')).toBeNull()
   })
@@ -66,15 +62,15 @@ describe('Windows IDE terminal setup', () => {
     const keys = await configuredKeys('win32')
     expect(keys).toEqual(['shift+enter', 'ctrl+enter', 'ctrl+z', 'shift+ctrl+z'])
     expect(keys.some(key => key.includes('cmd+'))).toBe(false)
-    expect(await configuredKeys('darwin')).toEqual(['cmd+c', 'shift+enter', 'ctrl+enter', 'cmd+enter', 'cmd+z', 'shift+cmd+z'])
+    expect(await configuredKeys('linux')).toEqual(keys)
   })
 
-  it('explains the actual IDE bindings for each platform', async () => {
+  it('explains local bindings and never offers to edit an SSH server config', async () => {
     const fileOps = { readFile: async () => '[]' } as unknown as FileOps
     const windows = await terminalParityHints({ APPDATA: tmpdir(), TERM_PROGRAM: 'vscode' }, { fileOps, platform: 'win32' })
     expect(windows.find(hint => hint.key === 'ide-setup')?.message).toContain('Ctrl+Enter / Ctrl+Z undo parity')
     expect(windows.find(hint => hint.key === 'ide-setup')?.message).not.toContain('Cmd')
-    const mac = await terminalParityHints({ TERM_PROGRAM: 'vscode' }, { fileOps, platform: 'darwin' })
-    expect(mac.find(hint => hint.key === 'ide-setup')?.message).toContain('Cmd+Enter / undo parity')
+    const remote = await terminalParityHints({ TERM_PROGRAM: 'vscode', SSH_TTY: 'pts/0' }, { fileOps, platform: 'win32' })
+    expect(remote.map(hint => hint.key)).toEqual(['remote'])
   })
 })

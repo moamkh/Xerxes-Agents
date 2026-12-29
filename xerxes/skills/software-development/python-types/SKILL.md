@@ -3,9 +3,10 @@ name: python-types
 description: Proportionate, checker-backed typing for Python. Use when writing, refactoring, or reviewing typed Python, choosing between dataclass, Enum, Literal, NewType, TypedDict and Protocol, fixing mypy or pyright errors, or when code is over-typed (Any, cast, ignore comments, Protocols with one implementation, generic gymnastics).
 version: 1.0.0
 author: Xerxes Agent
-platforms: [linux, macos, windows]
+platforms: [windows]
 tags: [python, typing, mypy, pyright, design, dataclasses, protocol]
 ---
+<!-- Modified for the Windows edition. -->
 
 # Python Types
 

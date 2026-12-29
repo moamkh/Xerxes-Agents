@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -227,14 +228,14 @@ describe('source daemon build compatibility', () => {
   it('distinguishes Desktop-bundled daemons with spaces from source checkouts while matching their own install', () => {
     const sock = '/var/tmp/xerxes-home/.xerxes/daemon/global-2cdb10cdaa6c2c03.sock'
     const pid = '/var/tmp/xerxes-home/.xerxes/daemon/global-2cdb10cdaa6c2c03.pid'
-    const desktopEntry = '/Applications/Xerxes Agents.app/Contents/Resources/runtime/cli.js'
-    const desktopCommand = `/Applications/Xerxes Agents.app/Contents/Resources/bun ${desktopEntry} daemon --project-dir /work/Xerxes-Agents --socket ${sock} --pid-file ${pid}`
+    const desktopEntry = 'C:/Program Files/Xerxes Agents/resources/runtime/cli.js'
+    const desktopCommand = `"C:/Program Files/Xerxes Agents/resources/bun.exe" "${desktopEntry}" daemon --project-dir /work/Xerxes-Agents --socket ${sock} --pid-file ${pid}`
     const repoLaunch = { binary: 'bun', entryPath: '/work/Xerxes-Agents/xerxes/src/cli.ts', args: ['/work/Xerxes-Agents/xerxes/src/cli.ts', 'daemon', '--project-dir', '/work/Xerxes-Agents', '--socket', sock, '--pid-file', pid] } as const
-    const desktopLaunch = { binary: '/Applications/Xerxes Agents.app/Contents/Resources/bun', entryPath: desktopEntry, args: [desktopEntry, 'daemon', '--project-dir', '/work/Other', '--socket', sock, '--pid-file', pid] } as const
+    const desktopLaunch = { binary: 'C:/Program Files/Xerxes Agents/resources/bun.exe', entryPath: desktopEntry, args: [desktopEntry, 'daemon', '--project-dir', '/work/Other', '--socket', sock, '--pid-file', pid] } as const
 
-    expect(daemonCommandMatches(desktopCommand, repoLaunch, 'darwin')).toBe(false)
-    expect(parseDaemonCommandEntry(desktopCommand, repoLaunch, 'darwin')).toBe(desktopEntry)
-    expect(daemonCommandMatches(desktopCommand, desktopLaunch, 'darwin')).toBe(true)
+    expect(daemonCommandMatches(desktopCommand, repoLaunch, 'win32')).toBe(false)
+    expect(parseDaemonCommandEntry(desktopCommand, repoLaunch, 'win32')).toBe(desktopEntry)
+    expect(daemonCommandMatches(desktopCommand, desktopLaunch, 'win32')).toBe(true)
   })
 
   it('matches symlinks and Windows quoted sibling entries within the same install', () => {
@@ -272,7 +273,7 @@ describe('source daemon build compatibility', () => {
       const home = resolve('/tmp/xh-fallback'), base = join(home, 'daemon')
       process.env.XERXES_HOME = home
       const d = 'global-' + createHash('sha256').update(home, 'utf8').digest('hex').slice(0, 16)
-      expect(buildScopedDaemonPaths('058142acb7131513', 'darwin')).toEqual({ socketPath: `${base}/${d}-058142ac.sock`, pidPath: join(base, `${d}-058142ac.pid`) })
+      expect(buildScopedDaemonPaths('058142acb7131513', 'linux')).toEqual({ socketPath: `${base}/${d}-058142ac.sock`, pidPath: join(base, `${d}-058142ac.pid`) })
       expect(buildScopedDaemonPaths('058142acb7131513', 'win32')).toEqual({ socketPath: `\\\\.\\pipe\\xerxes-${d}-058142ac`, pidPath: join(base, `${d}-058142ac.pid`) })
     })
   })
