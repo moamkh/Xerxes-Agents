@@ -85,7 +85,7 @@ describe("native Bun workflow contracts", () => {
     expect(Object.keys(jobs)).toEqual(["windows"]);
     expect(record(jobs.windows, "Windows job")["runs-on"]).toBe("windows-latest");
     expect(parsed.permissions).toEqual({ contents: "read" });
-    expect(record(parsed.env, "env").BUN_VERSION).toBe("1.3.12");
+    expect(record(parsed.env, "env").BUN_VERSION).toBe("1.3.14");
     for (const event of ["push", "pull_request"]) {
       expect(record(record(parsed.on, "events")[event], event).branches).toEqual(["windows"]);
     }

@@ -3,8 +3,8 @@
 // Modified for the Windows edition.
 
 import { randomUUID } from 'node:crypto'
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { chmod, mkdir, readFile, rename, rm } from 'node:fs/promises'
+import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmod, mkdir, open, readFile, rename, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -25,8 +25,9 @@ export const expandHome = (path: string, home = homedir()): string =>
 export function atomicWriteTextSync(path: string, contents: string, options: AtomicWriteOptions = {}): void {
   mkdirSync(dirname(path), { recursive: true })
   const temp = `${path}.${process.pid}.${randomUUID()}.tmp`
+  const fd = openSync(temp, 'wx', options.mode ?? 0o666)
   try {
-    writeFileSync(temp, contents, { encoding: 'utf8', ...(options.mode === undefined ? {} : { mode: options.mode }) })
+    try { writeFileSync(fd, contents, 'utf8') } finally { closeSync(fd) }
     if (options.mode !== undefined) chmodSync(temp, options.mode)
     options.beforeRename?.(temp)
     renameSync(temp, path)
@@ -39,8 +40,9 @@ export const atomicWriteJsonSync = (path: string, value: unknown, options: Atomi
 export async function atomicWriteText(path: string, contents: string, options: AtomicWriteOptions = {}): Promise<void> {
   await mkdir(dirname(path), { recursive: true })
   const temp = `${path}.${process.pid}.${randomUUID()}.tmp`
+  const handle = await open(temp, 'wx', options.mode ?? 0o666)
   try {
-    await Bun.write(temp, contents)
+    try { await handle.writeFile(contents, 'utf8') } finally { await handle.close() }
     if (options.mode !== undefined) await chmod(temp, options.mode)
     options.beforeRename?.(temp)
     await rename(temp, path)

@@ -7,7 +7,7 @@ This is the **Windows x64 edition** maintained in [moamkh/Xerxes-Agents](https:/
 
 ## Start from PowerShell
 
-Install [Git for Windows](https://gitforwindows.org/) and [Bun](https://bun.sh/) 1.3.12 or newer. Run the following in a folder where you want to keep the checkout.
+Install [Git for Windows](https://gitforwindows.org/) and [Bun](https://bun.sh/) 1.3.14 or newer. Run the following in a folder where you want to keep the checkout.
 
 ```powershell
 git clone --branch windows https://github.com/moamkh/Xerxes-Agents.git Xerxes-Agents-Windows

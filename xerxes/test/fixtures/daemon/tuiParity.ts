@@ -1,6 +1,9 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 // Interactive acceptance host: real daemon, isolated storage, seeded evidence, no provider calls.
+// Modified for the Windows edition.
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { mkdtemp, mkdir, realpath } from 'node:fs/promises'
 import { DaemonServer } from '../../../src/daemon/server.js'
 import { InMemoryDaemonRuntime, type TurnRunner } from '../../../src/daemon/runtime.js'
@@ -10,7 +13,7 @@ import { DeclarativeToolForge } from '../../../src/extensions/declarativeForge.j
 import { AgentPresetRoster } from '../../../src/agents/presets.js'
 import { TerminalRegistry } from '../../../src/runtime/terminalRegistry.js'
 
-const home = await mkdtemp('/tmp/xerxes-tui-parity-')
+const home = await mkdtemp(join(tmpdir(), 'xerxes-tui-parity-'))
 process.env.XERXES_HOME = home
 await mkdir(home + '/workspace')
 const workspace = await realpath(home + '/workspace')

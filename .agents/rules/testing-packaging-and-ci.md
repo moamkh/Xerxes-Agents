@@ -16,7 +16,7 @@ Applies across all repository changes, release/packaging edits, `.github/workflo
 
 ## 2. Bun-Only Hygiene, Generated Catalogs & CI Contracts
 
-- **Pinned runtime**: Keep Bun pinned to `1.3.12` across `.github/workflows/bun-ci.yml`, and `xerxes/scripts/releasePackage.ts` (`engines.bun: ">=1.3.12"`).
+- **Pinned runtime**: Keep Bun pinned to `1.3.14` across `.github/workflows/bun-ci.yml`, and `xerxes/scripts/releasePackage.ts` (`engines.bun: ">=1.3.14"`).
 - **Bun-only gate (`bun run repo:check`)**: `assertBunOnly.ts` (`bunOnlyRepository.test.ts`) fails on ANY tracked or unignored `.py`, `.pyc`, or root Python metadata (`.pre-commit-config.yaml`, `.python-version`, `pyproject.toml`, `requirements.txt`, `setup.cfg`, `setup.py`, `uv.lock`).
 - **Image model catalog**: `check:image-catalog` (`generateImageModels.ts --check`) fails `typecheck` if `xerxes/src/images/imageModels.generated.json` drifts from `@earendil-works/pi-ai`; refresh via `bun run --cwd xerxes generate:image-catalog`.
 - **CI contracts (`nativeWorkflowContract.test.ts`)**: Pin every GitHub Action in `.github/workflows/` to an exact 40-char SHA + `# vN`, restrict permissions to `contents: read`, and ban Python/`npm publish` in workflows.

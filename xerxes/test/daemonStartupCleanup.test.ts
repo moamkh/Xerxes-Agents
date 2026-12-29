@@ -3,12 +3,14 @@
 
 import { expect, test } from "bun:test";
 import { mkdtemp, rm, stat } from "node:fs/promises";
+// Modified for the Windows edition.
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryDaemonRuntime } from "../src/daemon/runtime.js";
 import { DaemonServer } from "../src/daemon/server.js";
 
 test("failed listen preserves its error and can be stopped repeatedly", async () => {
-  const directory = await mkdtemp("/tmp/xerxes-startup-"); let shutdowns = 0; const runtime = new InMemoryDaemonRuntime()
+  const directory = await mkdtemp(join(tmpdir(), "xerxes-startup-")); let shutdowns = 0; const runtime = new InMemoryDaemonRuntime()
   runtime.shutdown = async () => { shutdowns++; };
   const server = new DaemonServer({
     socketPath: join(directory, "s".repeat(150)), runtime,
@@ -24,7 +26,7 @@ test("failed listen preserves its error and can be stopped repeatedly", async ()
 });
 
 test("concurrent shutdown drains and closes a listening daemon once", async () => {
-  const directory = await mkdtemp("/tmp/xerxes-startup-"); const socketPath = join(directory, "daemon.sock"); const runtime = new InMemoryDaemonRuntime()
+  const directory = await mkdtemp(join(tmpdir(), "xerxes-startup-")); const socketPath = join(directory, "daemon.sock"); const runtime = new InMemoryDaemonRuntime()
   let flushes = 0;
   let shutdowns = 0;
   runtime.flushSessions = async () => { flushes++; await Bun.sleep(10) };
@@ -39,7 +41,7 @@ test("concurrent shutdown drains and closes a listening daemon once", async () =
 });
 
 test("later startup failure retains the original error when cleanup also fails", async () => {
-  const directory = await mkdtemp("/tmp/xerxes-startup-"); const failure = new Error("webhook listener could not bind")
+  const directory = await mkdtemp(join(tmpdir(), "xerxes-startup-")); const failure = new Error("webhook listener could not bind")
   const cleanupFailure = new Error("webhook cleanup failed"); const socketPath = join(directory, "daemon.sock"); let shutdowns = 0
   const runtime = new InMemoryDaemonRuntime(); runtime.shutdown = async () => { shutdowns++; }
   const server = new DaemonServer({ socketPath, runtime, monitorWebhookServer: { start() { throw failure; }, async stop() { throw cleanupFailure; } } });

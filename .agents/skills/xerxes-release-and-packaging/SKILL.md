@@ -39,7 +39,7 @@ Checklist for version bumps, npm tarball staging, portable Windows x64 ZIPs and 
 ## Step 2: Sync `bun.lock` & CI Pins
 
 - Verify the runtime workspace version and dependencies using `nativeWorkflowContract.test.ts`.
-- Keep pinned Bun (`1.3.12`) aligned across `.github/workflows/bun-ci.yml`, and `xerxes/scripts/releasePackage.ts` (`engines.bun`).
+- Keep pinned Bun (`1.3.14`) aligned across `.github/workflows/bun-ci.yml`, and `xerxes/scripts/releasePackage.ts` (`engines.bun`).
 - Keep all GitHub Actions pinned to 40-char SHAs + `# vN` comments (`nativeWorkflowContract.test.ts`).
 
 ## Step 3: Verify, Stage, Pack, Check, Smoke & Dry-Run Publish

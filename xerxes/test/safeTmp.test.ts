@@ -3,6 +3,7 @@
 // Modified for the Windows edition.
 
 import { describe, expect, it } from 'bun:test'
+import { tmpdir } from 'node:os'
 import { existsSync, rmSync } from 'node:fs'
 import { mkdtempSafe, sanitizeDesktopInheritedEnv, sanitizeTmpdirEnv } from '../src/desktop/main/safeTmp.js'
 
@@ -10,13 +11,13 @@ describe('safeTmp', () => {
   it('strips missing TMPDIR/TEMP/TMP paths while keeping existing ones', () => {
     const env: NodeJS.ProcessEnv = {
       TMPDIR: '/nonexistent/xerxes-ephemeral-tmp-dir-12345',
-      TEMP: '/tmp',
+      TEMP: tmpdir(),
       TMP: '/nonexistent/xerxes-ephemeral-tmp-dir-67890',
     }
     sanitizeTmpdirEnv(env)
     expect(env.TMPDIR).toBeUndefined()
     expect(env.TMP).toBeUndefined()
-    expect(env.TEMP).toBe('/tmp')
+    expect(env.TEMP).toBe(tmpdir())
   })
 
   it('strips private vars of a parent Antigravity sandbox and leaves SSH session vars alone', () => {

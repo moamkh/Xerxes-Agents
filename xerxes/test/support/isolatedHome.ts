@@ -14,9 +14,17 @@
  */
 
 import { afterEach, beforeEach } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+
+// Hosted Windows sets TEMP to an 8.3 alias. Git, file URLs and daemon RPCs
+// report long paths, so use the same canonical root for fixtures and children.
+if (process.platform === 'win32') {
+  const temp = realpathSync.native(tmpdir())
+  process.env.TEMP = temp
+  process.env.TMP = temp
+}
 
 const home = mkdtempSync(join(tmpdir(), 'xerxes-test-home-'))
 process.env.XERXES_HOME = home

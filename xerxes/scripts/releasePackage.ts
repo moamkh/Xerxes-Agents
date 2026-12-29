@@ -10,7 +10,7 @@ import { errorMessage, REPO_ROOT } from './buildCommon.js'
 
 export const RELEASE_PACKAGE_FORMAT = 2
 export const RELEASE_PACKAGE_NAME = '@moamkh/xerxes-agents-windows'
-export const RELEASE_PACKAGE_MINIMUM_BUN_VERSION = '1.3.12'
+export const RELEASE_PACKAGE_MINIMUM_BUN_VERSION = '1.3.14'
 export const RELEASE_REQUIRED_TUI_DEPENDENCIES = Object.freeze(['@opentui/core', '@opentui/react', 'react'] as const)
 
 const RELEASE_PACKAGE_REPOSITORY = Object.freeze({ type: 'git', url: 'git+https://github.com/moamkh/Xerxes-Agents.git' })

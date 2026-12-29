@@ -119,7 +119,7 @@ describe('Hub voice model store', () => {
   })
 
   test('the file deadline includes time waiting for a download slot', async () => {
-    const f = await fixtureStore({ timeoutMs: 80, fetch: async () => { await Bun.sleep(45); return new Response(bytes) } }), selected = f.store.files('all').slice(0, 3)
+    const f = await fixtureStore({ timeoutMs: 700, fetch: async () => { await Bun.sleep(420); return new Response(bytes) } }), selected = f.store.files('all').slice(0, 3)
     const outcomes = await Promise.allSettled(selected.map(e => f.store.get(e)))
     expect(outcomes.slice(0, 2).every(r => r.status === 'fulfilled')).toBe(true); expect(outcomes[2]?.status).toBe('rejected')
     if (outcomes[2]?.status === 'rejected') expect(String(outcomes[2].reason)).toContain('timed out')

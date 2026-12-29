@@ -1,5 +1,6 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
+// Modified for the Windows edition.
 
 import type { Pointer } from 'bun:ffi'
 import { execFileSync } from 'node:child_process'
@@ -24,6 +25,7 @@ function openSecurity() {
     GetNamedSecurityInfoW: { args: [p, u, u, p, p, p, p, p], returns: u },
     ConvertSecurityDescriptorToStringSecurityDescriptorW: { args: [p, u, u, p, p], returns: i },
     ConvertStringSecurityDescriptorToSecurityDescriptorW: { args: [p, u, p, p], returns: i },
+    GetSecurityDescriptorOwner: { args: [p, p, p], returns: i },
     GetSecurityDescriptorDacl: { args: [p, p, p, p], returns: i },
     SetNamedSecurityInfoW: { args: [p, u, u, p, p, p, p], returns: u },
   }).symbols
@@ -62,6 +64,7 @@ function protectWithSystemTools(path: string, directory: boolean): void {
   if (!sid) throw new Error('Cannot identify the Windows user')
   const grant = directory ? ':(OI)(CI)F' : ':F'
   execFileSync(join(system, 'icacls.exe'), [path, '/inheritance:r', '/grant:r', '*' + sid + grant, '*S-1-5-18' + grant], options)
+  if (!windowsPrivate(path)) execFileSync(join(system, 'icacls.exe'), [path, '/setowner', '*' + sid], options)
 }
 
 /** Electron cannot use Bun FFI. Read the descriptor with a fixed script and
@@ -70,7 +73,7 @@ function electronDescriptor(file: string): { user: string; value: string } {
   const cmd = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
   const result = execFileSync(cmd, ['-NoProfile', '-NonInteractive', '-Command',
     "$ErrorActionPreference='Stop';[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;" +
-    "(Get-Acl -LiteralPath $env:XERXES_ACL_PATH).GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]'Owner,Access')",
+    "[IO.File]::GetAccessControl($env:XERXES_ACL_PATH).GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]'Owner,Access')",
   ], { env: { SystemRoot: process.env.SystemRoot, XERXES_ACL_PATH: localPath(file) }, windowsHide: true, timeout: 5000, encoding: 'utf8' })
   const [user, value] = result.trim().split(/\r?\n/)
   if (!user || !/^S-1-5-[0-9-]+$/.test(user) || !value) throw new Error('Cannot verify private Windows storage')
@@ -100,16 +103,32 @@ export function windowsPrivate(file: string, writableOnly = false): boolean {
 export function protectNewWindowsPath(file: string, directory = false): void {
   if (process.platform !== 'win32') return
   const checked = localPath(file)
-  if (typeof Bun === 'undefined') return protectWithSystemTools(checked, directory)
+  if (typeof Bun === 'undefined') {
+    protectWithSystemTools(checked, directory)
+    if (!windowsPrivate(checked)) throw new Error('Cannot verify private Windows storage')
+    return
+  }
   const { api, kernel, user, ptr } = security ??= openSecurity()
   const path = wide(checked), sd = slot(), acl = slot(), present = new Int32Array(1), defaulted = new Int32Array(1)
   const flags = directory ? 'OICI' : ''
-  const sddl = wide('D:P(A;' + flags + ';FA;;;' + user + ')(A;' + flags + ';FA;;;SY)')
+  // Elevated accounts can create objects owned by Administrators. Set the token
+  // user as owner and verify the protected ACL and owner together.
+  const owner = slot()
+  const sddl = wide('O:' + user + 'D:P(A;' + flags + ';FA;;;' + user + ')(A;' + flags + ';FA;;;SY)')
   if (!api.ConvertStringSecurityDescriptorToSecurityDescriptorW(ptr(sddl), 1, ptr(sd), null)) throw new Error('Cannot construct private Windows permissions')
   try {
-    if (!api.GetSecurityDescriptorDacl(address(sd), ptr(present), ptr(acl), ptr(defaulted)) || !present[0] || !address(acl) ||
-        api.SetNamedSecurityInfoW(ptr(path), 1, 0x80000004, null, null, address(acl), null) !== 0 || !windowsPrivate(file)) {
-      throw new Error('Cannot secure private Windows storage')
+    if (!api.GetSecurityDescriptorOwner(address(sd), ptr(owner), ptr(defaulted)) || !address(owner) ||
+        !api.GetSecurityDescriptorDacl(address(sd), ptr(present), ptr(acl), ptr(defaulted)) || !present[0] || !address(acl)) {
+      throw new Error('Cannot read private Windows permissions')
+    }
+    // A user with Modify may lack WRITE_OWNER until the new object's DACL
+    // grants full control. Restrict access first, then correct the owner if needed.
+    const aclCode = api.SetNamedSecurityInfoW(ptr(path), 1, 0x80000004, null, null, address(acl), null)
+    if (aclCode !== 0) throw new Error('Cannot protect Windows storage (code ' + aclCode + ')')
+    if (!windowsPrivate(checked)) {
+      const ownerCode = api.SetNamedSecurityInfoW(ptr(path), 1, 1, address(owner), null, null, null)
+      if (ownerCode !== 0) throw new Error('Cannot set private Windows storage owner (code ' + ownerCode + ')')
+      if (!windowsPrivate(checked)) throw new Error('Cannot verify private Windows storage')
     }
   } finally { kernel.LocalFree(address(sd)) }
 }

@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+// Modified for the Windows edition.
 import { afterEach, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import { mkdir, readdir, symlink } from 'node:fs/promises'
@@ -86,7 +87,9 @@ test('existing database gets dated, fenced, bounded recall and typed/voice keywo
   threads.append({ threadId, role: 'xerxes', text: 'Kyoto model' })
   threads.append({ threadId: 'shared', role: 'user', author, text: 'Kyoto team' })
   threads.append({ threadId: 'dot:k', role: 'user', author, text: 'Kyoto Satrap' })
-  const before = db.query('SELECT * FROM hub_supervisor_messages ORDER BY seq').all()
+  const beforeQuery = db.prepare('SELECT * FROM hub_supervisor_messages ORDER BY seq')
+  const before = beforeQuery.all()
+  beforeQuery.finalize()
   threads.close(); db.close()
   const f = fixture(path, [{ text: '', toolCalls: [toolCall('owner_message_search', { query: 'Kyoto " OR *' })] }, answer])
   f.age()
@@ -105,9 +108,12 @@ test('existing database gets dated, fenced, bounded recall and typed/voice keywo
   expect(f.abilities.notebook.list(scope)).toEqual([plan])
   const reopened = new Database(path)
   try {
-    expect(reopened.query('SELECT * FROM hub_supervisor_messages ORDER BY seq LIMIT ?').all(before.length)).toEqual(before)
+    const messages = reopened.prepare('SELECT * FROM hub_supervisor_messages ORDER BY seq LIMIT ?')
+    try { expect(messages.all(before.length)).toEqual(before) } finally { messages.finalize() }
     reopened.exec('CREATE VIRTUAL TABLE temp.words USING fts5vocab(main,hub_owner_fts,row)')
-    expect(reopened.query("SELECT term FROM words WHERE term IN ('hidden','fakesecret','xy12','generated')").all()).toEqual([])
+    const words = reopened.prepare("SELECT term FROM words WHERE term IN ('hidden','fakesecret','xy12','generated')")
+    try { expect(words.all()).toEqual([]) } finally { words.finalize() }
+    reopened.exec('DROP TABLE temp.words')
   } finally { reopened.close() }
   expect(f.errors).toEqual([])
 })

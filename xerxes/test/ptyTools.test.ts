@@ -31,7 +31,15 @@ test('pty_open keeps a shell alive and pty_write runs further commands on it', (
     expect(sessionId.startsWith('pty_')).toBe(true)
     const chars = windows ? 'echo mark-%XERXES_MARK%\r' : 'echo mark-$XERXES_MARK\n'
     const written = unwrap<{ stdout: string; running: boolean }>(await reg.execute(call('pty_write', { session_id: sessionId, chars, yield_time_ms: 2_000 }), OWNER))
-    expect(written.stdout).toContain('mark-alive')
+    // ConPTY can send the echoed input and the command result in separate reads.
+    // Poll with empty input so the command runs only once.
+    let output = written.stdout
+    for (let poll = 0; !output.includes('mark-alive') && poll < 6; poll++) {
+      const next = unwrap<{ stdout: string; running: boolean }>(await reg.execute(call('pty_write', { session_id: sessionId, chars: '', yield_time_ms: 500 }), OWNER))
+      expect(next.running).toBe(true)
+      output += next.stdout
+    }
+    expect(output).toContain('mark-alive')
     expect(written.running).toBe(true)
     expect(unwrap<{ sessions: { sessionId: string }[] }>(await reg.execute(call('pty_list', {}), OWNER)).sessions.map(s => s.sessionId)).toContain(sessionId)
     expect(unwrap<{ closed: boolean }>(await reg.execute(call('pty_close', { session_id: sessionId }), OWNER)).closed).toBe(true)

@@ -4,7 +4,7 @@ This guide is for maintainers of the Windows-only fork at `moamkh/Xerxes-Agents`
 
 ## One-time setup
 
-Use Windows PowerShell 5.1 or later, Git for Windows, and Bun 1.3.12 or later. Clone the fork and work from its repository root:
+Use Windows PowerShell 5.1 or later, Git for Windows, and Bun 1.3.14 or later. Clone the fork and work from its repository root:
 
 ```powershell
 git clone -b windows https://github.com/moamkh/Xerxes-Agents.git

@@ -1,6 +1,6 @@
 # Deploy the Windows edition
 
-Use [Git for Windows](https://gitforwindows.org/) and [Bun](https://bun.sh/) 1.3.12 or newer on Windows x64. From PowerShell, clone this fork and install the locked dependencies.
+Use [Git for Windows](https://gitforwindows.org/) and [Bun](https://bun.sh/) 1.3.14 or newer on Windows x64. From PowerShell, clone this fork and install the locked dependencies.
 
 ```powershell
 git clone --branch windows https://github.com/moamkh/Xerxes-Agents.git Xerxes-Agents-Windows

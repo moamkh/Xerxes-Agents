@@ -3,8 +3,9 @@
 // Modified for the Windows edition.
 
 import { protectNewWindowsPath } from '../security/windowsPrivate.js'
-import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { atomicWriteJson } from '../core/atomicFs.js'
 
 import { normalizeRelayOrigin } from '../client/relayProtocol.js'
 import { normalizeOrigin } from './identity/core.js'
@@ -65,11 +66,7 @@ export async function saveHubSettings(paths: Pick<HubPaths, 'stateDir'>, setting
   }
   validate(wire, 'Hub settings')
   await mkdir(paths.stateDir, { recursive: true, mode: 0o700 })
-  const path = hubSettingsPath(paths), temporary = `${path}.${process.pid}.${Date.now()}.tmp`
-  await writeFile(temporary, `${JSON.stringify(wire, null, 2)}\n`, { mode: 0o600 })
-  if (process.platform === 'win32') protectNewWindowsPath(temporary)
-  else await chmod(temporary, 0o600)
-  await rename(temporary, path)
+  await atomicWriteJson(hubSettingsPath(paths), wire, { mode: 0o600, beforeRename: protectNewWindowsPath })
 }
 
 export function settingsEnvironment(environment: Record<string, string | undefined>, settings: HubSettings): Record<string, string | undefined> {

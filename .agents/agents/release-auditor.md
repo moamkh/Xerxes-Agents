@@ -33,7 +33,7 @@ Audit release readiness, version sync, dependency lockstep, CI integrity, bundle
    - Zero `.py`, `.pyc`, or legacy Python metadata files (`.pre-commit-config.yaml`, `.python-version`, `pyproject.toml`, `requirements.txt`, `setup.cfg`, `setup.py`, `uv.lock`) tracked or unignored (`assertBunOnly.ts`).
    - `xerxes/src/images/imageModels.generated.json` stays synced with installed `@earendil-works/pi-ai`.
 4. **SHA-Pinned CI & Least-Privilege Release Jobs**:
-   - All actions in `.github/workflows/bun-ci.yml` pin 40-char SHAs + `# vN`; Bun stays `1.3.12`.
+   - All actions in `.github/workflows/bun-ci.yml` pin 40-char SHAs + `# vN`; Bun stays `1.3.14`.
    - Zero `python`/`pip`/`pypi`/`uv`/`npm publish` steps; the Windows job has only `contents: read`.
 5. **Bundled Skills & Distribution Safety**:
    - Every `xerxes/skills/**/SKILL.md` satisfies `skillLint.ts` and `harnessLint.ts` (valid single-line `SKILL_FRONTMATTER_KEYS`, no duplicates, `name == dir`, zero `COMMAND_REGISTRY` collisions, zero prompt-scanner hits, zero symlinks or `0o111` files, zero blocked non-redistributable dirs: `powerpoint/*` except `SKILL.md`, `creative-ideation`, `research/research-paper-writing/templates`, `training/{axolotl,pytorch-fsdp,unsloth}`).

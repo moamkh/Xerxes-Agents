@@ -1,6 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
+// Modified for the Windows edition.
 import { createHmac } from 'node:crypto'
 import { chmod, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -64,7 +65,7 @@ describe('Hub surfaces: cursor scope & strict decoding', () => {
 
 describe('Hub surfaces: runtime pool backfill cursor, delta coalescing, and cleanup', () => {
   async function startMockDaemon() {
-    const dir = await mkdtemp(join('/tmp', 'xh-swarm-')); const socketPath = join(dir, 'd.sock')
+    const dir = await mkdtemp(join(tmpdir(), 'xh-swarm-')); const socketPath = join(dir, 'd.sock')
     const requests: Array<{ id: number; method: string; params: Record<string, unknown> }> = []
     let readHandler: ((params: Record<string, unknown>) => Record<string, unknown>) | undefined; const sockets = new Set<Bun.Socket<{ buffer: string }>>()
     const server = Bun.listen<{ buffer: string }>({

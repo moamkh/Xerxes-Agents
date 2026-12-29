@@ -2,6 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 // Opt-in real-process acceptance. Requires bun run build:runtime first.
 import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+// Modified for the Windows edition.
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DaemonRpc } from '../../../src/desktop/main/daemon.js'
 import { daemonAddress } from '../../../src/desktop/main/spawn.js'
@@ -10,7 +12,7 @@ import { GatewayClient } from '../../../src/ui/gatewayClient.js'
 import { prepareManagedRuntime } from '../../../src/ui/lib/managedRuntime.js'
 import { DaemonTranscriptStore, normalizeDaemonTranscript } from '../../../src/session/daemonTranscript.js'
 
-const root = await mkdtemp('/tmp/x-runtime-update-')
+const root = await mkdtemp(join(tmpdir(), 'x-runtime-update-'))
 const oldBuild = 'aaaaaaaaaaaaaaaa', newBuild = 'bbbbbbbbbbbbbbbb'
 const cli = await Bun.file(new URL('../../../dist/cli.js', import.meta.url)).arrayBuffer()
 for (const [release, build] of [['old', oldBuild], ['new', newBuild]]) {

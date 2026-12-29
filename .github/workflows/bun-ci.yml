@@ -29,7 +29,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BUN_VERSION: "1.3.12"
+  BUN_VERSION: "1.3.14"
 
 jobs:
   windows:
@@ -58,6 +58,9 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Verify native packages
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: bun run verify
 
       - name: Smoke daemon RPC and completion flows
