@@ -16,6 +16,6 @@ export async function writeSshConnectionConfig(directory: string, sources = [joi
   await atomicWriteText(path, [
     'SetEnv XERXES_SSH=1', 'ControlMaster no', 'ControlPath none', 'PermitLocalCommand no', 'ClearAllForwardings yes',
     ...includes.flatMap(inc => ['Host *', inc]), 'Host *', '  SendEnv -*', '',
-  ].join('\n'), { mode: 0o600, beforeRename: protectNewWindowsPath })
+  ].join('\n'), { mode: 0o600, beforeWrite: protectNewWindowsPath })
   return path
 }

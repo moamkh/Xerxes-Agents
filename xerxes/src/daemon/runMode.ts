@@ -90,7 +90,7 @@ export function runtimeSettingsFile(path: string): RuntimeSettingsFile {
     write: runtime => {
       const next = { ...load(), runtime }
       mkdirSync(dirname(path), { recursive: true })
-      atomicWriteTextSync(path, JSON.stringify(next, null, 2) + '\n', { mode: 0o600, beforeRename: protectNewWindowsPath })
+      atomicWriteTextSync(path, JSON.stringify(next, null, 2) + '\n', { mode: 0o600, beforeWrite: protectNewWindowsPath })
     },
   }
 }

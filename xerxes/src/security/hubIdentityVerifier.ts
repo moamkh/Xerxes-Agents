@@ -335,7 +335,7 @@ function parseRecord(value: unknown): HubEnrollmentRecord {
 
 function writeEnrollmentFile(path: string, hubs: readonly HubEnrollmentRecord[]): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-  atomicWriteTextSync(path, `${JSON.stringify({ version: 1, hubs }, null, 2)}\n`, { mode: 0o600, beforeRename: protectNewWindowsPath })
+  atomicWriteTextSync(path, `${JSON.stringify({ version: 1, hubs }, null, 2)}\n`, { mode: 0o600, beforeWrite: protectNewWindowsPath })
   const key = resolve(path)
   if (writeEpochs.size >= MAX_EPOCH_ENTRIES && !writeEpochs.has(key)) writeEpochs.clear()
   writeEpochs.set(key, (writeEpochs.get(key) ?? 0) + 1)

@@ -8,7 +8,12 @@ import { chmod, mkdir, open, readFile, rename, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-export interface AtomicWriteOptions { readonly mode?: number; readonly beforeRename?: (temporaryPath: string) => void }
+export interface AtomicWriteOptions {
+  readonly mode?: number
+  /** Restrict the exclusive temporary file before it receives any sensitive data. */
+  readonly beforeWrite?: (temporaryPath: string) => void
+  readonly beforeRename?: (temporaryPath: string) => void
+}
 export interface AtomicJsonWriteOptions extends AtomicWriteOptions { readonly spaces?: number }
 
 export const isMissingFileError = (error: unknown): boolean => {
@@ -27,7 +32,10 @@ export function atomicWriteTextSync(path: string, contents: string, options: Ato
   const temp = `${path}.${process.pid}.${randomUUID()}.tmp`
   const fd = openSync(temp, 'wx', options.mode ?? 0o666)
   try {
-    try { writeFileSync(fd, contents, 'utf8') } finally { closeSync(fd) }
+    try {
+      options.beforeWrite?.(temp)
+      writeFileSync(fd, contents, 'utf8')
+    } finally { closeSync(fd) }
     if (options.mode !== undefined) chmodSync(temp, options.mode)
     options.beforeRename?.(temp)
     renameSync(temp, path)
@@ -42,7 +50,10 @@ export async function atomicWriteText(path: string, contents: string, options: A
   const temp = `${path}.${process.pid}.${randomUUID()}.tmp`
   const handle = await open(temp, 'wx', options.mode ?? 0o666)
   try {
-    try { await handle.writeFile(contents, 'utf8') } finally { await handle.close() }
+    try {
+      options.beforeWrite?.(temp)
+      await handle.writeFile(contents, 'utf8')
+    } finally { await handle.close() }
     if (options.mode !== undefined) await chmod(temp, options.mode)
     options.beforeRename?.(temp)
     await rename(temp, path)

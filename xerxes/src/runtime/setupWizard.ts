@@ -42,6 +42,6 @@ const yamlScalar = (v: unknown): string =>
 export async function writeSetupConfig(answers: Readonly<Record<string, unknown>>, target: string): Promise<string> {
   if (await mkdir(dirname(target), { recursive: true, mode: 0o700 })) protectNewWindowsPath(dirname(target), true)
   const body = `${Object.entries(answers).map(([k, v]) => `${k}: ${yamlScalar(v)}`).join('\n')}\n`
-  await atomicWriteText(target, body, { mode: 0o600, beforeRename: protectNewWindowsPath })
+  await atomicWriteText(target, body, { mode: 0o600, beforeWrite: protectNewWindowsPath })
   return target
 }

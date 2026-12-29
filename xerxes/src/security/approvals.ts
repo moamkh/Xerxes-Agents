@@ -152,7 +152,7 @@ export class ApprovalStore {
       if (!seen.has(key)) { seen.add(key); durable.push(data) }
     }
     mkdirSync(dirname(this.persistencePath), { recursive: true, mode: 0o700 })
-    atomicWriteTextSync(this.persistencePath, `${JSON.stringify(durable, null, 2)}\n`, { mode: 0o600, beforeRename: protectNewWindowsPath })
+    atomicWriteTextSync(this.persistencePath, `${JSON.stringify(durable, null, 2)}\n`, { mode: 0o600, beforeWrite: protectNewWindowsPath })
   }
 
   private timestamp(): string {

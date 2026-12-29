@@ -57,6 +57,12 @@ jobs:
       - name: Install locked native dependencies
         run: bun install --frozen-lockfile
 
+      - name: Check Windows owner and permissions
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: bun test --timeout 30000 ./xerxes/test/windowsPrivateStorage.test.ts ./xerxes/test/accountFailover.test.ts
+
       - name: Verify native packages
         env:
           TEMP: ${{ runner.temp }}

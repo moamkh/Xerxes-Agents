@@ -66,7 +66,7 @@ export async function saveHubSettings(paths: Pick<HubPaths, 'stateDir'>, setting
   }
   validate(wire, 'Hub settings')
   await mkdir(paths.stateDir, { recursive: true, mode: 0o700 })
-  await atomicWriteJson(hubSettingsPath(paths), wire, { mode: 0o600, beforeRename: protectNewWindowsPath })
+  await atomicWriteJson(hubSettingsPath(paths), wire, { mode: 0o600, beforeWrite: protectNewWindowsPath })
 }
 
 export function settingsEnvironment(environment: Record<string, string | undefined>, settings: HubSettings): Record<string, string | undefined> {

@@ -23,7 +23,9 @@ function openSecurity() {
     GetTokenInformation: { args: [FFIType.i64, u, p, u, p], returns: i },
     ConvertSidToStringSidW: { args: [p, p], returns: i },
     GetNamedSecurityInfoW: { args: [p, u, u, p, p, p, p, p], returns: u },
-    ConvertSecurityDescriptorToStringSecurityDescriptorW: { args: [p, u, u, p, p], returns: i },
+    GetAce: { args: [p, u, p], returns: i },
+    IsValidAcl: { args: [p], returns: i },
+    IsValidSid: { args: [p], returns: i },
     ConvertStringSecurityDescriptorToSecurityDescriptorW: { args: [p, u, p, p], returns: i },
     GetSecurityDescriptorOwner: { args: [p, p, p], returns: i },
     GetSecurityDescriptorDacl: { args: [p, p, p, p], returns: i },
@@ -31,19 +33,24 @@ function openSecurity() {
   }).symbols
 
   // GetCurrentProcessToken pseudo handle (-4), TokenUser (1).
-  const token = Buffer.alloc(512), length = new Uint32Array(1), sid = slot()
-  if (!api.GetTokenInformation(-4n, 1, ptr(token), token.length, ptr(length)) ||
-      !api.ConvertSidToStringSidW(Number(token.readBigUInt64LE()) as Pointer, ptr(sid))) throw new Error('Cannot identify the Windows user')
-  let user = ''
-  try {
-    for (let n = 0; n < 184; n++) {
-      const c = new Uint16Array(toArrayBuffer(address(sid), n * 2, 2))[0]!
-      if (!c) break
-      user += String.fromCharCode(c)
-    }
-  } finally { kernel.LocalFree(address(sid)) }
+  const token = Buffer.alloc(512), length = new Uint32Array(1)
+  if (!api.GetTokenInformation(-4n, 1, ptr(token), token.length, ptr(length))) throw new Error('Cannot identify the Windows user')
+  function sidString(pointer: Pointer): string {
+    const sid = slot()
+    if (!pointer || !api.IsValidSid(pointer) || !api.ConvertSidToStringSidW(pointer, ptr(sid))) throw new Error('Invalid Windows SID')
+    try {
+      let value = ''
+      for (let n = 0; n < 184; n++) {
+        const c = new Uint16Array(toArrayBuffer(address(sid), n * 2, 2))[0]!
+        if (!c) return value
+        value += String.fromCharCode(c)
+      }
+      throw new Error('Invalid Windows SID length')
+    } finally { kernel.LocalFree(address(sid)) }
+  }
+  const user = sidString(Number(token.readBigUInt64LE()) as Pointer)
   if (!/^S-1-5-[0-9-]+$/.test(user)) throw new Error('Unsupported Windows user')
-  return { api, kernel, user, ptr, toArrayBuffer }
+  return { api, kernel, user, ptr, toArrayBuffer, sidString }
 }
 
 let security: ReturnType<typeof openSecurity> | undefined
@@ -64,38 +71,84 @@ function protectWithSystemTools(path: string, directory: boolean): void {
   if (!sid) throw new Error('Cannot identify the Windows user')
   const grant = directory ? ':(OI)(CI)F' : ':F'
   execFileSync(join(system, 'icacls.exe'), [path, '/inheritance:r', '/grant:r', '*' + sid + grant, '*S-1-5-18' + grant], options)
-  if (!windowsPrivate(path)) execFileSync(join(system, 'icacls.exe'), [path, '/setowner', '*' + sid], options)
+  if (windowsPrivate(path)) return
+  execFileSync(join(system, 'icacls.exe'), [path, '/setowner', '*' + sid], options)
+  if (!windowsPrivate(path)) throw new Error('Cannot verify private Windows storage')
 }
 
-/** Electron cannot use Bun FFI. Read the descriptor with a fixed script and
- * the literal path passed as data. Share the same ACL checks with the daemon. */
-function electronDescriptor(file: string): { user: string; value: string } {
+// Compare numeric SIDs. SDDL can abbreviate a local account differently
+// from TokenUser, even when both refer to the same security principal.
+interface AccessRule { readonly sid: string; readonly mask: number }
+interface PrivateAccess { readonly user: string; readonly owner: string; readonly rules: readonly AccessRule[] }
+function verifiedAccess({ user, owner, rules }: PrivateAccess, writableOnly: boolean): boolean {
+  if (!/^S-1-5-[0-9-]+$/.test(user) || owner !== user || !Array.isArray(rules)) return false
+  let found = false
+  for (const rule of rules) {
+    if (!rule || typeof rule.sid !== 'string' || !Number.isInteger(rule.mask)) return false
+    if (rule.sid === user) { found = true; continue }
+    if (rule.sid === 'S-1-5-18' || rule.sid === 'S-1-5-32-544') continue
+    if (writableOnly && (rule.mask === 0x1200a9 || rule.mask === 0x120089)) continue
+    return false
+  }
+  return found
+}
+
+/** Use .NET's raw ACL reader under Electron. Script and arguments are fixed. */
+function electronDescriptor(file: string): PrivateAccess {
   const cmd = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-  const result = execFileSync(cmd, ['-NoProfile', '-NonInteractive', '-Command',
-    "$ErrorActionPreference='Stop';[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;" +
-    "[IO.File]::GetAccessControl($env:XERXES_ACL_PATH).GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]'Owner,Access')",
-  ], { env: { SystemRoot: process.env.SystemRoot, XERXES_ACL_PATH: localPath(file) }, windowsHide: true, timeout: 5000, encoding: 'utf8' })
-  const [user, value] = result.trim().split(/\r?\n/)
-  if (!user || !/^S-1-5-[0-9-]+$/.test(user) || !value) throw new Error('Cannot verify private Windows storage')
-  return { user, value }
+  const result = execFileSync(cmd, ['-NoProfile', '-NonInteractive', '-Command', `
+    $ErrorActionPreference='Stop'
+    $user=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $bytes=[IO.File]::GetAccessControl($env:XERXES_ACL_PATH).GetSecurityDescriptorBinaryForm()
+    $sd=[Security.AccessControl.RawSecurityDescriptor]::new($bytes,0)
+    if ($null -eq $sd.DiscretionaryAcl) { exit 1 }
+    [Console]::WriteLine($user)
+    [Console]::WriteLine($sd.Owner.Value)
+    foreach ($ace in $sd.DiscretionaryAcl) {
+      if (([int]$ace.AceFlags -band 8) -or [int]$ace.AceType -eq 1) { continue }
+      if ([int]$ace.AceType -ne 0) { exit 1 }
+      [Console]::WriteLine($ace.SecurityIdentifier.Value + ' ' + $ace.AccessMask)
+    }
+  `], { env: { SystemRoot: process.env.SystemRoot, XERXES_ACL_PATH: file }, windowsHide: true, timeout: 5000, encoding: 'utf8' })
+  const [user, owner, ...entries] = result.trim().split(/\r?\n/)
+  if (!user || !owner) throw new Error('Cannot read private Windows storage')
+  return { user, owner, rules: entries.map(entry => {
+    const pair = /^(S-1-[0-9-]+) (-?\d+)$/.exec(entry)
+    if (!pair?.[1]) throw new Error('Invalid Windows access rule')
+    return { sid: pair[1], mask: Number(pair[2]) }
+  }) }
+}
+
+function nativeDescriptor(file: string): PrivateAccess {
+  const { api, kernel, user, ptr, toArrayBuffer, sidString } = security ??= openSecurity()
+  const path = wide(file), owner = slot(), acl = slot(), sd = slot()
+  const code = api.GetNamedSecurityInfoW(ptr(path), 1, 5, ptr(owner), null, ptr(acl), null, ptr(sd))
+  if (code !== 0) throw new Error('Cannot read Windows storage permissions (code ' + code + ')')
+  try {
+    if (!address(acl) || !api.IsValidAcl(address(acl))) throw new Error('Invalid Windows access list')
+    const count = new DataView(toArrayBuffer(address(acl), 0, 8)).getUint16(4, true)
+    const rules: AccessRule[] = [], ace = slot()
+    for (let index = 0; index < count; index++) {
+      if (!api.GetAce(address(acl), index, ptr(ace)) || !address(ace)) throw new Error('Missing Windows access rule')
+      const header = new DataView(toArrayBuffer(address(ace), 0, 4))
+      const type = header.getUint8(0), flags = header.getUint8(1), size = header.getUint16(2, true)
+      if (type === 1 || (flags & 8)) continue // ACCESS_DENIED_ACE or INHERIT_ONLY_ACE
+      if (type !== 0 || size < 16) throw new Error('Unsupported Windows access rule')
+      // ACCESS_ALLOWED_ACE: 4-byte header, 4-byte mask, then the trustee SID.
+      const fields = new DataView(toArrayBuffer(address(ace), 0, size))
+      if (16 + 4 * fields.getUint8(9) > size) throw new Error('Truncated Windows access rule')
+      rules.push({ sid: sidString((address(ace) + 8) as Pointer), mask: fields.getUint32(4, true) })
+    }
+    return { user, owner: sidString(address(owner)), rules }
+  } finally { kernel.LocalFree(address(sd)) }
 }
 
 /** Verify ownership and access on a local file or directory. Reject unknown ACEs. */
 export function windowsPrivate(file: string, writableOnly = false): boolean {
   if (process.platform !== 'win32') return false
   try {
-    if (typeof Bun === 'undefined') return privateDescriptor(electronDescriptor(file), writableOnly)
-    const { api, kernel, user, ptr, toArrayBuffer } = security ??= openSecurity()
-    const path = wide(localPath(file)), owner = slot(), acl = slot(), sd = slot(), text = slot(), size = new Uint32Array(1)
-    if (api.GetNamedSecurityInfoW(ptr(path), 1, 5, ptr(owner), null, ptr(acl), null, ptr(sd)) !== 0) return false
-    try {
-      if (!address(acl) || !api.ConvertSecurityDescriptorToStringSecurityDescriptorW(address(sd), 1, 5, ptr(text), ptr(size))) return false
-      const value = Buffer.from(toArrayBuffer(address(text), 0, size[0]! * 2)).toString('utf16le').replace(/\0+$/, '')
-      return privateDescriptor({ user, value }, writableOnly)
-    } finally {
-      if (address(text)) kernel.LocalFree(address(text))
-      kernel.LocalFree(address(sd))
-    }
+    const path = localPath(file)
+    return verifiedAccess(typeof Bun === 'undefined' ? electronDescriptor(path) : nativeDescriptor(path), writableOnly)
   } catch { return false }
 }
 
@@ -104,9 +157,7 @@ export function protectNewWindowsPath(file: string, directory = false): void {
   if (process.platform !== 'win32') return
   const checked = localPath(file)
   if (typeof Bun === 'undefined') {
-    protectWithSystemTools(checked, directory)
-    if (!windowsPrivate(checked)) throw new Error('Cannot verify private Windows storage')
-    return
+    return protectWithSystemTools(checked, directory)
   }
   const { api, kernel, user, ptr } = security ??= openSecurity()
   const path = wide(checked), sd = slot(), acl = slot(), present = new Int32Array(1), defaulted = new Int32Array(1)
@@ -131,19 +182,4 @@ export function protectNewWindowsPath(file: string, directory = false): void {
       if (!windowsPrivate(checked)) throw new Error('Cannot verify private Windows storage')
     }
   } finally { kernel.LocalFree(address(sd)) }
-}
-
-function privateDescriptor({ user, value }: { user: string; value: string }, writableOnly: boolean): boolean {
-  if (!value.startsWith('O:' + user + 'D:')) return false
-  let found = false
-  for (const match of value.matchAll(/\(([^()]*)\)/g)) {
-    const [type, flags, rights, , , trustee] = match[1]!.split(';')
-    if (type === 'D' || flags?.includes('IO')) continue
-    if (type !== 'A') return false
-    if (trustee === user) { found = true; continue }
-    if (trustee === 'SY' || trustee === 'BA') continue
-    if (writableOnly && rights && /^(?:FR|FRFX|0x1200a9|0x120089)$/.test(rights)) continue
-    return false
-  }
-  return found
 }
