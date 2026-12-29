@@ -21,6 +21,7 @@ async function git(cwd: string, ...args: string[]) {
   if (code !== 0) throw new Error(error)
 }
 
+// Run the same 160 real Git worktrees on hosts that scan each new checkout.
 test('concurrent native allocations keep the shared Git worktree registry consistent across adapters', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'xerxes-native-allocation-')))
   try {
@@ -41,7 +42,7 @@ test('concurrent native allocations keep the shared Git worktree registry consis
       for (const tree of trees) expect(await Bun.file(join(tree.path, 'parent.txt')).text()).toBe('parent content')
     }
   } finally { await rm(root, { recursive: true, force: true }) }
-}, process.platform === 'win32' ? 45_000 : 15_000)
+}, process.platform === 'win32' ? 120_000 : 15_000)
 
 test('concurrent native children bind real file tools to their own worktrees', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'xerxes-native-isolation-')))

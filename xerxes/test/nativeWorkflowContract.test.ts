@@ -76,7 +76,10 @@ describe("native Bun workflow contracts", () => {
     expectPinnedActions(workflow);
     expect(workflow).toContain(pinnedUse("oven-sh/setup-bun"));
     expect(workflow).toContain("bun install --frozen-lockfile");
-    expect(workflow).toContain("bun run verify");
+    const gates = ["bun run check", "bun run test:runtime", "bun run test:ui", "bun run --cwd xerxes test:mobile", "bun run build"];
+    const commands = [...workflow.matchAll(/^\s*run:\s+(.+)$/gmu)].map(match => match[1]?.trim());
+    for (const command of gates) expect(commands).toContain(command);
+    expect(commands.filter(command => gates.includes(command ?? ""))).toEqual(gates);
     expect(workflow).toContain("bun run smoke");
     expect(workflow).toContain("bun run docs:build");
     expect(workflow).toContain(pinnedUse("actions/upload-artifact"));

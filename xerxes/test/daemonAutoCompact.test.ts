@@ -1,7 +1,7 @@
 // Copyright 2026 The Xerxes-Agents Author @erfanzar (Erfan Zare Chavoshi).
 // Licensed under the Apache License, Version 2.0.
 
-import { expect, test } from 'bun:test'
+import { afterEach, expect, test } from 'bun:test'
 import { join } from 'node:path'
 
 import { createCompactionAgent } from '../src/agents/compactionAgent.js'
@@ -15,6 +15,10 @@ import { InMemoryDaemonClient, eventFrame, type DaemonRpcFrame } from './support
 import { deferred, waitUntil, withTempDir } from './support/tempWorkspace.js'
 
 seedModelsDev()
+
+// Never let a delayed fixture overwrite a subsequent test's transport.
+const platformFetch = globalThis.fetch
+afterEach(() => { globalThis.fetch = platformFetch })
 
 const notificationWith = (text: string) => (f: DaemonRpcFrame) =>
   f.method === 'event' && f.params?.type === 'notification' && String(f.params?.payload?.body ?? '').includes(text)
@@ -73,19 +77,29 @@ async function withCompactionDaemon(label: string, options: CompactionHarnessOpt
       ...(options.compactionSettingsFile ? { compactionSettingsFile: join(dir, 'compaction.json') } : {}),
       socketPath: join(dir, 'daemon.sock'), runtime, profileStore,
     })
-    const nativeFetch = globalThis.fetch
-    if (options.fetch) globalThis.fetch = Object.assign(options.fetch, { preconnect: nativeFetch.preconnect }) as typeof globalThis.fetch
     const clients: InMemoryDaemonClient[] = []
     const connectClient = (key = options.sessionKey) => { const c = new InMemoryDaemonClient(server, key); clients.push(c); return c }
     const client = connectClient()
+    const fixtureFetch = options.fetch
+    const transport: typeof fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input))
+      if (fixtureFetch && url.origin === new URL(baseUrl).origin) return fixtureFetch(input, init)
+      if (['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return platformFetch(input, init)
+      throw new Error('Unexpected non-fixture request in compaction test')
+    }, { preconnect: platformFetch.preconnect })
     try {
-      await client.call('initialize', { session_key: options.sessionKey, project_dir: dir }); await client.next(eventFrame('init_done')); await client.next(eventFrame('status_update'))
+      if (fixtureFetch) globalThis.fetch = transport
+      await client.init(options.sessionKey, { project_dir: dir }); await client.next(eventFrame('init_done')); await client.next(eventFrame('status_update'))
       const submit = async (text = 'hello') => {
         const before = client.eventsOf('turn_end').length; await client.call('turn.submit', { text })
         await waitUntil(() => client.eventsOf('turn_end').length > before)
       }
       await body({ client, connectClient, dir, runtime, server, submit })
-    } finally { globalThis.fetch = nativeFetch; for (const c of clients) c.close(); await server.stop() }
+    } finally {
+      if (globalThis.fetch === transport) globalThis.fetch = platformFetch
+      for (const c of clients) c.close()
+      await server.stop()
+    }
   }, `xerxes-bun-${label}-`)
 }
 
@@ -178,7 +192,7 @@ test('a submit serialized behind manual compaction keeps its newly appended prom
       fetch: async () => { compactionStarted.resolve(); await releaseCompaction.promise; return summaryStream('summary') },
       sessionKey: 'prompt-race', threshold: 0.01,
     }, async ({ client, connectClient, dir, runtime }) => {
-      const submitter = connectClient('prompt-race'); await submitter.call('initialize', { session_key: 'prompt-race', project_dir: dir })
+      const submitter = connectClient('prompt-race'); await submitter.init('prompt-race', { project_dir: dir })
       await submitter.next(eventFrame('init_done')); await submitter.next(eventFrame('status_update')); seedTranscript(runtime, 'prompt-race')
       const compressing = client.call('session.compress'); await compactionStarted.promise
       await submitter.call('turn.submit', { text: 'new prompt must survive' }); releaseCompaction.resolve(); await compressing; await submitter.next(eventFrame('turn_end'))

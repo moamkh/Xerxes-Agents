@@ -16,6 +16,7 @@ import { registerClaudeAgentTools } from '../src/tools/claudeTools/agentOps.js'
 import type { JsonObject } from '../src/types/toolCalls.js'
 import { deferred, withTempDir } from './support/tempWorkspace.js'
 
+const workerTimeoutMs = process.platform === 'win32' ? 10_000 : 2_000
 const fixture = (body: string, run: (root: string, path: string) => Promise<void>) =>
   withTempDir(async root => { const dir = join(root, '.xerxes/agents/review'), path = join(dir, 'specialist.md'); await mkdir(dir, { recursive: true }); await writeFile(path, body); await run(root, path) }, 'xerxes-agent-parity-')
 const stubTool = (reg: ToolRegistry, name: string, out = 'fixture') =>
@@ -54,7 +55,7 @@ test('native child uses its own persona, filtered tools, full preloaded skills a
     skillRegistry.register(parseSkillMarkdown(`---\nname: audit\n---\n${'Audit detail. '.repeat(2_000)}END OF PRELOADED SKILL`, join(root, 'SKILL.md')))
     await withHost(root, { async *stream(r) { requests.push(r); yield { content: 'Reviewed.' } } }, async host => {
       const child = await host.managerPort.spawn({ creatorAgentId: 'default', promptProfile: 'specialist', message: 'Review this change', permissionMode: 'accept-all', agent: { id: 'specialist', name: 'specialist', model: 'explicit-model' } })
-      expect((await host.managerPort.wait([child.id], 2_000)).completed[0]?.status).toBe('completed')
+      expect((await host.managerPort.wait([child.id], workerTimeoutMs)).completed[0]?.status).toBe('completed')
       expect([requests[0]?.model, requests[0]?.thinking?.effort, requests[0]?.tools?.map(t => t.function.name)]).toEqual(['explicit-model', 'high', ['ReadFile', 'SkillTool']])
       const prompt = JSON.stringify(requests[0]?.messages)
       expect(prompt).toContain('You are the specialist persona.'); expect(prompt).toContain('END OF PRELOADED SKILL'); expect(prompt).not.toContain('You are Xerxes, an AI coding assistant.')
@@ -89,7 +90,7 @@ test('frontmatter background returns before a child completes and inherits tools
         expect(res.status).not.toBe('completed'); expect(res.rules).toContain('background')
         const batch = JSON.parse(await tools.execute({ id: 'batch', type: 'function', function: { name: 'SpawnAgents', arguments: { agents: [{ subagent_type: 'specialist', prompt: 'Second audit', title: 'Second audit' }], wait: true, timeout: 0.01 } } }, ctx))
         expect(batch[0].rules).toContain('background'); expect(wait).not.toHaveBeenCalled(); gate.resolve()
-        expect((await host.managerPort.wait([res.id], 2_000)).completed[0]?.status).toBe('completed')
+        expect((await host.managerPort.wait([res.id], workerTimeoutMs)).completed[0]?.status).toBe('completed')
         expect(requests[0]?.tools?.map(t => t.function.name)).toContain('ReadFile')
       } finally { gate.resolve(); wait.mockRestore() }
     }, tools)
@@ -100,13 +101,13 @@ test('maxTurns bounds output-length continuations and retains a resumable partia
     const requests: CompletionRequest[] = [], tools = new ToolRegistry(); stubTool(tools, 'ReadFile', 'read')
     await withHost(root, { async *stream(r) { requests.push(r); yield { content: requests.length === 1 ? 'First audit completed.' : 'Partial audit findings.', finishReason: requests.length === 1 ? 'stop' : 'length' } } }, async host => {
       const child = await host.managerPort.spawn({ creatorAgentId: 'default', promptProfile: 'specialist', message: 'Audit this' })
-      expect((await host.managerPort.wait([child.id], 2_000)).completed[0]!.status).toBe('completed')
+      expect((await host.managerPort.wait([child.id], workerTimeoutMs)).completed[0]!.status).toBe('completed')
       await host.retry(child.id, { message: 'Extend the audit' })
-      const res = (await host.managerPort.wait([child.id], 2_000)).completed[0]!
+      const res = (await host.managerPort.wait([child.id], workerTimeoutMs)).completed[0]!
       expect(requests).toHaveLength(2); expect(requests[0]?.tools ?? []).toEqual([])
       expect(res.status).toBe('error'); expect(res.error).toContain('maxTurns=1'); expect(res.lastOutput).toContain('Partial audit findings.')
       expect((await host.retry(child.id, { message: 'Continue' })).id).toBe(child.id)
-      await host.managerPort.wait([child.id], 2_000); expect(requests).toHaveLength(3); expect(JSON.stringify(requests[2]?.messages)).toContain('Partial audit findings.')
+      await host.managerPort.wait([child.id], workerTimeoutMs); expect(requests).toHaveLength(3); expect(JSON.stringify(requests[2]?.messages)).toContain('Partial audit findings.')
     }, tools)
   }))
 
@@ -115,7 +116,7 @@ test('missing preloaded skills fail visibly before contacting the provider', () 
     let calls = 0
     await withHost(root, { async *stream() { calls++; yield { content: 'Must not run' } } }, async host => {
       const child = await host.managerPort.spawn({ creatorAgentId: 'default', promptProfile: 'specialist', message: 'Audit this' })
-      const res = (await host.managerPort.wait([child.id], 2_000)).completed[0]!
+      const res = (await host.managerPort.wait([child.id], workerTimeoutMs)).completed[0]!
       expect(res.status).toBe('error'); expect(res.error).toContain("preloaded skill 'missing' is unavailable"); expect(calls).toBe(0)
     })
   }))
@@ -125,7 +126,7 @@ test('inherited child uses its parent provider rather than the active host provi
     const calls: string[] = []
     await withHost(root, { async *stream() { throw new Error('Wrong inherited Kimi transport'); yield { content: '' } } }, async host => {
       const child = await host.managerPort.spawn({ creatorAgentId: 'default', promptProfile: 'specialist', message: 'Review this', sourceAgentId: 'codex-parent', parentModel: 'gpt-6-astra' })
-      expect((await host.managerPort.wait([child.id], 2000)).completed[0]?.status).toBe('completed'); expect(calls).toEqual(['codex/gpt-6-astra'])
+      expect((await host.managerPort.wait([child.id], workerTimeoutMs)).completed[0]?.status).toBe('completed'); expect(calls).toEqual(['codex/gpt-6-astra'])
     }, new ToolRegistry(), {
       model: 'kimi-for-coding', resolveSourceProvider: s => { expect(s).toBe('codex-parent'); return 'codex' }, resolveProviderRoute: () => 'a'.repeat(64),
       resolveProviderProfile: p => ({ llm: { async *stream(r) { calls.push(`${p}/${r.model}`); yield { content: 'reviewed' } } } }),

@@ -104,8 +104,12 @@ abstract class BaseDaemonClient {
   async callRaw(method: string, params: JsonRpcPayload = {}, timeoutMs = 4_000): Promise<DaemonRpcFrame> {
     const id = this.allocateId()
     const replyPromise = this.next(frame => frame.id === id, timeoutMs, `rpc:${method}`)
-    await this.transmit(JSON.stringify({ jsonrpc: '2.0', id, method, params }))
-    return replyPromise
+    // Observe the response immediately. An in-memory handler can take longer
+    // than the reply deadline, especially during Windows workspace discovery.
+    const [reply] = await Promise.all([
+      replyPromise, this.transmit(JSON.stringify({ jsonrpc: '2.0', id, method, params })),
+    ])
+    return reply
   }
 
   /** Send a JSON-RPC request and return `result` (throws on JSON-RPC `error`). */

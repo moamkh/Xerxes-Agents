@@ -63,11 +63,30 @@ jobs:
           TMP: ${{ runner.temp }}
         run: bun test --timeout 30000 ./xerxes/test/windowsPrivateStorage.test.ts ./xerxes/test/accountFailover.test.ts
 
-      - name: Verify native packages
+      # Keep the individual gates of the root verify script visible on GitHub.
+      - name: Check repository and all TypeScript projects
+        run: bun run check
+
+      - name: Test Windows runtime and desktop
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-        run: bun run verify
+        run: bun run test:runtime
+
+      - name: Test Windows terminal
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: bun run test:ui
+
+      - name: Test mobile client
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: bun run --cwd xerxes test:mobile
+
+      - name: Build runtime, terminal and mobile client
+        run: bun run build
 
       - name: Smoke daemon RPC and completion flows
         run: bun run smoke

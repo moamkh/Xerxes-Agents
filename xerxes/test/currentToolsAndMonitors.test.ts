@@ -76,7 +76,8 @@ class SocketRpcClient {
   }
   async call(method: string, params: JsonRpcPayload = {}): Promise<JsonRpcPayload> {
     const id = ++this.nextId; this.socket.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
-    const frame = await this.next(candidate => candidate.id === id)
+    const startup = method === 'initialize' && process.platform === 'win32'
+    const frame = await this.next(candidate => candidate.id === id, startup ? 15_000 : 5_000)
     if (frame.error) { throw new Error(`RPC ${method} failed (${frame.error.code}): ${frame.error.message}`) } return frame.result ?? {}
   }
   close(): void { this.socket.destroy() }

@@ -29,7 +29,9 @@ test('Docker Desktop is reserved for isolated commands on the Windows host', asy
 test('Windows CI checks the host without handing container secrets to the workflow', async () => {
   const wf = await readText('.github/workflows/bun-ci.yml')
   expect(wf).toContain('runs-on: windows-latest')
-  expect(wf).toContain('bun run verify')
+  for (const stage of ['check', 'test:runtime', 'test:ui', '--cwd xerxes test:mobile', 'build']) {
+    expect(wf).toContain('run: bun run ' + stage)
+  }
   expect(wf).not.toContain('XERXES_DAEMON_TOKEN')
   expect(wf).not.toContain('docker compose up')
 })
